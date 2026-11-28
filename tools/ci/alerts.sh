@@ -40,12 +40,17 @@
 #             the upstream fault it was written for is gone, so the entry
 #             would only hide a later, different one; removing it is the
 #             fix, and the next pipeline run clears the condition
+#   forms     the newest contract test of a series refuted an unreviewed
+#             code form of a field class (index.json "refuted_forms", ADR
+#             0018): OPNsense changed what a field takes, and the data no
+#             longer describes those fields; reviewing the form is the fix,
+#             and the next pipeline run after it clears the condition
 #   pins      a pin outside Dependabot (WD_PINS_FILE, default tools/pins.env,
 #             if it exists) is outdated: tools/ci/pins.sh check (Go image
 #             minor differs from mise.toml or is unsupported, a Go patch
 #             release 7 days old, a tool release 30 days old)
 #
-# The coverage, missing and unused conditions read the published state
+# The coverage, missing, unused and forms conditions read the published state
 # (release "state", index.json) and the releases' *.quality.json; a read
 # failure other than "no state published yet" (HTTP 404) counts as an
 # unread input like a watched workflow (below), never as "nothing found".
@@ -299,6 +304,12 @@ unused() {
   jq -c '.unused_accepted // []' <<<"$index"
 }
 
+forms() {
+  local index
+  index=$(index_json) || return 1
+  jq -c '.refuted_forms // []' <<<"$index"
+}
+
 recent_releases() {
   local since index
   since=$(date -u -d "@$((NOW - ${COVERAGE_DAYS:-14} * 86400))" +%F)
@@ -417,14 +428,15 @@ promotion_problem() {
 # ------------------------------------------------------------ check
 
 check() {
-  local cov miss unu pin open body sec problems=0 unread=0 pair r w h rest last
-  cov="[]" miss="[]" unu="[]" pin="[]"
+  local cov miss unu frm pin open body sec problems=0 unread=0 pair r w h rest last
+  cov="[]" miss="[]" unu="[]" frm="[]" pin="[]"
   pin=$(pins) || { echo "::warning::could not check the pins (tools/ci/pins.sh)"; pin="[]"; unread=$((unread + 1)); }
   if [ "$COVERAGE" = 1 ]; then
     # a read failure is an unread input, not an empty result (finding OPS-4)
     cov=$(coverage) || { echo "::warning::could not read the releases' quality reports; typing loss not judged"; cov="[]"; unread=$((unread + 1)); }
     miss=$(missing) || { echo "::warning::could not read the published state; missing data not judged"; miss="[]"; unread=$((unread + 1)); }
     unu=$(unused) || { echo "::warning::could not read the published state; unused accepted entries not judged"; unu="[]"; unread=$((unread + 1)); }
+    frm=$(forms) || { echo "::warning::could not read the published state; refuted field class forms not judged"; frm="[]"; unread=$((unread + 1)); }
   fi
   open=$(open_issue)
   body=$(mktemp)
@@ -500,6 +512,26 @@ check() {
       echo "to \`dev\`), and this section disappears on the next check."
       echo
     fi
+    if [ "$(jq length <<<"$frm")" -gt 0 ]; then
+      echo "## A field class checks values differently"
+      echo
+      echo "**What.** OPNsense changed the code of a field class, and the test firewall"
+      echo "rejected or accepted a value differently than the earlier code did. Form,"
+      echo "release and the first value that showed it:"
+      echo
+      jq -r '.[] | "- `\(.)`"' <<<"$frm"
+      echo
+      echo "**Why.** The data describes what a field class accepts (addresses, ports,"
+      echo "host names, ...) from code that was reviewed. For new code it assumes the"
+      echo "earlier description and keeps it only when the contract test confirms it"
+      echo "(ADR 0018). Here the test showed the assumption wrong."
+      echo
+      echo "**If you do nothing.** Nothing breaks. The affected fields are published"
+      echo "without these checks (\`validation-unknown\`): clients find a wrong value"
+      echo "only when the firewall rejects it. Reviewing the new form brings the"
+      echo "checks back; this section disappears after the next run with it."
+      echo
+    fi
     if [ "$(jq length <<<"$pin")" -gt 0 ]; then
       echo "## Pins outdated"
       echo
@@ -521,6 +553,7 @@ check() {
   [ "$(jq length <<<"$cov")" -gt 0 ] && problems=$((problems + 1))
   [ "$(jq length <<<"$miss")" -gt 0 ] && problems=$((problems + 1))
   [ "$(jq length <<<"$unu")" -gt 0 ] && problems=$((problems + 1))
+  [ "$(jq length <<<"$frm")" -gt 0 ] && problems=$((problems + 1))
   [ "$(jq length <<<"$pin")" -gt 0 ] && problems=$((problems + 1))
 
   last=$(last_success "$REPO" "$WORKFLOW")

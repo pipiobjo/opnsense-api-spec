@@ -517,19 +517,19 @@ func TestServerSetWriteOnlyInData(t *testing.T) {
 	link := &model.Node{Name: "l", Kind: model.KindField, Type: "LegacyLinkField", BaseType: "LegacyLinkField", Discards: true}
 	list := &model.Node{Name: "c", Kind: model.KindField, Type: "AliasContentField", BaseType: "BaseField", List: &model.List{Separator: "\n", Ordered: true}}
 	plain := &model.Node{Name: "x", Kind: model.KindField, Type: "TextField", BaseType: "TextField"}
-	if f := field(uid); !f.ServerSet || f.WriteOnly {
+	if f := (&Doc{}).field(uid); !f.ServerSet || f.WriteOnly {
 		t.Errorf("uid: %+v", f)
 	}
-	if f := field(pw); f.ServerSet || !f.WriteOnly || !f.EmptyIgnored {
+	if f := (&Doc{}).field(pw); f.ServerSet || !f.WriteOnly || !f.EmptyIgnored {
 		t.Errorf("pw: %+v", f)
 	}
-	if f := field(link); !f.ServerSet {
+	if f := (&Doc{}).field(link); !f.ServerSet {
 		t.Errorf("link: %+v", f)
 	}
-	if f := field(list); f.List == nil || f.List.Separator != "\n" || !f.List.Ordered {
+	if f := (&Doc{}).field(list); f.List == nil || f.List.Separator != "\n" || !f.List.Ordered {
 		t.Errorf("list: %+v", f)
 	}
-	if f := field(plain); f.ServerSet || f.WriteOnly || f.EmptyIgnored || f.List != nil {
+	if f := (&Doc{}).field(plain); f.ServerSet || f.WriteOnly || f.EmptyIgnored || f.List != nil {
 		t.Errorf("plain: %+v", f)
 	}
 }
@@ -611,5 +611,35 @@ func TestCarryVerification(t *testing.T) {
 	ent := docs["os-demo"].Resources["demo/settings#networks.network"].Verify
 	if ent[h1] != nil {
 		t.Errorf("entries differ in 26.1.1 (area is text there): %s", js(ent[h1]))
+	}
+}
+
+// ADR 0018: limits that assume an unreviewed form are published only when
+// the probes confirmed the form; else the field's checks are unknown, and
+// its probes give no verdicts (a client would have nothing to check them
+// against).
+func TestUnreviewedFormLimits(t *testing.T) {
+	const ok, bad, untested = "PortField 1", "PortField 2", "PortField 3"
+	probes := []verify.Probe{
+		{Field: "p", Value: "443", Claim: verify.ClaimFormat, Accept: true, Outcome: verify.OutcomeAgreed, Forms: []string{ok}},
+		{Field: "q", Value: "443", Claim: verify.ClaimFormat, Accept: true, Outcome: verify.OutcomeRefutes, Forms: []string{bad}},
+		{Field: "q", Value: "0", Claim: verify.ClaimFormat, Accept: false, Outcome: verify.OutcomeAgreed, Forms: []string{bad}},
+	}
+	d := &Doc{forms: verify.Forms(nil, []*verify.Result{{Path: "/api/x/set", Probes: probes}})}
+	port := func(form string) *model.Node {
+		return &model.Node{Name: "p", Kind: model.KindField, Type: "PortField", BaseType: "BaseField",
+			Rules: &model.Limits{Format: &model.Format{Kind: model.FormatPort}, Unreviewed: []string{form}}}
+	}
+	if f := d.field(port(ok)); f.Limits == nil || contains(f.Gaps, string(gap.ValidationUnknown)) {
+		t.Errorf("confirmed: %+v", f)
+	}
+	for _, form := range []string{bad, untested} {
+		if f := d.field(port(form)); f.Limits != nil || !contains(f.Gaps, string(gap.ValidationUnknown)) {
+			t.Errorf("%s: %+v", form, f)
+		}
+	}
+	v := d.verdicts(probes)
+	if v["p"] == nil || v["q"] != nil {
+		t.Errorf("verdicts: %+v", v)
 	}
 }

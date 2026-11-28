@@ -33,11 +33,16 @@ type Limits struct {
 	PerElement bool    `json:"per_element,omitempty"`
 	Forbidden  string  `json:"forbidden,omitempty"` // characters the value may not contain
 	Format     *Format `json:"format,omitempty"`
+	// Unreviewed: code forms ("PortField 3fa9c0d1e2f3a4b5") of the field's
+	// classes that nobody reviewed; the limits assume they check what the
+	// last reviewed form checked (ADR 0018). The capability data keeps
+	// such limits only when the contract test's probes confirmed them.
+	Unreviewed []string `json:"unreviewed,omitempty"`
 }
 
 func (l *Limits) empty() bool {
 	return l.Minimum == nil && l.Maximum == nil && l.Pattern == "" && l.MinLength == nil && l.MaxLength == nil &&
-		l.Forbidden == "" && l.Format == nil
+		l.Forbidden == "" && l.Format == nil && len(l.Unreviewed) == 0
 }
 
 // UIText: properties that are texts for the web UI, not part of the

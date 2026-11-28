@@ -766,3 +766,27 @@ func fastRetry(c *pkgrepo.Client) *pkgrepo.Client {
 	c.Backoff = time.Millisecond
 	return c
 }
+
+// ADR 0018: a form the newest contract test of a series refuted goes into
+// the index (the watchdog's "forms" condition); older releases' results
+// and confirmed forms do not.
+func TestSetRefutedForms(t *testing.T) {
+	idx := &Index{Releases: []IndexRelease{
+		{Release: "26.7.9", Series: "26.7", Verified: &IndexVerification{UnreviewedForms: map[string]string{"PortField 1": "refuted: old"}}},
+		{Release: "26.7.10", Series: "26.7", Verified: &IndexVerification{UnreviewedForms: map[string]string{
+			"PortField 2": "refuted: /api/x/set p=\"443\" (format)", "TextField 3": "confirmed", "MACAddressField 4": "not confirmed"}}},
+		{Release: "26.7.11", Series: "26.7"}, // not tested yet
+	}}
+	idx.setRefutedForms()
+	if want := []string{`PortField 2 (26.7.10): /api/x/set p="443" (format)`}; !reflect.DeepEqual(idx.RefutedForms, want) {
+		t.Errorf("refuted %q, want %q", idx.RefutedForms, want)
+	}
+	ev := verify.Forms(nil, []*verify.Result{{Path: "/p", Probes: []verify.Probe{
+		{Field: "a", Claim: verify.ClaimFormat, Outcome: verify.OutcomeRefutes, Forms: []string{"X 1"}},
+		{Field: "a", Claim: verify.ClaimFormat, Outcome: verify.OutcomeAgreed, Forms: []string{"Y 2"}},
+		{Field: "a", Claim: verify.ClaimRange, Outcome: verify.OutcomeExplained, Forms: []string{"Y 2"}},
+	}}})
+	if got := formStates(ev); got["X 1"] != `refuted: /p a="" (format)` || got["Y 2"] != "not confirmed" {
+		t.Errorf("states %q", got)
+	}
+}

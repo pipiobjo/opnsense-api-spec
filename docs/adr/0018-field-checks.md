@@ -1,6 +1,6 @@
 # 0018: Field checks: what a field class checks, as data, for reviewed code only
 
-Status: accepted 2026-11-27, implemented (generator 0.12.0)
+Status: accepted 2026-11-27, implemented (generator 0.13.0)
 
 ## Context
 
@@ -36,9 +36,8 @@ releases, silently.
    that declares `getValidators` or `isValidInput` is either described
    (a reviewed form) or makes the field carry the gap
    `validation-unknown`, naming the class and why: no description
-   (relation fields, plugin classes with own checks), a form nobody
-   reviewed (a new release changed the code), or a setting the
-   description cannot express. A class that does not call its parent's
+   (relation fields, plugin classes with own checks), or a setting the
+   description cannot express. A form nobody reviewed: see decision 8. A class that does not call its parent's
    checks voids the parents' rules.
 
 3. **What is published.** `limits` gains `format` (kinds `network`,
@@ -78,14 +77,28 @@ releases, silently.
    probe, including those on fields with `model-validation`, is replayed
    through its check.
 
+8. **A form nobody reviewed is an assumption the probes decide**
+   (decided by the user 2026-11-28). The generator describes it as the
+   reviewed forms (the same reading of the code) and marks the limits
+   with the form (`unreviewed`). The contract test's probes of those
+   fields carry the form; a contradiction refutes the form (outcome
+   `refutes`) instead of failing the run. The capability data keeps the
+   limits only for a form confirmed by every contract test that met it
+   (each claim judged as predicted at least once, none otherwise); for
+   any other form the fields carry `validation-unknown` and their probes
+   give no verdicts. A refuted form goes into `index.json`
+   (`refuted_forms`), and the watchdog opens the `needs-you` issue; a
+   confirmed or unconfirmed one does not. A confirmation is weaker than a
+   review (a change on a value no probe tries is missed), so the mark
+   stays until the form is reviewed and added to the table.
+
 ## Consequences
 
-- A new release that changes a described class makes its fields carry
-  `validation-unknown` until the new form is reviewed and added to the
-  table (`OPNSENSE_FORMS=.cache/src go test ./internal/model -run
-  TestForms -v` lists the forms per release). Nothing fails: the data stays
-  correct and says less, and the claim counts of the contract test show
-  it.
+- A new release that changes a described class needs no person unless
+  the firewall contradicts the assumed description; then the one issue
+  says which form, release and value. The fix is a review of the form
+  (`OPNSENSE_FORMS=.cache/src go test ./internal/model -run TestForms -v`
+  lists the forms per release) and its entry in the table.
 - Descriptions of older releases' forms are reviewed, not probed: the
   contract test runs only on the newest release of each series.
 - What only the firewall can know stays a gap: whether a referenced entry,
@@ -94,7 +107,7 @@ releases, silently.
 
 ## Evidence
 
-Contract test of generator 0.12.0, all plugins, on the newest release of
+Contract test of the generator with decisions 1 to 7 (as 0.12.0 before its release; published as 0.13.0), all plugins, on the newest release of
 each series (`tools/parallel.sh`, 12 VMs, 594 s wall time, 2026-11-28):
 
 | Release | Probes | In a context | Explained | Contradicted | Field-probe checks ok / known gap / skipped |
@@ -128,3 +141,13 @@ each series (`tools/parallel.sh`, 12 VMs, 594 s wall time, 2026-11-28):
   not the base classes). Hence decision 6. With field classes counted,
   the framework changes in 29 of 30 transitions from 25.7 to 26.7.10
   (21 before); the framework change is a report, not a gate.
+- Decision 8 on the throwaway VM (26.7.10, core, 2026-11-28), with two
+  forms taken out of the table for the test: NetworkField, described
+  correctly, 960 probes agreed, none otherwise: confirmed, limits kept
+  with the mark. PortField, described wrongly on purpose (spaces in port
+  ranges allowed), 673 probes agreed and 2 refuted it
+  (`dst_port="1000- 2000"`): the run passed, the index listed the form,
+  the watchdog wrote the issue section, the data published the 23
+  affected port field variants without limits and with
+  `validation-unknown`, and the client replayed all 36,318 published
+  probes in agreement.

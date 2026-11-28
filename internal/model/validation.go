@@ -400,13 +400,15 @@ func (t *TypeIndex) validation(chain []string, n *Node) {
 		switch {
 		case !ok:
 			unknown = append(unknown, fmt.Sprintf("%s (own checks)", t.baseName(c)))
-		case ck.forms[form] == "":
-			unknown = append(unknown, fmt.Sprintf("%s (form %s not reviewed)", t.baseName(c), form))
 		case strings.HasPrefix(ck.forms[form], notDescribed):
 			unknown = append(unknown, fmt.Sprintf("%s (%s)", t.baseName(c), strings.TrimPrefix(ck.forms[form], notDescribed)))
 		case parentRules:
 			if err := ck.apply(settings{t, chain, n, c, &used}, &l); err != nil {
 				unknown = append(unknown, fmt.Sprintf("%s (%v)", t.baseName(c), err))
+			} else if ck.forms[form] == "" {
+				// a form nobody reviewed: the description of the reviewed
+				// forms is an assumption until probes confirm it
+				l.Unreviewed = append(l.Unreviewed, t.baseName(c)+" "+form)
 			}
 		}
 		if !t.callsParent[c] {

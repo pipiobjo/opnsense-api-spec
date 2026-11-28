@@ -212,6 +212,17 @@ check "unused: names the entry" "$out" '- `/api/u/get shape 25.7.* match "HTTP 5
 check "unused: says what to do" "$out" "remove them"
 rm -f "${TMPDIR:-/tmp}/alerts-unused.json"
 
+# forms: a field class form the newest contract test refuted (index.json
+# refuted_forms, computed by the generator; ADR 0018)
+cat > "${TMPDIR:-/tmp}/alerts-forms.json" <<'JSON'
+{"releases":[],"refuted_forms":["PortField 0123456789abcdef (26.7.11): /api/firewall/filter/setRule destination_port=\"1000- 2000\" (range)"]}
+JSON
+out=$(run WD_INDEX="${TMPDIR:-/tmp}/alerts-forms.json")
+check "forms: opens the issue" "$out" "gh issue create"
+check "forms: names form and release" "$out" '- `PortField 0123456789abcdef (26.7.11): /api/firewall/filter/setRule'
+check "forms: says nothing breaks" "$out" "Nothing breaks"
+rm -f "${TMPDIR:-/tmp}/alerts-forms.json"
+
 # outdated pins (tools/ci/pins.sh check)
 out=$(run WD_PINS='[{"pin":"GO_IMAGE","have":"1.27.4","want":"1.27.5","since":"2026-11-10T00:00:00Z","why":"a newer Go patch release (security fixes) is 7 days or more old"}]')
 check "pins: opens the issue" "$out" "gh issue create"

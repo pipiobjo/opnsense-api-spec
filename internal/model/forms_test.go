@@ -13,9 +13,17 @@ import (
 // below OPNSENSE_FORMS (a directory of fetched sources, .cache/src): the
 // review aid behind the form tables in validation.go.
 func TestForms(t *testing.T) {
+	// without it, the golden release the gates fetch (TestLiveChecks
+	// checks that its forms are all reviewed)
 	dir := os.Getenv("OPNSENSE_FORMS")
 	if dir == "" {
-		t.Skip("OPNSENSE_FORMS not set")
+		dir = filepath.Dir(filepath.Dir(liveApp))
+		if _, err := os.Stat(liveApp); err != nil {
+			if os.Getenv("GOLDEN_REQUIRED") == "1" {
+				t.Fatalf("%s not extracted", liveApp)
+			}
+			t.Skip("OPNSENSE_FORMS not set and no fetched release in .cache")
+		}
 	}
 	rels, _ := os.ReadDir(dir)
 	for _, r := range rels {

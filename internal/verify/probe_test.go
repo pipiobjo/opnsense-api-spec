@@ -526,3 +526,60 @@ func TestFieldWire(t *testing.T) {
 		}
 	}
 }
+
+// ADR 0018: a contradiction on a field whose limits assume an unreviewed
+// form refutes the form; it is not a mismatch of the run. The same
+// contradiction on a reviewed form is one.
+func TestProbeRunRefutesUnreviewedForm(t *testing.T) {
+	unreviewed := func() *model.Node {
+		m := probeModel()
+		m.Children[0].Children[1].Rules.Unreviewed = []string{"IntegerField 0123456789abcdef"}
+		return m
+	}
+	o := honest()
+	o.validate["general.port"] = intRange(1, 65536)
+	r := run(t, o, unreviewed())
+	if r.Status != StatusKnownGap || len(r.Findings) == 0 || !strings.Contains(strings.Join(r.Findings, " "), "unreviewed form refuted (ADR 0018): IntegerField 0123456789abcdef") {
+		t.Errorf("status %s, findings %q", r.Status, r.Findings)
+	}
+	var refutes int
+	for _, p := range r.Probes {
+		if p.Field == "general.port" && !slices.Equal(p.Forms, []string{"IntegerField 0123456789abcdef"}) {
+			t.Errorf("%+v: a probe of the field must name the form", p)
+		}
+		if p.Outcome == OutcomeRefutes {
+			refutes++
+		}
+	}
+	if refutes != 1 {
+		t.Errorf("%d refuting probes, want 1: %+v", refutes, r.Probes)
+	}
+	ev := Forms(nil, []*Result{r})
+	if e := ev["IntegerField 0123456789abcdef"]; e.Confirmed() || len(e.Refuted) != 1 {
+		t.Errorf("evidence: %+v", e)
+	}
+	// the firewall as the data says: confirmed
+	r = run(t, honest(), unreviewed())
+	if r.Status != StatusOK || !Forms(nil, []*Result{r})["IntegerField 0123456789abcdef"].Confirmed() {
+		t.Errorf("status %s, findings %q", r.Status, r.Findings)
+	}
+}
+
+func TestFormEvidenceConfirmed(t *testing.T) {
+	probe := func(c Claim, o Outcome) Probe { return Probe{Field: "f", Claim: c, Outcome: o, Forms: []string{"X 1"}} }
+	for name, c := range map[string]struct {
+		ps   []Probe
+		want bool
+	}{
+		"every claim agreed once":         {[]Probe{probe(ClaimFormat, OutcomeAgreed), probe(ClaimRange, OutcomeAgreed), probe(ClaimRange, OutcomeOtherFields)}, true},
+		"a claim only explained":          {[]Probe{probe(ClaimFormat, OutcomeAgreed), probe(ClaimRange, OutcomeExplained)}, false},
+		"a claim only for other fields":   {[]Probe{probe(ClaimFormat, OutcomeAgreed), probe(ClaimRange, OutcomeOtherFields)}, false},
+		"refuted once, agreed many times": {[]Probe{probe(ClaimFormat, OutcomeAgreed), probe(ClaimFormat, OutcomeAgreed), probe(ClaimFormat, OutcomeRefutes)}, false},
+		"no probe":                        {nil, false},
+	} {
+		e := Forms(nil, []*Result{{Path: "/p", Probes: c.ps}})["X 1"]
+		if got := e.Confirmed(); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+}

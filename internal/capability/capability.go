@@ -110,6 +110,8 @@ type Doc struct {
 
 	rawRes map[string]*rawResource
 	rawAct map[string]*rawAction
+	// forms: the contract tests' evidence about unreviewed code forms
+	forms map[string]*verify.FormEvidence
 }
 
 // Fragment is one API state of the package.
@@ -252,6 +254,12 @@ func Build(dist string) (*Catalog, map[string]*Doc, error) {
 		return nil, nil, err
 	}
 	comps = dropStale(comps)
+	// a form is one code, wherever it occurs: the evidence of every
+	// contract test counts for every release
+	var forms map[string]*verify.FormEvidence
+	for _, id := range slices.Sorted(maps.Keys(reports)) {
+		forms = verify.Forms(forms, reports[id].Results)
+	}
 	seriesOf := map[string]string{} // release -> series
 	cat := &Catalog{Format: Format, Generator: ir.GeneratorVersion, Cores: map[string]*Core{}, Packages: map[string]*PkgEntry{}}
 	docs := map[string]*Doc{}
@@ -282,7 +290,7 @@ func Build(dist string) (*Catalog, map[string]*Doc, error) {
 			d := docs[f.Package]
 			if d == nil {
 				d = &Doc{Format: Format, Package: f.Package, Generator: ir.GeneratorVersion,
-					Fragments: map[string]*Fragment{}, Select: map[string]map[string]string{}, Resources: map[string]*Resource{}}
+					Fragments: map[string]*Fragment{}, Select: map[string]map[string]string{}, Resources: map[string]*Resource{}, forms: forms}
 				docs[f.Package] = d
 				firstSeen[f.Package] = map[string]int{}
 			}
@@ -551,7 +559,7 @@ func (d *Doc) add(hash string, f *fragment.Fragment) {
 				if r.fields[path] == nil {
 					r.fields[path] = map[string]*Field{}
 				}
-				r.fields[path][hash] = field(n)
+				r.fields[path][hash] = d.field(n)
 			})
 		}
 	}
@@ -645,11 +653,27 @@ func walk(n *model.Node, prefix string, visit func(string, *model.Node)) {
 	}
 }
 
-func field(n *model.Node) *Field {
+// confirmed: every form the probes confirmed (ADR 0018).
+func (d *Doc) confirmed(forms []string) bool {
+	for _, f := range forms {
+		if !d.forms[f].Confirmed() {
+			return false
+		}
+	}
+	return true
+}
+
+func (d *Doc) field(n *model.Node) *Field {
 	f := &Field{Type: strings.TrimPrefix(n.Type, ".\\"), Base: n.BaseType, ReadShape: string(n.Shape),
 		Multiple: n.Multiple, Required: n.Required, Volatile: n.Volatile, Default: n.Default,
 		List: n.List, ServerSet: n.ServerSet(), WriteOnly: n.WriteOnly(), EmptyIgnored: n.EmptyIgnored,
 		Options: n.Options, Relations: n.Relations, Limits: n.Limits(), Gaps: gapCodes(n.Gaps)}
+	// limits that assume what an unreviewed code form checks are a claim
+	// only once probes confirmed it; else the field's checks are unknown
+	if f.Limits != nil && !d.confirmed(f.Limits.Unreviewed) {
+		f.Limits = nil
+		f.Gaps = addUnique(f.Gaps, string(gap.ValidationUnknown))
+	}
 	// an empty default and no default both leave the field empty
 	if f.Default != nil && *f.Default == "" {
 		f.Default = nil
@@ -812,7 +836,7 @@ func (d *Doc) addVerification(hash string, c *fragment.Composition, rep *verify.
 					if r.Status != verify.StatusOK && r.Status != verify.StatusSkipped {
 						v.Findings = append(v.Findings, r.Findings...)
 					}
-					v.Probes = verdicts(r.Probes)
+					v.Probes = d.verdicts(r.Probes)
 				case (op == "get" || op == "search") && (r.Check == verify.CheckShape || r.Check == verify.CheckSchema):
 					v.Read = verify.Worse(v.Read, r.Status)
 					if r.Status != verify.StatusOK && r.Status != verify.StatusAccepted {
@@ -840,11 +864,14 @@ func (d *Doc) addVerification(hash string, c *fragment.Composition, rep *verify.
 
 // verdicts groups probes by field: what the firewall accepted, what it
 // rejected (in probe order, each value once).
-func verdicts(ps []verify.Probe) map[string]*Verdicts {
+func (d *Doc) verdicts(ps []verify.Probe) map[string]*Verdicts {
 	out := map[string]*Verdicts{}
 	for _, p := range ps {
 		if p.Outcome == verify.OutcomeOtherFields || p.Outcome == verify.OutcomeExplained {
 			continue // no verdict about the field's own values
+		}
+		if !d.confirmed(p.Forms) {
+			continue // the field's limits are not published: nothing to check them against
 		}
 		v := out[p.Field]
 		if v == nil {

@@ -148,6 +148,11 @@ type Index struct {
 	// contract test of every series lists as unused and none as used (set
 	// by SetUnusedAccepted; the watchdog reports them, tools/ci/alerts.sh).
 	UnusedAccepted []string `json:"unused_accepted,omitempty"`
+	// RefutedForms: unreviewed code forms of field classes that the newest
+	// contract test of a series refuted (ADR 0018), "<form> (<release>):
+	// <probe>"; the watchdog reports them, and they are gone once the form
+	// is reviewed and the release tested again with that generator.
+	RefutedForms []string `json:"refuted_forms,omitempty"`
 }
 
 // UnavailableRelease is a release that could not be built.
@@ -196,6 +201,10 @@ type IndexVerification struct {
 	// (verify.Report).
 	UnusedAccepted []string `json:"unused_accepted,omitempty"`
 	UsedAccepted   []string `json:"used_accepted,omitempty"`
+	// UnreviewedForms: per unreviewed code form the run's probes met,
+	// "confirmed", "not confirmed" (a claim never judged on the firewall)
+	// or "refuted: <first refuting probe>" (ADR 0018)
+	UnreviewedForms map[string]string `json:"unreviewed_forms,omitempty"`
 }
 
 // IndexFragmentUse tells where a fragment occurs.
@@ -268,7 +277,8 @@ func BuildIndex(dist string) error {
 			if err := json.Unmarshal(raw, &rep); err == nil {
 				v := &IndexVerification{Composition: rep.Composition, Instance: rep.Instance, Date: rep.Date,
 					Generator: rep.Generator, Results: map[string]int{},
-					UnusedAccepted: rep.UnusedAccepted, UsedAccepted: rep.UsedAccepted, NotInstallable: rep.NotInstallable}
+					UnusedAccepted: rep.UnusedAccepted, UsedAccepted: rep.UsedAccepted, NotInstallable: rep.NotInstallable,
+					UnreviewedForms: formStates(verify.Forms(nil, rep.Results))}
 				for _, r := range rep.Results {
 					v.Results[r.Key()]++
 					if r.Status.Failed() {
@@ -298,10 +308,66 @@ func BuildIndex(dist string) error {
 			sort.Strings(u.Compositions)
 		}
 	}
+	idx.setRefutedForms()
 	if err := pruneFragments(dist, idx.Fragments); err != nil {
 		return err
 	}
 	return jsonfile.Write(filepath.Join(dist, "index.json"), idx)
+}
+
+const refutedPrefix = "refuted: "
+
+// setRefutedForms sets idx.RefutedForms from the newest contract test of
+// every series.
+func (idx *Index) setRefutedForms() {
+	idx.RefutedForms = nil
+	for _, r := range idx.newestVerified() {
+		for _, f := range slices.Sorted(maps.Keys(r.Verified.UnreviewedForms)) {
+			if st := r.Verified.UnreviewedForms[f]; strings.HasPrefix(st, refutedPrefix) {
+				idx.RefutedForms = append(idx.RefutedForms, fmt.Sprintf("%s (%s): %s", f, r.Release, strings.TrimPrefix(st, refutedPrefix)))
+			}
+		}
+	}
+	sort.Strings(idx.RefutedForms)
+}
+
+// formStates: IndexVerification.UnreviewedForms of a run's evidence.
+func formStates(ev map[string]*verify.FormEvidence) map[string]string {
+	if len(ev) == 0 {
+		return nil
+	}
+	out := map[string]string{}
+	for f, e := range ev {
+		switch {
+		case len(e.Refuted) > 0:
+			out[f] = refutedPrefix + e.Refuted[0]
+		case e.Confirmed():
+			out[f] = "confirmed"
+		default:
+			out[f] = "not confirmed"
+		}
+	}
+	return out
+}
+
+// newestVerified: the newest contract-tested release of every series. Only
+// the newest release of a series is tested again, so older results say
+// nothing about the current state.
+func (idx *Index) newestVerified() []IndexRelease {
+	newest := map[string]IndexRelease{}
+	for _, r := range idx.Releases {
+		if r.Verified == nil {
+			continue
+		}
+		if cur, ok := newest[r.Series]; !ok || pkgrepo.CompareVersions(r.Release, cur.Release) > 0 {
+			newest[r.Series] = r
+		}
+	}
+	var out []IndexRelease
+	for _, k := range slices.Sorted(maps.Keys(newest)) {
+		out = append(out, newest[k])
+	}
+	return out
 }
 
 // pruneFragments deletes fragment files no composition refers to (left
@@ -373,17 +439,8 @@ func ReadIndex(path string) (*Index, error) {
 // release of a series is re-tested, so older results do not count; an
 // entry removed from the list is gone with the next index.
 func (idx *Index) SetUnusedAccepted(list []verify.Accepted) {
-	newest := map[string]IndexRelease{}
-	for _, r := range idx.Releases {
-		if r.Verified == nil {
-			continue
-		}
-		if cur, ok := newest[r.Series]; !ok || pkgrepo.CompareVersions(r.Release, cur.Release) > 0 {
-			newest[r.Series] = r
-		}
-	}
 	unused, used := map[string]bool{}, map[string]bool{}
-	for _, r := range newest {
+	for _, r := range idx.newestVerified() {
 		for _, id := range r.Verified.UnusedAccepted {
 			unused[id] = true
 		}

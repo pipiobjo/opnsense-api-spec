@@ -127,13 +127,17 @@ func TestValidation(t *testing.T) {
 	if replacing.Limits() != nil || !gap.Has(replacing.Gaps, gap.ValidationUnknown) {
 		t.Errorf("checks replaced: %+v %+v", replacing.Limits(), replacing.Gaps)
 	}
-	// a form nobody reviewed: no rules, the gap names it
+	// a form nobody reviewed: the reviewed description as an assumption,
+	// marked with the form; no gap yet (the probes decide, capability)
+	reviewed := ranged.Limits()
 	ck.forms = forms()
 	ms, _, _ = LoadAll("testdata")
 	for _, m := range ms {
 		if n := m.Find("general.ranged"); n != nil {
-			if n.Limits() != nil || !gap.Has(n.Gaps, gap.ValidationUnknown) {
-				t.Errorf("unreviewed form: %+v %+v", n.Limits(), n.Gaps)
+			l := n.Limits()
+			if l == nil || str(l.Minimum) != str(reviewed.Minimum) || len(l.Unreviewed) != 1 ||
+				!strings.HasPrefix(l.Unreviewed[0], "DemoRangeField ") || gap.Has(n.Gaps, gap.ValidationUnknown) {
+				t.Errorf("unreviewed form: %+v %+v", l, n.Gaps)
 			}
 		}
 	}

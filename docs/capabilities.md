@@ -204,7 +204,7 @@ documents keep them.
 | `default` | the model default; absent means empty |
 | `options` | static options from the model; dynamic options (interfaces, certificates) only exist on the instance |
 | `relations` | entry lists a relation field points to: `source` is the model class as written in the model, with dots and in any case (`OPNsense.quagga.ospf` for `OPNsense\Quagga\OSPF`; PHP class names are case-insensitive), `items` the list path |
-| `limits` | what the field's classes check in a non-empty value, where derived ([ADR 0018](adr/0018-field-checks.md)): `minimum`/`maximum` of an integer field; `pattern`, a mask or a class's own pattern in Go (RE2) regexp syntax with its flags inline, passing when its first match is the whole value (OPNsense's Regex validator; an unanchored mask still constrains all of it), matched against the value's bytes when `bytes` (a PHP pattern without the `u` modifier counts bytes) and against each list element when `per_element`; `min_length`/`max_length`, the length the same way counted (a pattern `^X{m,n}$` with a bound over 1000, which Go's regexp does not take, is published as `^X*$` with these); `forbidden`, characters the value may not contain (TextField's `AllowSpaces`, `AllowNewlines`, `AllowSpecial` from 26.1.10); `format`, see [Formats](#formats). The firewall checks the stored value: some classes trim it or change its case first, as the format says. A rule the data cannot express is the gap `validation-unknown`; the firewall's check is then the only one |
+| `limits` | what the field's classes check in a non-empty value, where derived ([ADR 0018](adr/0018-field-checks.md)): `minimum`/`maximum` of an integer field; `pattern`, a mask or a class's own pattern in Go (RE2) regexp syntax with its flags inline, passing when its first match is the whole value (OPNsense's Regex validator; an unanchored mask still constrains all of it), matched against the value's bytes when `bytes` (a PHP pattern without the `u` modifier counts bytes) and against each list element when `per_element`; `min_length`/`max_length`, the length the same way counted (a pattern `^X{m,n}$` with a bound over 1000, which Go's regexp does not take, is published as `^X*$` with these); `forbidden`, characters the value may not contain (TextField's `AllowSpaces`, `AllowNewlines`, `AllowSpecial` from 26.1.10); `format`, see [Formats](#formats); `unreviewed`, the code forms of the field's classes (`PortField 59af5176511492cc`) whose checks nobody reviewed but the contract test's probes confirmed (limits that assume an unconfirmed form are not published). The firewall checks the stored value: some classes trim it or change its case first, as the format says. A rule the data cannot express is the gap `validation-unknown`; the firewall's check is then the only one |
 | `constraints` | the other model settings that reach the field's class (`Mask`, `MinimumValue`, `AddressFamily`, ...), as strings; `"(structured)"` marks nested settings that are not represented. A setting the class has no setter for has no effect in OPNsense and is left out |
 | `gaps` | gap codes: where the derivation is uncertain (concepts, section 8) |
 
@@ -446,10 +446,11 @@ rather than guess:
   ignore unknown keys. Added so far: `version-order.json` (2026-11-18);
   `list`, `empty_ignored`, `same_definition_as`, `returned_by_search` and
   the steps `restore`, `read-back-restore`, `list-order` (generator
-  0.10.0); `probe`, `probes`, `limits` (with `format`, `bytes`, `min_length`,
-  `max_length`, `per_element`, `forbidden`) and the gaps `model-validation`
-  and `validation-unknown` (generator 0.12.0); from 0.12.0 on,
-  `constraints` lists only settings that reach the field's class. With 0.10.0 settings `write` changed from writing back the
+  0.10.0); `probe`, `probes`, `limits` (`minimum`, `maximum`, `pattern`)
+  and the gap `model-validation` (generator 0.12.0); in `limits` `format`,
+  `bytes`, `min_length`, `max_length`, `per_element`, `forbidden`,
+  `unreviewed` and the gap `validation-unknown` (generator 0.13.0); from
+  0.13.0 on, `constraints` lists only settings that reach the field's class. With 0.10.0 settings `write` changed from writing back the
   current value to writing a different one; older results of settings
   have `steps` [set, read-back] only.
 - Fragment hashes are content addresses and do not change. A new generator

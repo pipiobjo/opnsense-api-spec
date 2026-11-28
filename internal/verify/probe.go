@@ -69,6 +69,10 @@ const (
 	// (model-validation) and no context of other values was found in
 	// which its own values decide: no verdict about the field
 	OutcomeExplained Outcome = "explained"
+	// judged otherwise, on a field whose limits assume a code form nobody
+	// reviewed (Probe.Forms): the assumption is wrong, not the run; the
+	// form is refuted (ADR 0018) and the field's limits are not published
+	OutcomeRefutes Outcome = "refutes"
 )
 
 // Probe is one value written to one field.
@@ -82,6 +86,9 @@ type Probe struct {
 	// Context: values of other fields written with it, found because a
 	// rule over several fields refused the field's values alone
 	Context map[string]string `json:"context,omitempty"`
+	// Forms: the unreviewed code forms the field's limits assume
+	// (model.Limits.Unreviewed); the probe is evidence for or against them
+	Forms []string `json:"forms,omitempty"`
 }
 
 // Accepted is the firewall's verdict, derived from the prediction and the
@@ -188,6 +195,11 @@ func probes(path string, n *model.Node, offered []string) ([]Probe, []string) {
 		}
 		if forbidden(n, l, add) {
 			known("AllowSpaces", "AllowNewlines", "AllowSpecial")
+		}
+	}
+	if l := n.Limits(); l != nil && len(l.Unreviewed) > 0 {
+		for i := range out {
+			out[i].Forms = l.Unreviewed
 		}
 	}
 	sort.Strings(unprobed)
@@ -546,6 +558,12 @@ func probeRun(t target, fields []probeField) (done []Probe, findings, explained,
 				reasons["expected ("+string(g.Code)+"): "+g.Detail] = true
 				done[i].Outcome = OutcomeExplained
 			}
+		} else if len(p.Forms) > 0 && (p.Outcome == OutcomeContradicted || p.Outcome == OutcomeNotReadBack) {
+			// the data assumed what an unreviewed form checks; the
+			// firewall shows the assumption wrong
+			to = &explained
+			reasons["unreviewed form refuted (ADR 0018): "+strings.Join(p.Forms, ", ")] = true
+			done[i].Outcome = OutcomeRefutes
 		}
 		switch p.Outcome {
 		case OutcomeContradicted:

@@ -35,6 +35,7 @@ below).
 | A watched workflow of another repository of the project (`spec-update.yml` and `watchdog.yml` of the Go client) has had no successful scheduled run for 7 days (or the entry's own threshold, `owner/repo:file.yml:hours`, for a workflow that runs weekly or monthly), or is disabled (never re-enabled from here) | it succeeds, or is enabled, in its own repository |
 | A pin of `tools/pins.env` is outdated: the image's Go minor differs from `mise.toml` or is unsupported, a newer Go patch release is 7 days old, a newer tool release 30 days old (`tools/ci/pins.sh`) | the pin is updated on `dev` and promoted |
 | An entry of `verify/accepted.json` covered no failure in the newest contract test of any series (the upstream fault is gone; the entry would only hide a later one) | the entry is removed and the next pipeline run rebuilt the index |
+| The newest contract test of a series refuted an unreviewed code form of a field class (`refuted_forms` in the index, [ADR 0018](adr/0018-field-checks.md)): OPNsense changed what a field takes | the form is reviewed and the release tested again with that generator |
 
 A condition that cannot be read (the published state, a release, a watched
 workflow) is not "nothing found": the check prints a warning and fails, so
@@ -70,10 +71,19 @@ scheduled run closes the issue.
 ### A field class changed its checks
 
 When a new release changes the code of a class whose checks the data
-describes ([ADR 0018](adr/0018-field-checks.md)), the data stays correct
-and says less: the class's fields carry the gap `validation-unknown`
-("form ... not reviewed") until the new form is reviewed. Nothing fails and
-no issue opens. To review:
+describes ([ADR 0018](adr/0018-field-checks.md)), the generator assumes the
+new form checks what the reviewed one did, marks the fields' limits with
+the form (`unreviewed`), and the contract test decides:
+
+| The probes | Published | Issue |
+|---|---|---|
+| confirm the form (every claim judged as predicted at least once, none otherwise) | the limits, with `unreviewed` naming the form | none |
+| never judge some claim (all its probes explained or rejected for other fields) | no limits, gap `validation-unknown` | none |
+| refute it (one value judged otherwise) | no limits, gap `validation-unknown` | `needs-you`, naming form, release and the value |
+
+Nothing fails in any case. The index lists each tested release's forms and
+their state (`unreviewed_forms`). A refuted form is the one to review
+first; a confirmed one when a session is held anyway. To review:
 
 ```sh
 OPNSENSE_FORMS=$PWD/.cache/src go test ./internal/model -run TestForms -v | grep "NOT REVIEWED"
