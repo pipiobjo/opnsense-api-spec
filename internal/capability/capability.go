@@ -244,6 +244,10 @@ type ResVerify struct {
 type Verdicts struct {
 	Accepted []string `json:"accepted,omitempty"`
 	Rejected []string `json:"rejected,omitempty"`
+	// Offered: for a field whose values the firewall offers
+	// (limits.offered), the keys it offered when the probes ran; the
+	// verdicts hold against those
+	Offered []string `json:"offered,omitempty"`
 }
 
 // Build reads dist/ (compositions, fragments, verification reports) and
@@ -878,6 +882,11 @@ func (d *Doc) verdicts(ps []verify.Probe) map[string]*Verdicts {
 			v = &Verdicts{}
 			out[p.Field] = v
 		}
+		for _, k := range p.Offered {
+			if !slices.Contains(v.Offered, k) {
+				v.Offered = append(v.Offered, k)
+			}
+		}
 		if p.Accepted() {
 			if !slices.Contains(v.Accepted, p.Value) {
 				v.Accepted = append(v.Accepted, p.Value)
@@ -888,6 +897,9 @@ func (d *Doc) verdicts(ps []verify.Probe) map[string]*Verdicts {
 	}
 	if len(out) == 0 {
 		return nil
+	}
+	for _, v := range out {
+		slices.Sort(v.Offered)
 	}
 	return out
 }

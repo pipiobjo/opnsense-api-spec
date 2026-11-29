@@ -51,7 +51,7 @@ func compareValues(n *model.Node, val any, p string, template bool, out *[]shape
 		// BaseListField adds the empty choice to a single select that is
 		// not required
 		blank := !n.Required && !n.Multiple
-		if completeOptions(n) {
+		if n.StaticOptions() {
 			for _, k := range sortedKeys(offered) {
 				if !published[k] && (k != "" || !blank) {
 					diff("the firewall offers option %q, the data does not list it", k)
@@ -94,15 +94,6 @@ func compareValues(n *model.Node, val any, p string, template bool, out *[]shape
 // so the default reads back converted or computed (GidField picks the next
 // free group ID).
 func defaultConverted(n *model.Node) bool { return gap.Has(n.Gaps, gap.CustomWrite) }
-
-// completeOptions: the data claims its options are every value the field
-// accepts: the core OptionField with options that are not decided at run
-// time. The capability data's consumers apply the same rule
-// (capability.Field.StaticOptions in the Go client). An invalid default
-// does not change the options.
-func completeOptions(n *model.Node) bool {
-	return n.Type == "OptionField" && len(n.Options) > 0 && !gap.Has(n.Gaps, gap.OptionsDynamic)
-}
 
 // defaultItems: the default as the list of selected keys, sorted.
 func defaultItems(n *model.Node) []string {

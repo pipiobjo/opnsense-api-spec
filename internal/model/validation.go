@@ -97,9 +97,19 @@ var checkers = map[string]*checker{
 	baseNS + "basefield": {methods: []string{"getvalidators"}, forms: forms(
 		"c8e4477f22a24032", "25.7", "9dfece09d8f64044", "26.1, 26.7"),
 		apply: func(settings, *Limits) error { return nil }}, // required, Constraints: described elsewhere
-	baseNS + "baselistfield": {methods: []string{"getvalidators"}, forms: forms(
-		"cfd9dc555a0e2b2b", "25.7", "7494b7240fef7052", "26.1, 26.7"),
-		apply: func(settings, *Limits) error { return nil }}, // options, multiple
+	// the read side is part of the form: the offered keys are those
+	// getNodeOptions lists
+	baseNS + "baselistfield": {methods: []string{"getvalidators", "getnodeoptions", "getnodedata"}, forms: forms(
+		"5b314dae1a952a7c", "25.7", "9baba01037d1f888", "25.7.1-25.7.11 (getNodeOptions)", "73347905f2a839b2", "26.1-26.1.5 (message per element)",
+		"2296c350946cc145", "26.1.6-26.7 (selected of the empty key by isSet)"),
+		apply: listOffered},
+	// the options are the entries of the related lists (with filters),
+	// loaded again before the check; getNodeData only orders them
+	baseNS + "modelrelationfield": {forms: forms(
+		"90a30eb2de054603", "25.7-25.7.2", "2b9d96470306732a", "25.7.3 (model cache)", "113cf7ef2d335e50", "25.7.4-25.7.7",
+		"add98d5bf20dfe51", "25.7.8-26.1.11 (DisableCache; group keeps one entry per group)", "d491f8ad58e818a7", "26.7-26.7.7 (no group)",
+		"05b286592069cca9", "26.7.8-26.7"),
+		apply: listOffered},
 	baseNS + "booleanfield": {forms: forms("dcd305cab28cdfff", "25.7-26.7"),
 		apply: func(settings, *Limits) error { return nil }}, // 0 or 1
 	baseNS + "integerfield": {deps: []string{validatorsNS + "minmaxvalidator", validatorsNS + "integervalidator"}, forms: forms(
@@ -194,6 +204,34 @@ func (s settings) flag(name, prop string, def bool) bool {
 func (s settings) family() string {
 	v, _ := s.xml("AddressFamily")
 	return strings.ToLower(strings.TrimSpace(v))
+}
+
+// listOffered: BaseListField accepts a key (each element, when multiple)
+// of its option list, and its read answer lists that option list
+// (ModelRelationField fills the list from the related entries and only
+// orders it). Where the data's options are not the complete list, the
+// firewall's offered keys are the rule. Not claimed when a class below
+// changes the read answer: Quagga's GroupedModelRelationField offers one
+// entry per group but accepts all of them.
+func listOffered(s settings, l *Limits) error {
+	if s.n.Shape == ShapeSelect && !s.n.StaticOptions() && !s.t.readChangedBelow(s.chain, s.class) {
+		l.Offered = true
+	}
+	return nil
+}
+
+// readChangedBelow: a class of the chain below class (more derived)
+// declares getNodeData or getNodeOptions.
+func (t *TypeIndex) readChangedBelow(chain []string, class string) bool {
+	for _, c := range chain {
+		if c == class {
+			return false
+		}
+		if t.methodCode[c]["getnodedata"] != "" || t.methodCode[c]["getnodeoptions"] != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func integerLimits(s settings, l *Limits) error {

@@ -138,6 +138,15 @@ func (n *Node) WriteOnly() bool {
 	return n != nil && n.GetEmpty
 }
 
+// StaticOptions: Options is the complete list of the values the field
+// accepts. Only the core OptionField whose options no class decides at run
+// time (gap options-dynamic); every other select field accepts what the
+// firewall offers (Limits.Offered). Consumers and the contract test use
+// the same rule (the client's Field.StaticOptions).
+func (n *Node) StaticOptions() bool {
+	return n != nil && n.Type == "OptionField" && len(n.Options) > 0 && !gap.Has(n.Gaps, gap.OptionsDynamic)
+}
+
 // Find returns the node at a dotted path below the root ("dnsbl.blocklist").
 func (m *Model) Find(path string) *Node {
 	n := m.Root

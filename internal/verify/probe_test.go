@@ -78,6 +78,15 @@ func TestProbesFromClaims(t *testing.T) {
 				Rules:   &model.Limits{Format: &model.Format{Kind: model.FormatNetwork, Family: "ipv4", Netmask: model.NetmaskForbidden}}},
 			nil, []string{`optional "" true`, `family "192.0.2.10" true`, `family "2001:db8::10" false`, `netmask "192.0.2.0/24" false`,
 				`wildcard "any" false`, `format "192.0.2.256" false`, `format "192.0.2.010" false`, `format "contract-test" false`}, nil},
+		{"values the firewall offers (interfaces): an offered key accepted, another rejected, settings tried through them",
+			&model.Node{Type: "InterfaceField", BaseType: "BaseListField", Shape: model.ShapeSelect, Props: map[string]string{"filters": "(structured)", "Constraints": "(structured)"},
+				Rules: &model.Limits{Offered: true}},
+			[]string{"", "lan", "wan"}, []string{`optional "" true`, `single "lan,wan" false`, `offered "lan" true`, `not-offered "` + notAnOption + `" false`},
+			[]string{"Constraints"}},
+		{"offered, but own checks may refuse an offered key; nothing offered",
+			&model.Node{Type: ".\\OwnRelationField", BaseType: "BaseListField", Shape: model.ShapeSelect, Rules: &model.Limits{Offered: true},
+				Gaps: []gap.Gap{{Code: gap.ValidationUnknown}}},
+			[]string{"x"}, []string{`optional "" true`, `not-offered "` + notAnOption + `" false`}, nil},
 		{"empty value ignored",
 			&model.Node{Type: ".\\SecretField", BaseType: "TextField", Required: true, EmptyIgnored: true},
 			nil, []string{`empty-kept "" true`}, nil},
@@ -93,6 +102,12 @@ func TestProbesFromClaims(t *testing.T) {
 			got, unprobed := probes("f", tc.n, tc.offered)
 			if !slices.Equal(probeList(got), tc.want) {
 				t.Errorf("probes\n got %q\nwant %q", probeList(got), tc.want)
+			}
+			// every probe of an offered field carries what was offered
+			for _, p := range got {
+				if l := tc.n.Limits(); l != nil && l.Offered && !slices.Equal(p.Offered, slices.DeleteFunc(slices.Clone(tc.offered), func(k string) bool { return k == "" })) {
+					t.Errorf("%s %q: offered %q", p.Claim, p.Value, p.Offered)
+				}
 			}
 			if !slices.Equal(unprobed, tc.unprobed) {
 				t.Errorf("unprobed %q, want %q", unprobed, tc.unprobed)

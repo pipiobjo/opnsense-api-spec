@@ -202,9 +202,9 @@ documents keep them.
 | `write_only` | `get` returns it empty, because the type's `__toString` returns an empty string (`UpdateOnlyTextField`, `ApiKeyField`: passwords, API keys). Not a secrecy guarantee: from OPNsense 26.1.8 on, `search` returns the stored value (a password hash, the API key blob), and a raw API call sees it. A consumer that must hide it drops it from search rows itself |
 | `empty_ignored` | a write of the empty value leaves the stored value unchanged (the type's `setValue` stores only non-empty values; with PHP's `empty()`, `"0"` counts as empty too). Such a field cannot be cleared through the API; a consumer should refuse the attempt instead of reporting success |
 | `default` | the model default; absent means empty |
-| `options` | static options from the model; dynamic options (interfaces, certificates) only exist on the instance |
+| `options` | static options from the model. They are the complete list of accepted values only for the core `OptionField` without the gap `options-dynamic`; every other select field accepts what the firewall offers (`limits.offered`) |
 | `relations` | entry lists a relation field points to: `source` is the model class as written in the model, with dots and in any case (`OPNsense.quagga.ospf` for `OPNsense\Quagga\OSPF`; PHP class names are case-insensitive), `items` the list path |
-| `limits` | what the field's classes check in a non-empty value, where derived ([ADR 0018](adr/0018-field-checks.md)): `minimum`/`maximum` of an integer field; `pattern`, a mask or a class's own pattern in Go (RE2) regexp syntax with its flags inline, passing when its first match is the whole value (OPNsense's Regex validator; an unanchored mask still constrains all of it), matched against the value's bytes when `bytes` (a PHP pattern without the `u` modifier counts bytes) and against each list element when `per_element`; `min_length`/`max_length`, the length the same way counted (a pattern `^X{m,n}$` with a bound over 1000, which Go's regexp does not take, is published as `^X*$` with these); `forbidden`, characters the value may not contain (TextField's `AllowSpaces`, `AllowNewlines`, `AllowSpecial` from 26.1.10); `format`, see [Formats](#formats); `unreviewed`, the code forms of the field's classes (`PortField 59af5176511492cc`) whose checks nobody reviewed but the contract test's probes confirmed (limits that assume an unconfirmed form are not published). The firewall checks the stored value: some classes trim it or change its case first, as the format says. A rule the data cannot express is the gap `validation-unknown`; the firewall's check is then the only one |
+| `limits` | what the field's classes check in a non-empty value, where derived ([ADR 0018](adr/0018-field-checks.md)): `minimum`/`maximum` of an integer field; `pattern`, a mask or a class's own pattern in Go (RE2) regexp syntax with its flags inline, passing when its first match is the whole value (OPNsense's Regex validator; an unanchored mask still constrains all of it), matched against the value's bytes when `bytes` (a PHP pattern without the `u` modifier counts bytes) and against each list element when `per_element`; `min_length`/`max_length`, the length the same way counted (a pattern `^X{m,n}$` with a bound over 1000, which Go's regexp does not take, is published as `^X*$` with these); `forbidden`, characters the value may not contain (TextField's `AllowSpaces`, `AllowNewlines`, `AllowSpecial` from 26.1.10); `format`, see [Formats](#formats); `offered`, the value (each element of a list) must be one of the keys the firewall offers for the field when it is read: the select answer of a `get`, or the template of a new entry ([ADR 0019](adr/0019-offered-values.md)). The firewall decides them from its configuration: interfaces, certificates, authentication servers, entries of the lists in `relations`, also filtered (a relation to aliases of one type). Set on every select field whose `options` are not the complete list, unless a class changes what is read (the gap `custom-read-shape` then says so). A consumer reads the offered keys before it checks; a key that exists only after another write in the same plan (an entry the plan creates) is not offered yet; `unreviewed`, the code forms of the field's classes (`PortField 59af5176511492cc`) whose checks nobody reviewed but the contract test's probes confirmed (limits that assume an unconfirmed form are not published). The firewall checks the stored value: some classes trim it or change its case first, as the format says. A rule the data cannot express is the gap `validation-unknown`; the firewall's check is then the only one |
 | `constraints` | the other model settings that reach the field's class (`Mask`, `MinimumValue`, `AddressFamily`, ...), as strings; `"(structured)"` marks nested settings that are not represented. A setting the class has no setter for has no effect in OPNsense and is left out |
 | `gaps` | gap codes: where the derivation is uncertain (concepts, section 8) |
 
@@ -372,8 +372,9 @@ os-frr on 26.7.9:
   or rejected: every option, a key that is not one, two options together,
   the empty value, `0`/`1`/`2` for booleans, the integer limits and one
   beyond each, a value matching the pattern and one not, the forbidden
-  characters, and for each rule of a [format](#formats) a value it
-  decides. When a rule over several fields (`model-validation`) refuses
+  characters, for each rule of a [format](#formats) a value it
+  decides, and for a field with `limits.offered` a key the firewall
+  offers and one it does not. When a rule over several fields (`model-validation`) refuses
   every value of a field, the test looks for values of other fields (one
   single select at a time, each of its options) with which the field's own
   values decide, and probes it in that context (a port of a firewall rule
@@ -385,7 +386,9 @@ os-frr on 26.7.9:
 - `probes`: per field, the values the firewall `accepted` and `rejected`,
   each about the field's own value: a rejection whose messages named only
   other fields, and a verdict a rule over several fields made without a
-  context, are left out. A consumer can run them all through its own value
+  context, are left out. For a field with `limits.offered`, `offered`
+  lists the keys the firewall offered when the probes ran; the verdicts
+  hold against those. A consumer can run them all through its own value
   check and must reach the same verdict (the Go client does so in its
   tests).
 - `returned_by_search`: `write_only` fields whose stored value the
@@ -449,7 +452,8 @@ rather than guess:
   0.10.0); `probe`, `probes`, `limits` (`minimum`, `maximum`, `pattern`)
   and the gap `model-validation` (generator 0.12.0); in `limits` `format`,
   `bytes`, `min_length`, `max_length`, `per_element`, `forbidden`,
-  `unreviewed` and the gap `validation-unknown` (generator 0.13.0); from
+  `unreviewed` and the gap `validation-unknown` (generator 0.13.0);
+  `offered` in `limits` and in `probes` (generator 0.14.0); from
   0.13.0 on, `constraints` lists only settings that reach the field's class. With 0.10.0 settings `write` changed from writing back the
   current value to writing a different one; older results of settings
   have `steps` [set, read-back] only.

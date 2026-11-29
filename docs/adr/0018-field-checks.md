@@ -36,7 +36,8 @@ releases, silently.
    that declares `getValidators` or `isValidInput` is either described
    (a reviewed form) or makes the field carry the gap
    `validation-unknown`, naming the class and why: no description
-   (relation fields, plugin classes with own checks), or a setting the
+   (plugin classes with own checks; relation fields until generator
+   0.14.0, see [ADR 0019](0019-offered-values.md)), or a setting the
    description cannot express. A form nobody reviewed: see decision 8. A class that does not call its parent's
    checks voids the parents' rules.
 
@@ -101,9 +102,11 @@ releases, silently.
   lists the forms per release) and its entry in the table.
 - Descriptions of older releases' forms are reviewed, not probed: the
   contract test runs only on the newest release of each series.
-- What only the firewall can know stays a gap: whether a referenced entry,
-  alias, interface or certificate exists (step 3 of requirement Q8), and
-  the names in `/etc/services`.
+- What only the firewall can know is not described here: whether a
+  referenced entry, alias, interface or certificate exists (step 3 of
+  requirement Q8; for select fields [ADR 0019](0019-offered-values.md)
+  describes it as the keys the firewall offers), and the names in
+  `/etc/services`.
 
 ## Evidence
 

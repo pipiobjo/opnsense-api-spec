@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/pipiobjo/opnsense-api-spec/internal/gap"
 )
 
 // a golden release: tools/ci/golden-fetch.sh extracts it before the tests
@@ -94,6 +96,23 @@ func TestLiveChecks(t *testing.T) {
 		!port.Format.Any || !slices.Contains(port.Format.Services, "https") || !slices.Contains(port.Format.Services, "afs3-fileserver") {
 		// up to 26.7.5 ['any'] + array_keys(...) lost the first name
 		t.Errorf("firewall rule port: %+v", port)
+	}
+	// values the firewall offers (ADR 0019): interfaces, entries of other
+	// lists; not where the options are complete, and not where a class
+	// offers less than it accepts (Quagga groups prefix lists by name)
+	for _, c := range []struct {
+		class, path string
+		offered     bool
+	}{
+		{`OPNsense\Firewall\Filter`, "rules.rule.interface", true},
+		{`OPNsense\Firewall\Filter`, "rules.rule.categories", true},
+		{`OPNsense\Firewall\Filter`, "rules.rule.ipprotocol", false},
+		{`OPNsense\Quagga\BGP`, "neighbors.neighbor.linkedPrefixlistIn", false},
+	} {
+		n := find(c.class, c.path)
+		if l := n.Limits(); (l != nil && l.Offered) != c.offered || gap.Has(n.Gaps, gap.ValidationUnknown) {
+			t.Errorf("%s %s (%s): offered %v, want %v; gaps %v", c.class, c.path, n.Type, l != nil && l.Offered, c.offered, n.Gaps)
+		}
 	}
 	dns := find(`OPNsense\IPsec\IPsec`, "charon.plugins.attr.dns").Limits()
 	if dns == nil || dns.Format == nil || dns.Format.Kind != FormatNetwork || dns.Format.Netmask != NetmaskForbidden {

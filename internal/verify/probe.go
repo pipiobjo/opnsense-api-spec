@@ -55,6 +55,10 @@ const (
 	ClaimHostname       Claim = "hostname"        // a host name instead of the address accepted or not
 	ClaimService        Claim = "service"         // a port field's service names accepted
 	ClaimRange          Claim = "range"           // port ranges accepted or not
+	// a field whose values the firewall offers (model.Limits.Offered,
+	// ADR 0019): an offered key accepted, a key it does not offer rejected
+	ClaimOffered    Claim = "offered"
+	ClaimNotOffered Claim = "not-offered"
 )
 
 // Outcome of one probe.
@@ -89,6 +93,9 @@ type Probe struct {
 	// Forms: the unreviewed code forms the field's limits assume
 	// (model.Limits.Unreviewed); the probe is evidence for or against them
 	Forms []string `json:"forms,omitempty"`
+	// Offered: for a field whose values the firewall offers, the keys it
+	// offered when the probe ran; the verdict holds for those
+	Offered []string `json:"offered,omitempty"`
 }
 
 // Accepted is the firewall's verdict, derived from the prediction and the
@@ -135,7 +142,7 @@ func probes(path string, n *model.Node, offered []string) ([]Probe, []string) {
 				}
 			}
 		}
-		if completeOptions(n) {
+		if n.StaticOptions() {
 			add(ClaimComplete, notAnOption, false)
 		}
 		if len(keys) < 2 {
@@ -195,6 +202,21 @@ func probes(path string, n *model.Node, offered []string) ([]Probe, []string) {
 		}
 		if forbidden(n, l, add) {
 			known("AllowSpaces", "AllowNewlines", "AllowSpecial")
+		}
+		if l.Offered && n.Shape == model.ShapeSelect {
+			keys := slices.DeleteFunc(slices.Clone(offered), func(k string) bool { return k == "" })
+			// an offered key is accepted unless a class's own checks may
+			// refuse it (validation-unknown); a key not offered never is
+			if len(keys) > 0 && !gap.Has(n.Gaps, gap.ValidationUnknown) {
+				add(ClaimOffered, keys[0], true)
+			}
+			add(ClaimNotOffered, notAnOption, false)
+			// the settings that choose what is offered (filters, Type,
+			// AllowDynamic, Model, ...) are tried through the offered keys
+			unprobed = slices.DeleteFunc(unprobed, func(k string) bool { return k != "Constraints" })
+			for i := range out {
+				out[i].Offered = keys
+			}
 		}
 	}
 	if l := n.Limits(); l != nil && len(l.Unreviewed) > 0 {

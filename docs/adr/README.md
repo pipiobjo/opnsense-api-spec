@@ -20,6 +20,7 @@
 | [0016](0016-parallel-local-runs.md) | Parallel local test runs with plugin groups and a conflict check; CI keeps one VM with every plugin | accepted, implemented |
 | [0017](0017-field-probes.md) | Field probes: every claim of the data about a field is tried on the firewall, with the predicted verdict | implemented |
 | [0018](0018-field-checks.md) | Field checks: what a field class checks (formats, patterns, forbidden characters) as data, for reviewed code forms only | implemented |
+| [0019](0019-offered-values.md) | Values the firewall offers: select fields whose accepted keys come from the firewall's configuration (interfaces, certificates, entries of other lists) | implemented |
 
 Format: context, decision, consequences, evidence. A superseded ADR stays
 and links to its successor.

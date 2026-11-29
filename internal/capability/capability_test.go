@@ -643,3 +643,16 @@ func TestUnreviewedFormLimits(t *testing.T) {
 		t.Errorf("verdicts: %+v", v)
 	}
 }
+
+// ADR 0019: the verdicts of a field whose values the firewall offers name
+// the keys it offered, so that a consumer replays them against those.
+func TestOfferedVerdicts(t *testing.T) {
+	probes := []verify.Probe{
+		{Field: "iface", Value: "lan", Claim: verify.ClaimOffered, Accept: true, Outcome: verify.OutcomeAgreed, Offered: []string{"wan", "lan"}},
+		{Field: "iface", Value: "x", Claim: verify.ClaimNotOffered, Accept: false, Outcome: verify.OutcomeAgreed, Offered: []string{"lan", "opt1"}},
+	}
+	v := (&Doc{}).verdicts(probes)["iface"]
+	if v == nil || !slices.Equal(v.Offered, []string{"lan", "opt1", "wan"}) || !slices.Equal(v.Accepted, []string{"lan"}) || !slices.Equal(v.Rejected, []string{"x"}) {
+		t.Errorf("verdicts: %+v", v)
+	}
+}

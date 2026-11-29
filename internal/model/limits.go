@@ -33,6 +33,13 @@ type Limits struct {
 	PerElement bool    `json:"per_element,omitempty"`
 	Forbidden  string  `json:"forbidden,omitempty"` // characters the value may not contain
 	Format     *Format `json:"format,omitempty"`
+	// Offered: the value (each element of a list) must be one of the keys
+	// the firewall offers for the field when it is read (its select
+	// answer, or the template of a new entry); the firewall decides them
+	// at run time from its configuration: interfaces, certificates,
+	// entries of other lists (ADR 0019). Set where the data's options are
+	// not the complete list (Node.StaticOptions).
+	Offered bool `json:"offered,omitempty"`
 	// Unreviewed: code forms ("PortField 3fa9c0d1e2f3a4b5") of the field's
 	// classes that nobody reviewed; the limits assume they check what the
 	// last reviewed form checked (ADR 0018). The capability data keeps
@@ -42,7 +49,7 @@ type Limits struct {
 
 func (l *Limits) empty() bool {
 	return l.Minimum == nil && l.Maximum == nil && l.Pattern == "" && l.MinLength == nil && l.MaxLength == nil &&
-		l.Forbidden == "" && l.Format == nil && len(l.Unreviewed) == 0
+		l.Forbidden == "" && l.Format == nil && !l.Offered && len(l.Unreviewed) == 0
 }
 
 // UIText: properties that are texts for the web UI, not part of the
