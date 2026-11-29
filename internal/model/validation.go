@@ -455,6 +455,14 @@ func (t *TypeIndex) validation(chain []string, n *Node) {
 			parentRules = false
 		}
 	}
+	if c, m, ok := t.checksOther(chain); ok {
+		// the checks see another value than the one written: none of
+		// the rules above is a claim about it
+		l = Limits{}
+		used = nil
+		unknown = append(unknown, fmt.Sprintf("%s (BaseModel checks the value its %s returns, not the value written)", t.baseName(c), m))
+	}
+	t.changeCase(n, &l)
 	if len(unknown) > 0 {
 		n.Gaps = append(n.Gaps, gap.New(gap.ValidationUnknown, "the value is also checked by %s; only the firewall knows those checks", strings.Join(unknown, ", ")))
 	}
@@ -474,6 +482,76 @@ func (t *TypeIndex) validation(chain []string, n *Node) {
 	if len(n.Props) == 0 {
 		n.Props = nil
 	}
+}
+
+// validatedCode: BaseModel::performValidation, which hands each changed
+// field's value to its checks: up to 26.1.7 the string form
+// ((string)$node, the class's __toString), from 26.1.8 getValue().
+var validatedCode = &checker{methods: []string{"performvalidation"}, forms: forms(
+	"9122df5470b99f17", "25.7-26.1.7 ((string)$node)", "5b800aea425aeef6", "26.1.8-26.7 (getValue)")}
+
+// validatedBy: the method whose result the checks see, by form
+var validatedBy = map[string]string{"9122df5470b99f17": "__toString", "5b800aea425aeef6": "getValue"}
+
+// checksOther: a class of the chain below BaseField declares the method
+// whose result BaseModel checks (__toString up to 26.1.7, getValue from
+// 26.1.8), so the checks see another value than the one written
+// (UpdateOnlyTextField's __toString is always ""). In a form nobody
+// reviewed, either method counts.
+func (t *TypeIndex) checksOther(chain []string) (string, string, bool) {
+	const bm = `opnsense\base\basemodel`
+	if t.code[bm] == "" {
+		return "", "", false
+	}
+	ms := []string{"__toString", "getValue"}
+	if m, ok := validatedBy[t.form(bm, validatedCode)]; ok {
+		ms = []string{m}
+	}
+	for _, c := range chain {
+		if c == baseNS+"basefield" {
+			break
+		}
+		for _, m := range ms {
+			if _, ok := t.methodCode[c][strings.ToLower(m)]; ok {
+				return c, m + "()", true
+			}
+		}
+	}
+	return "", "", false
+}
+
+// caseCode: the code of BaseField that applies ChangeCase on write; 25.7
+// applies it after storing (applyFilterChangeCase), 26.1 before
+// (applyChangeCase). Both change ASCII letters of a non-empty value, and
+// the checks see the changed value.
+var caseCode = &checker{methods: []string{"setvalue", "setchangecase", "applychangecase", "applyfilterchangecase"}, forms: forms(
+	"070833801af7eb56", "25.7-25.7.10 (a list of filters)", "b76ee9dd9723e21c", "25.7.11",
+	"b21725616719424c", "26.1-26.7 (applied before storing)")}
+
+// changeCase: the case the firewall stores the value in (ChangeCase, set
+// through BaseField::setChangeCase: "upper" or "lower", other values have
+// no effect). Only where BaseField's setValue stores the value (no
+// custom-write) and in a reviewed form; otherwise the stored value may
+// differ from the request, which custom-write says.
+func (t *TypeIndex) changeCase(n *Node, l *Limits) {
+	v, ok := n.Props["ChangeCase"]
+	if !ok || gap.Has(n.Gaps, gap.CustomWrite) {
+		return
+	}
+	var c string
+	switch strings.ToUpper(strings.TrimSpace(v)) {
+	case "UPPER":
+		c = CaseUpper
+	case "LOWER":
+		c = CaseLower
+	default:
+		return
+	}
+	if f := t.form(baseNS+"basefield", caseCode); caseCode.forms[f] == "" {
+		n.Gaps = append(n.Gaps, gap.New(gap.CustomWrite, "ChangeCase in BaseField (form %s, not reviewed) changes the case of the value; the stored value may differ from the request", f))
+		return
+	}
+	l.Case = c
 }
 
 // hasSetter: some class of the chain declares set<name> (PHP method names
@@ -533,6 +611,22 @@ func (t *TypeIndex) Forms() []string {
 			note = "NOT REVIEWED"
 		}
 		out = append(out, fmt.Sprintf("%s %s %s", t.baseName(c), f, note))
+	}
+	if t.code[baseNS+"basefield"] != "" {
+		f := t.form(baseNS+"basefield", caseCode)
+		note := caseCode.forms[f]
+		if note == "" {
+			note = "NOT REVIEWED"
+		}
+		out = append(out, fmt.Sprintf("BaseField(ChangeCase) %s %s", f, note))
+	}
+	if bm := `opnsense\base\basemodel`; t.code[bm] != "" {
+		f := t.form(bm, validatedCode)
+		note := validatedCode.forms[f]
+		if note == "" {
+			note = "NOT REVIEWED"
+		}
+		out = append(out, fmt.Sprintf("BaseModel(performValidation) %s %s", f, note))
 	}
 	slices.Sort(out)
 	return out

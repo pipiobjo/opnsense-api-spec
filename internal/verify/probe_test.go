@@ -598,3 +598,28 @@ func TestFormEvidenceConfirmed(t *testing.T) {
 		}
 	}
 }
+
+// TestCaseProbe: a field the firewall stores in lower case gets a value in
+// upper case, predicted accepted, and agrees only when it reads back
+// changed (limits.case).
+func TestCaseProbe(t *testing.T) {
+	n := &model.Node{Kind: model.KindField, Type: "TextField", BaseType: "TextField", Shape: model.ShapeString,
+		Props: map[string]string{"ChangeCase": "lower", "Mask": "/^[a-z0-9]+$/"},
+		Rules: &model.Limits{Pattern: "^[a-z0-9]+$", Case: model.CaseLower}}
+	ps, unprobed := probes("f", n, nil)
+	var c *Probe
+	for i := range ps {
+		if ps[i].Claim == ClaimCase {
+			c = &ps[i]
+		}
+	}
+	if c == nil || !c.Accept || c.Value != strings.ToUpper(c.Value) || len(unprobed) != 0 {
+		t.Fatalf("case probe %+v, unprobed %v", c, unprobed)
+	}
+	if p := readBackProbe(*c, n, map[string]any{"f": strings.ToLower(c.Value)}); p.Outcome != OutcomeAgreed {
+		t.Errorf("read back in lower case: %s", p.Outcome)
+	}
+	if p := readBackProbe(*c, n, map[string]any{"f": c.Value}); p.Outcome != OutcomeNotReadBack {
+		t.Errorf("read back unchanged: %s", p.Outcome)
+	}
+}

@@ -683,7 +683,7 @@ func (d *Doc) field(n *model.Node) *Field {
 		f.Default = nil
 	}
 	for k, v := range n.Props {
-		if model.UIText[k] {
+		if model.IsUIText(k) {
 			continue
 		}
 		if f.Props == nil {

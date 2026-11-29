@@ -249,6 +249,10 @@ func BuildTypeIndex(modelsDir string) (*TypeIndex, error) {
 		props: map[string]map[string]string{}, toString: map[string]bool{}, nodeData: map[string]bool{},
 		setKind: map[string]string{}, splitSep: map[string]string{}, setsOptions: map[string]bool{},
 		code: map[string]string{}, methodCode: map[string]map[string]string{}, validates: map[string]bool{}, callsParent: map[string]bool{}}
+	// BaseModel: which value of a field its checks see (validation.go)
+	if err := idx.readCode(filepath.Join(modelsDir, "OPNsense", "Base", "BaseModel.php")); err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
 	// the firewall's Util, which some field classes check with
 	if err := idx.readCode(filepath.Join(filepath.Dir(modelsDir), "library", "OPNsense", "Firewall", "Util.php")); err != nil && !os.IsNotExist(err) {
 		return nil, err

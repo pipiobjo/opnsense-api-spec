@@ -32,6 +32,12 @@ func TestTextAccepts(t *testing.T) {
 	if f.TextAccepts("a b") || !f.TextAccepts("ab") {
 		t.Error("forbidden characters")
 	}
+	// ChangeCase: the firewall checks the stored value; PHP's strtolower
+	// and strtoupper change ASCII letters only
+	low := &Limits{Pattern: "^[a-z]+$", Case: CaseLower}
+	if !low.TextAccepts("ABC") || low.Stored("ÄBC") != "Äbc" || (&Limits{Case: CaseUpper}).Stored("abc-1") != "ABC-1" {
+		t.Errorf("case: %q %q", low.Stored("ABC"), low.Stored("ÄBC"))
+	}
 }
 
 func TestGoPattern(t *testing.T) {
@@ -140,5 +146,36 @@ func TestValidation(t *testing.T) {
 				t.Errorf("unreviewed form: %+v %+v", l, n.Gaps)
 			}
 		}
+	}
+}
+
+// TestChecksOther: BaseModel hands a field's checks the result of
+// __toString (up to 26.1.7) or getValue (from 26.1.8); a class below
+// BaseField that declares that method makes the checks see another value
+// than the one written (UpdateOnlyTextField's __toString is ""), so its
+// rules are no claim. In a form nobody reviewed, either method counts.
+func TestChecksOther(t *testing.T) {
+	const bm = `opnsense\base\basemodel`
+	upd := baseNS + "updateonlytextfield"
+	idx := &TypeIndex{code: map[string]string{bm: "performValidation"}, methodCode: map[string]map[string]string{
+		bm:  {"performvalidation": "$validation_data[$key] = (string)$node;"},
+		upd: {"__tostring": `return "";`, "setvalue": ""},
+	}}
+	chain := []string{upd, baseNS + "textfield", baseNS + "basefield"}
+	if c, m, ok := idx.checksOther(chain); !ok || c != upd || m != "__toString()" {
+		t.Errorf("unreviewed form: %q %q %v", c, m, ok)
+	}
+	f := idx.form(bm, validatedCode)
+	validatedBy[f] = "getValue"
+	defer delete(validatedBy, f)
+	if _, _, ok := idx.checksOther(chain); ok {
+		t.Error("a form that checks getValue: __toString does not matter")
+	}
+	validatedBy[f] = "__toString"
+	if _, _, ok := idx.checksOther(chain); !ok {
+		t.Error("a form that checks __toString: UpdateOnlyTextField's checks see \"\"")
+	}
+	if _, _, ok := idx.checksOther([]string{baseNS + "textfield", baseNS + "basefield"}); ok {
+		t.Error("TextField declares neither")
 	}
 }

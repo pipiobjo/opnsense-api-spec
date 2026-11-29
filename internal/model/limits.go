@@ -45,11 +45,39 @@ type Limits struct {
 	// last reviewed form checked (ADR 0018). The capability data keeps
 	// such limits only when the contract test's probes confirmed them.
 	Unreviewed []string `json:"unreviewed,omitempty"`
+	// Case: the firewall stores the value in this case ("lower" or
+	// "upper", ASCII letters only) and checks the stored value; a value
+	// written in another case reads back changed (ChangeCase)
+	Case string `json:"case,omitempty"`
+}
+
+// Case values
+const (
+	CaseLower = "lower"
+	CaseUpper = "upper"
+)
+
+// Stored: the value as the firewall stores it (Case applied; PHP's
+// strtolower and strtoupper change ASCII letters only).
+func (l *Limits) Stored(v string) string {
+	if l == nil || v == "" {
+		return v
+	}
+	b := []byte(v)
+	for i, c := range b {
+		switch {
+		case l.Case == CaseLower && 'A' <= c && c <= 'Z':
+			b[i] = c + 'a' - 'A'
+		case l.Case == CaseUpper && 'a' <= c && c <= 'z':
+			b[i] = c - ('a' - 'A')
+		}
+	}
+	return string(b)
 }
 
 func (l *Limits) empty() bool {
 	return l.Minimum == nil && l.Maximum == nil && l.Pattern == "" && l.MinLength == nil && l.MaxLength == nil &&
-		l.Forbidden == "" && l.Format == nil && !l.Offered && len(l.Unreviewed) == 0
+		l.Forbidden == "" && l.Format == nil && !l.Offered && len(l.Unreviewed) == 0 && l.Case == ""
 }
 
 // UIText: properties that are texts for the web UI, not part of the
@@ -57,6 +85,17 @@ func (l *Limits) empty() bool {
 // fields into variants that differ in nothing a client can rely on; they
 // stay in the OpenAPI documents, and are no claim a probe tries.
 var UIText = map[string]bool{"ValidationMessage": true, "BlankDesc": true}
+
+// IsUIText: k names a UI text; setting names are case-insensitive (PHP
+// method names), so "validationmessage" is one too.
+func IsUIText(k string) bool {
+	for u := range UIText {
+		if strings.EqualFold(u, k) {
+			return true
+		}
+	}
+	return false
+}
 
 // Limits of the field; nil when none is derived.
 func (n *Node) Limits() *Limits { return n.Rules }
@@ -136,13 +175,15 @@ const oneChar = `\.|\[(?:\\.|[^\]\\])+\]|\((?:\.|\[(?:\\.|[^\]\\])+\])\)`
 
 var compiled sync.Map // pattern -> *regexp.Regexp
 
-// TextAccepts: the value passes the pattern (OPNsense's Regex validator:
-// the first match is the whole value, so an unanchored mask still
-// constrains all of it), the length limits and the forbidden characters.
+// TextAccepts: the value, as stored (Case), passes the pattern
+// (OPNsense's Regex validator: the first match is the whole value, so an
+// unanchored mask still constrains all of it), the length limits and the
+// forbidden characters.
 func (l *Limits) TextAccepts(v string) bool {
 	if l == nil {
 		return true
 	}
+	v = l.Stored(v)
 	if strings.ContainsAny(v, l.Forbidden) {
 		return false
 	}

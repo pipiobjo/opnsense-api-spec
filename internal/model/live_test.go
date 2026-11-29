@@ -114,6 +114,10 @@ func TestLiveChecks(t *testing.T) {
 			t.Errorf("%s %s (%s): offered %v, want %v; gaps %v", c.class, c.path, n.Type, l != nil && l.Offered, c.offered, n.Gaps)
 		}
 	}
+	// ChangeCase: the stored case, checked after the change
+	if l := find(`OPNsense\HAProxy\HAProxy`, "backends.backend.stickiness_size").Limits(); l == nil || l.Case != CaseLower || !l.TextAccepts("10K") {
+		t.Errorf("HAProxy stickiness_size (ChangeCase lower): %+v", l)
+	}
 	dns := find(`OPNsense\IPsec\IPsec`, "charon.plugins.attr.dns").Limits()
 	if dns == nil || dns.Format == nil || dns.Format.Kind != FormatNetwork || dns.Format.Netmask != NetmaskForbidden {
 		t.Errorf("IPsec dns (NetmaskAllowed, lower-case m, reaches setNetMaskAllowed): %+v", dns)

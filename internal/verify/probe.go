@@ -59,6 +59,7 @@ const (
 	// ADR 0019): an offered key accepted, a key it does not offer rejected
 	ClaimOffered    Claim = "offered"
 	ClaimNotOffered Claim = "not-offered"
+	ClaimCase       Claim = "case" // accepted, read back in the case the firewall stores (limits.case)
 )
 
 // Outcome of one probe.
@@ -158,9 +159,14 @@ func probes(path string, n *model.Node, offered []string) ([]Probe, []string) {
 	}
 	var unprobed []string
 	for k := range n.Props {
-		if !model.UIText[k] {
+		if !model.IsUIText(k) {
 			unprobed = append(unprobed, k)
 		}
+	}
+	if n.List != nil {
+		// a list's separator and read shape: the shape check compares
+		// the read answer with the data
+		unprobed = slices.DeleteFunc(unprobed, func(k string) bool { return k == "AsList" || k == "FieldSeparator" })
 	}
 	known := func(keys ...string) {
 		unprobed = slices.DeleteFunc(unprobed, func(k string) bool { return slices.Contains(keys, k) })
@@ -190,7 +196,14 @@ func probes(path string, n *model.Node, offered []string) ([]Probe, []string) {
 			if match != "" && miss != "" {
 				add(ClaimMask, match, true)
 				add(ClaimMask, miss, false)
-				known("Mask")
+				known("Mask", "MaskPerItem")
+			}
+		}
+		if l.Case != "" {
+			// accepted, and read back in the stored case (readBackProbe)
+			if v := caseValue(n, l); v != "" {
+				add(ClaimCase, v, true)
+				known("ChangeCase")
 			}
 		}
 		if l.Format != nil {
@@ -198,7 +211,6 @@ func probes(path string, n *model.Node, offered []string) ([]Probe, []string) {
 				add(v.claim, v.value, v.accept)
 			}
 			known(n.Checked...)
-			known("AsList", "FieldSeparator")
 		}
 		if forbidden(n, l, add) {
 			known("AllowSpaces", "AllowNewlines", "AllowSpecial")
@@ -266,6 +278,15 @@ func maskValues(n *model.Node, l *model.Limits) (string, string) {
 			yes = v
 		}
 	}
+	if yes == "" {
+		// built from the pattern; a space only where the pattern needs one
+		for _, v := range examples(l.Pattern) {
+			if v != "" && !strings.ContainsAny(v, "\t\r\n") && l.TextAccepts(v) {
+				yes = v
+				break
+			}
+		}
+	}
 	long := 256
 	if l.MaxLength != nil {
 		long = int(*l.MaxLength) + 1
@@ -276,7 +297,36 @@ func maskValues(n *model.Node, l *model.Limits) (string, string) {
 			break
 		}
 	}
+	if no == "" && yes != "" {
+		// one character away from the accepted value
+		for _, v := range mutations(yes) {
+			if v != "" && !strings.ContainsAny(v, "\t\r") && !l.TextAccepts(v) {
+				no = v
+				break
+			}
+		}
+	}
 	return yes, no
+}
+
+// caseValue: a value the field accepts, written in the other case than
+// the firewall stores it in; "" when no accepted value has letters.
+func caseValue(n *model.Node, l *model.Limits) string {
+	other := strings.ToUpper
+	if l.Case == model.CaseUpper {
+		other = strings.ToLower
+	}
+	vs := append(candidates(n, nil), texts()...)
+	if l.Pattern != "" {
+		vs = append(vs, examples(l.Pattern)...)
+	}
+	for _, v := range vs {
+		w := other(v)
+		if w != v && w != "" && !strings.ContainsAny(w, " \t\r\n") && l.TextAccepts(w) && l.Format == nil {
+			return w
+		}
+	}
+	return ""
 }
 
 // probeField is a field of the probed object.
@@ -810,7 +860,7 @@ func readBackProbe(p Probe, n *model.Node, got map[string]any) Probe {
 		if s == "" {
 			p.Outcome, p.Read = OutcomeNotReadBack, &s
 		}
-	case !sameValue(p.Value, s):
+	case !sameValue(n.Limits().Stored(p.Value), s):
 		p.Outcome, p.Read = OutcomeNotReadBack, &s
 	}
 	return p

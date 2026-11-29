@@ -29,6 +29,7 @@ var FrameworkFiles = []string{
 	"controllers/OPNsense/Base/ApiControllerBase.php",
 	"controllers/OPNsense/Base/ApiMutableModelControllerBase.php",
 	"controllers/OPNsense/Base/ApiMutableServiceControllerBase.php",
+	"models/OPNsense/Base/BaseModel.php",
 	"models/OPNsense/Base/FieldTypes/BaseField.php",
 	"models/OPNsense/Base/FieldTypes/BaseListField.php",
 	"models/OPNsense/Base/FieldTypes/BaseSetField.php",
