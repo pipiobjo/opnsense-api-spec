@@ -22,7 +22,7 @@ import (
 // v<GeneratorVersion> (tools/ci/publish.sh).
 const (
 	GeneratorName    = "opnsense-api-spec"
-	GeneratorVersion = "0.15.0"
+	GeneratorVersion = "0.15.1"
 )
 
 // Source says how an endpoint description was derived.
@@ -297,6 +297,11 @@ func classify(e *Endpoint, c *controller.Controller, a *controller.Action, mdl *
 					e.Gaps = append(e.Gaps, gap.New(gap.OverrideNotDerived, "overrides %sAction without calling the parent; shape and root key not derived", a.Name))
 				} else {
 					e.Gaps = append(e.Gaps, gap.New(gap.OverrideNotDerived, "overrides %sAction without calling the parent; root key %q read from its code, shape not derived", a.Name, e.Wrapper))
+				}
+				if a.Name == "set" {
+					// e.g. os-tor: an empty control port password is
+					// replaced by a generated one before it is stored
+					e.Gaps = append(e.Gaps, gap.New(gap.CustomSave, "overrides setAction without calling the parent; its own code stores the values, which may differ from the request"))
 				}
 			}
 		}

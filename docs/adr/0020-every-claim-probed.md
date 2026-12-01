@@ -85,3 +85,20 @@ carried such a setting:
   The four on 26.7.10 are fields of the interface assignments, whose
   model stores through its own code (`custom-save`): `0x` reads back as
   `0x0`; the data marks that gap.
+
+## Amendment 2026-12-01: objects whose stored default is no option
+
+os-tor's general settings were never probed on any series: their log
+levels store the default `notifications`, which is not among the options
+(`invalid-default`), so they read as nothing selected, and writing the
+current values back sent `""` for two required fields. The probes now
+leave such a field out of that write. The first probes of the object
+found a claim no data made: its own `setAction` stores a generated
+control port password when the sent one is empty. An overridden
+`setAction` that does not call the generic one is now `custom-save` on
+that operation (generator 0.15.1; 14 operations on 26.7.10, among them
+the firmware settings, which drop `plugins`, and Wake on LAN, which
+stores nothing). Evidence: os-tor alone on throwaway VMs, 25.7.11 and
+26.7.10p1, 2026-12-01: before, `field-probe` skipped on both; with the
+probe change, a mismatch on both (the passwords); with both changes,
+`known-gap` (`custom-save`) on both, write cycle `ok`.

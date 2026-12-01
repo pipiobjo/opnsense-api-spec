@@ -345,6 +345,48 @@ func TestProbeRunNotProbed(t *testing.T) {
 	}
 }
 
+// TestProbeRunInvalidDefault: a stored default that is no option (an
+// upstream model error, os-tor's log levels) reads as nothing selected.
+// The current values are written back without it, so the model is
+// probed, not skipped because "" is refused for a required field.
+func TestProbeRunInvalidDefault(t *testing.T) {
+	root := probeModel()
+	mode := root.Children[0].Children[2]
+	mode.Required, mode.Default = true, ptr("c")
+	mode.Gaps = []gap.Gap{gap.New(gap.InvalidDefault, "default %q", "c")}
+	o := honest()
+	o.vals["general.mode"] = "c"
+	o.validate["general.mode"] = func(v string, _ map[string]string) string {
+		if v != "a" && v != "b" {
+			return "not an option"
+		}
+		return ""
+	}
+	tg := o.target()
+	read := tg.read
+	tg.read = func() (map[string]any, error) {
+		v, err := read()
+		if lookup(v, "general.mode") == "c" {
+			assign(v, "general.mode", "")
+		}
+		return v, err
+	}
+	r := probeResult(setEP, tg, root)
+	if r.Status != StatusOK || len(r.Probes) == 0 {
+		t.Fatalf("status %s, findings %q, %d probes", r.Status, r.Findings, len(r.Probes))
+	}
+	probed := false
+	for _, p := range r.Probes {
+		if p.Outcome != OutcomeAgreed {
+			t.Errorf("%+v: outcome %s", p, p.Outcome)
+		}
+		probed = probed || p.Field == "general.mode"
+	}
+	if !probed {
+		t.Error("general.mode not probed")
+	}
+}
+
 func TestSummarize(t *testing.T) {
 	rs := []*Result{
 		{Check: CheckFieldProbe, Status: StatusOK, Probes: []Probe{

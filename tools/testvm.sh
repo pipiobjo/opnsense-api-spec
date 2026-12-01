@@ -414,7 +414,8 @@ update() {
   fi
   local now; now=$(product_version)
   case "$now" in
-    "$target"|"$target"_*) echo "VM runs $now" ;;
+    # the release or a hotfix of it (pkgrepo.ReleaseOf: _N, pN, pN_M)
+    "$target"|"$target"_[0-9]*|"$target"p[0-9]*) echo "VM runs $now" ;;
     *) die "update ended at $now, expected $target (log: $(jq -r '.log // ""' <<<"${st:-}" | tail -3))" ;;
   esac
 }

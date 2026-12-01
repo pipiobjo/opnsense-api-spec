@@ -466,8 +466,14 @@ func probeResult(set *ir.Endpoint, t target, root *model.Node, gaps ...[]gap.Gap
 	}
 	same := map[string]string{}
 	for _, f := range fields {
-		if !f.node.WriteOnly() { // reads empty; writing that back would clear it
-			same[f.path] = wireString(lookup(cur, f.path))
+		v := wireString(lookup(cur, f.path))
+		switch {
+		case f.node.WriteOnly(): // reads empty; writing that back would clear it
+		case v == "" && gap.Has(f.node.Gaps, gap.InvalidDefault):
+			// a stored default that is no option reads as nothing
+			// selected; writing that back would change it to empty
+		default:
+			same[f.path] = v
 		}
 	}
 	switch a := t.write(same); {

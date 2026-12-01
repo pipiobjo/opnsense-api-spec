@@ -121,11 +121,23 @@ func ValidRelease(series, v string) bool {
 	return releaseRe.MatchString(v) && (v == series || strings.HasPrefix(v, series+".") || strings.HasPrefix(v, series+"_"))
 }
 
+// hotfixRe: what a hotfix appends to a release in the core package
+// version: a patch ("26.7.10p1", first seen 2026-12-01 in the 26.7.10
+// snapshot) and a package revision ("26.7.9_1").
+var hotfixRe = regexp.MustCompile(`(p\d+)?(_\d+)?$`)
+
+// ReleaseOf strips the hotfix of a core package version: 26.7.10p1_2 ->
+// 26.7.10. The client's capability.ReleaseOf does the same; change both
+// together.
+func ReleaseOf(core string) string {
+	return hotfixRe.ReplaceAllString(core, "")
+}
+
 // CoreMatchesRelease reports whether the signed core package version
 // belongs to the release name the (unsigned) directory listing gave:
-// equal, or the same release with a hotfix revision ("26.7.9_1").
+// equal, or the same release with a hotfix ("26.7.9_1", "26.7.10p1").
 func CoreMatchesRelease(core, release string) bool {
-	return core == release || strings.HasPrefix(core, release+"_")
+	return core == release || ReleaseOf(core) == release
 }
 
 // Discover lists all release snapshots for the given architecture

@@ -113,7 +113,9 @@ recomputes the `data_id` from the content (the rule above).
 ## Selecting the fragments for a firewall
 
 A firewall reports its core version (`26.7.9_1`, including the hotfix
-revision) and the versions of installed packages.
+revision; since 26.7.10 OPNsense also names a hotfix with a patch suffix,
+`26.7.10p1`, which belongs to the release `26.7.10` as `_1` does) and the
+versions of installed packages.
 
 1. `catalog.json` `cores["26.7.9_1"]` gives the framework, here
    `fb3734b94bf5416f`, and the release.
@@ -295,7 +297,9 @@ so a value written to it does not read back) or the entries are
 stored through `toLegacy`/`fromLegacy` (interface assignments, which drop
 the DHCPv6 options unless the IPv6 type is DHCPv6), or the controller
 overrides `save` (os-stunnel's services, which set `general.enabled` from
-the enabled tunnels; the write operations carry the gap as well). A
+the enabled tunnels; the write operations carry the gap as well) or
+its own `setAction` without the generic one (os-tor stores a generated
+control port password for an empty one). A
 field's `gaps` has
 `custom-write` when its type converts or normalizes values on write. Both
 are read from the PHP classes; they say that a value may be stored

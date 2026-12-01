@@ -38,6 +38,12 @@ func TestClassify(t *testing.T) {
 			KindModelGet, SourceSignature, []gap.Code{gap.OverrideNotDerived}},
 		{"model get overridden, calls the parent", controller.Action{Name: "get", DeclaredIn: own, Overrides: baseModelCtl, CallsParent: true},
 			KindModelGet, SourceBase, []gap.Code{gap.OverrideCallsParent}},
+		// os-tor: its own setAction stores a generated password for an
+		// empty one: the values stored may differ from the request
+		{"model set overridden without the parent", controller.Action{Name: "set", DeclaredIn: own, Overrides: baseModelCtl},
+			KindModelSet, SourceSignature, []gap.Code{gap.OverrideNotDerived, gap.CustomSave}},
+		{"model set overridden, calls the parent", controller.Action{Name: "set", DeclaredIn: own, Overrides: baseModelCtl, CallsParent: true},
+			KindModelSet, SourceBase, []gap.Code{gap.OverrideCallsParent}},
 		{"service status", controller.Action{Name: "status", DeclaredIn: baseServiceCtl}, KindServiceStatus, SourceBase, nil},
 		{"thin add wrapper", controller.Action{Name: "addHost", DeclaredIn: own, Lines: 3,
 			Calls: []controller.BaseCall{call("addBase", "hosts.host", true)}}, KindItemAdd, SourceBaseCall, nil},
@@ -73,6 +79,9 @@ func TestClassify(t *testing.T) {
 				if !got[w] {
 					t.Errorf("gaps %v lack %s", e.Gaps, w)
 				}
+			}
+			if got[gap.CustomSave] && !slices.Contains(c.gaps, gap.CustomSave) {
+				t.Errorf("unexpected gap %s", gap.CustomSave)
 			}
 			if len(c.gaps) == 0 {
 				for _, g := range e.Gaps {
