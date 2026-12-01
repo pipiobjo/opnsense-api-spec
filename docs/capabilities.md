@@ -113,9 +113,14 @@ recomputes the `data_id` from the content (the rule above).
 ## Selecting the fragments for a firewall
 
 A firewall reports its core version (`26.7.9_1`, including the hotfix
-revision; since 26.7.10 OPNsense also names a hotfix with a patch suffix,
-`26.7.10p1`, which belongs to the release `26.7.10` as `_1` does) and the
-versions of installed packages.
+revision) and the versions of installed packages. A hotfix is any suffix
+after the release that starts with neither a digit nor a dot: OPNsense
+publishes no rule for these names and has used `_1` and, since 26.7.10,
+`p1`; `26.7.10p1` belongs to the release `26.7.10`, `26.7.100` and the
+beta `26.1.b` do not. Versions are ordered by `version-order.json`;
+hotfixes of one release in a naming the table does not list are ordered
+by the text of their suffix, which can pick another hotfix of the same
+release as "nearest", never another release.
 
 1. `catalog.json` `cores["26.7.9_1"]` gives the framework, here
    `fb3734b94bf5416f`, and the release.

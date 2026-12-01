@@ -121,16 +121,22 @@ func ValidRelease(series, v string) bool {
 	return releaseRe.MatchString(v) && (v == series || strings.HasPrefix(v, series+".") || strings.HasPrefix(v, series+"_"))
 }
 
-// hotfixRe: what a hotfix appends to a release in the core package
-// version: a patch ("26.7.10p1", first seen 2026-12-01 in the 26.7.10
-// snapshot) and a package revision ("26.7.9_1").
-var hotfixRe = regexp.MustCompile(`(p\d+)?(_\d+)?$`)
+// hotfixRe: a release ("26.7.10": numbers and dots) and a hotfix suffix
+// that starts with neither a digit nor a dot. OPNsense has no published
+// rule for hotfix names and has used "_1" (package revision) and "p1"
+// (patch release, since 26.7.10); any such suffix counts, so the next
+// naming does not stop the pipeline, while 26.7.1 stays apart from
+// 26.7.10 and a beta "26.1.b" is no hotfix of 26.1.
+var hotfixRe = regexp.MustCompile(`^(\d+(?:\.\d+)*)[^0-9.]`)
 
 // ReleaseOf strips the hotfix of a core package version: 26.7.10p1_2 ->
-// 26.7.10. The client's capability.ReleaseOf does the same; change both
-// together.
+// 26.7.10, 26.7.9_1 -> 26.7.9; a version without one is returned as is.
+// The client's capability.ReleaseOf does the same; change both together.
 func ReleaseOf(core string) string {
-	return hotfixRe.ReplaceAllString(core, "")
+	if m := hotfixRe.FindStringSubmatch(core); m != nil {
+		return m[1]
+	}
+	return core
 }
 
 // CoreMatchesRelease reports whether the signed core package version

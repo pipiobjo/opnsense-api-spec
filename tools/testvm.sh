@@ -414,8 +414,9 @@ update() {
   fi
   local now; now=$(product_version)
   case "$now" in
-    # the release or a hotfix of it (pkgrepo.ReleaseOf: _N, pN, pN_M)
-    "$target"|"$target"_[0-9]*|"$target"p[0-9]*) echo "VM runs $now" ;;
+    # the release or a hotfix of it: a suffix that starts with neither a
+    # digit nor a dot (pkgrepo.ReleaseOf: _1, p1, p1_2, ...)
+    "$target"|"$target"[!0-9.]*) echo "VM runs $now" ;;
     *) die "update ended at $now, expected $target (log: $(jq -r '.log // ""' <<<"${st:-}" | tail -3))" ;;
   esac
 }
