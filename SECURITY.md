@@ -3,7 +3,9 @@
 ## Reporting a problem
 
 Please report security problems privately through GitHub: **Security ->
-Report a vulnerability** in this repository. Do not open a public issue.
+Report a vulnerability** in this repository
+(<https://github.com/pipiobjo/opnsense-api-spec/security/advisories/new>).
+Do not open a public issue.
 
 You can expect an acknowledgement within a week. This is a volunteer
 project without a support contract; fixes are made on a best-effort basis.
@@ -53,7 +55,7 @@ OPNsense project), and the behaviour of third-party code generators.
 | `golang.org/x/crypto` (`blake2b` only) | package checksums | BSD-3-Clause |
 | `golang.org/x/text` | text normalisation | BSD-3-Clause |
 | Tools in CI, isolated in rootless Podman: `oapi-codegen` (consumer gate), `cyclonedx-gomod` (SBOM), `govulncheck`, the official `golang` image pinned by digest; all pinned in `tools/pins.env` | | |
-| GitHub Actions: GitHub's own and `jdx/mise-action`, pinned by commit hash | | |
+| GitHub Actions: GitHub's own (including CodeQL), `jdx/mise-action` and `ossf/scorecard-action`, pinned by commit hash | | |
 
 How they are watched: `tools/ci/vulncheck.sh` (govulncheck, in CI and every promotion) fails on a vulnerability that the generator's code reaches and that has a fix, and warns about one without a fix yet; Dependabot alerts are on; Dependabot proposes
 updates monthly (grouped, versions at least 7 days old) against `dev`,
