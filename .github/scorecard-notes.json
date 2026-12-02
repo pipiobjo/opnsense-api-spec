@@ -1,0 +1,9 @@
+{
+  "Branch-Protection": "main cannot be deleted or force-pushed, and it moves only through promote.yml after the code gates and two dry runs of the pipeline on the same commit (docs/adr/0012). Pull requests and reviews are not required: the project has one maintainer, and a required review nobody can give would stop the automatic dependency updates.",
+  "CII-Best-Practices": "The project is not registered for an OpenSSF Best Practices badge (bestpractices.dev).",
+  "Code-Review": "The project has one maintainer, so changes are not reviewed by a second person. In place of a review, every change reaches main only after the code gates and two dry runs of the pipeline (promote.yml).",
+  "Contributors": "The project has one maintainer; the check counts the organisations of recent contributors.",
+  "Maintained": "The check gives 0 to every repository younger than 90 days, whatever its activity.",
+  "SAST": "CodeQL runs on every push since 2026-12-02 (codeql.yml). The check counts the last 30 commits, so the score rises as older commits drop out.",
+  "Signed-Releases": "The checksum files of every release carry a signed build provenance attestation (gh attestation verify, docs/capabilities.md). Scorecard looks for signatures or provenance as release assets and does not see attestations stored with GitHub."
+}

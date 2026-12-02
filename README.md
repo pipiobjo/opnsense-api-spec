@@ -1,5 +1,7 @@
 # opnsense-api-spec
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/pipiobjo/opnsense-api-spec/badge)](https://scorecard.dev/viewer/?uri=github.com/pipiobjo/opnsense-api-spec)
+
 Versioned, language-independent API definitions (OpenAPI 3.1) for OPNsense,
 generated from the official release packages.
 

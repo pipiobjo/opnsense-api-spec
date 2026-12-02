@@ -108,6 +108,7 @@ set -euo pipefail
 REPO="${GITHUB_REPOSITORY:-pipiobjo/opnsense-api-spec}"
 # shellcheck source=tools/ci/gh-lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/gh-lib.sh"
+GH_DRY_RUN="${ALERTS_DRY_RUN:-}"
 WORKFLOW="${WD_WORKFLOW:-pipeline.yml}"
 COVERAGE="${WD_COVERAGE_CHECK:-1}"
 WATCH="${WD_WATCH:-}"
@@ -121,20 +122,6 @@ LABEL=needs-you
 # what a run that did not succeed may have ended with; "skipped" and
 # "neutral" are not failures
 NOT_OK='["failure","cancelled","timed_out","startup_failure","action_required","stale"]'
-
-# ghw: a write call to GitHub, or its printout in a dry run (with the body)
-ghw() {
-  if [ -n "${ALERTS_DRY_RUN:-}" ]; then
-    echo "gh $*"
-    local prev="" a
-    for a in "$@"; do
-      [ "$prev" = --body-file ] && sed 's/^/  | /' "$a"
-      prev="$a"
-    done
-  else
-    gh "$@"
-  fi
-}
 
 open_issue() { # number of the open needs-you issue, or nothing
   if [ -n "${ALERTS_ISSUES+x}" ]; then

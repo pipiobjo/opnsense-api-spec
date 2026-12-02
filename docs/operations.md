@@ -51,6 +51,21 @@ start the fix.
 Not sent: an issue per failed run, digests, notification tests, dependency
 pull requests that pass their checks.
 
+## Scorecard
+
+`scorecard.yml` runs [OpenSSF Scorecard](https://scorecard.dev) weekly and
+after a change of branch protection. It publishes the result (the badge in
+the README) and keeps one issue labelled `scorecard` per check below 10 of
+10 (`tools/ci/scorecard.sh`): opened, edited when the result changes,
+closed when the check reaches 10, reopened when it falls again. The issues
+are a public record for people who want to judge the repository; none is a
+`needs-you` issue, and nobody closes them by hand. A check that is below 10
+by decision or for a reason outside the repository (one maintainer, the
+age of the repository) says why in `.github/scorecard-notes.json`, which the
+issue shows. A failed Scorecard run notifies nobody; the issues keep the
+last result. Other repositories of the project use the same script at a
+pinned commit.
+
 ## Fixing the cause
 
 Start a session in this repository with the issue link. Typical causes:
