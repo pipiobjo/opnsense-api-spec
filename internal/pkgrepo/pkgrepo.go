@@ -292,19 +292,25 @@ func ParseCatalog(data []byte) ([]Package, error) {
 	return out, sc.Err()
 }
 
+// Check reports whether data is the package the catalog lists: its size
+// and checksum. A cached file under the same name may be an older build:
+// OPNsense sometimes publishes a rebuilt package without changing its
+// version.
+func (p Package) Check(data []byte) error {
+	if p.PkgSize > 0 && int64(len(data)) != p.PkgSize {
+		return fmt.Errorf("%s: size %d, catalog says %d", p.RepoPath, len(data), p.PkgSize)
+	}
+	if err := VerifyPackage(data, p.Sum); err != nil {
+		return fmt.Errorf("%s: %w", p.RepoPath, err)
+	}
+	return nil
+}
+
 // FetchPackage downloads a package archive (cached) and returns its bytes.
 func (c *Client) FetchPackage(r Release, p Package) ([]byte, error) {
 	url := c.SnapshotURL(r) + "/" + p.RepoPath
 	name := filepath.Base(p.RepoPath)
-	check := func(data []byte) error {
-		if p.PkgSize > 0 && int64(len(data)) != p.PkgSize {
-			return fmt.Errorf("%s: size %d, catalog says %d", p.RepoPath, len(data), p.PkgSize)
-		}
-		if err := VerifyPackage(data, p.Sum); err != nil {
-			return fmt.Errorf("%s: %w", p.RepoPath, err)
-		}
-		return nil
-	}
+	check := p.Check
 	data, err := c.cached(r, name, url)
 	if err != nil {
 		return nil, err

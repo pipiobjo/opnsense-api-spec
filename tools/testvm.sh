@@ -344,7 +344,12 @@ installed_packages() {
 }
 
 # proxy_for REL: the package proxy serves exactly the snapshot of REL and
-# the VM's firmware points at it
+# the VM's firmware points at it. Packages stay cached across runs (.cache/
+# proxy), but a cached one is served only if it matches the snapshot's
+# current catalog; else it is fetched again (symptom before: "pkg-static:
+# fetch exceeds expected package size", "Partial update failure detected",
+# after OPNsense rebuilt a package under the same name; cmd/opnsense-api-
+# spec/proxy.go)
 proxy_for() {
   local rel="$1"
   need socat
