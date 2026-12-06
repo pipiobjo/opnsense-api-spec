@@ -59,11 +59,13 @@ the README) and keeps one issue labelled `scorecard` per check below 10 of
 10 (`tools/ci/scorecard.sh`): opened, edited when the result changes,
 closed when the check reaches 10, reopened when it falls again. The issues
 are a public record for people who want to judge the repository; none is a
-`needs-you` issue, and nobody closes them by hand. A check that is below 10
-by decision or for a reason outside the repository (one maintainer, the
-age of the repository) says why in `.github/scorecard-notes.json`, which the
-issue shows. A failed Scorecard run notifies nobody; the issues keep the
-last result. Other repositories of the project use the same script at a
+`needs-you` issue, and nobody closes them by hand. Each issue shows an
+assessment from `.github/scorecard-notes.json`: what was done, why the
+check is accepted below 10 (one maintainer), or when it resolves without
+action (the age of the repository). An issue whose assessment reads "none
+yet" is a new finding: the maintainer fixes the cause or records the
+reason it is accepted. A failed Scorecard run notifies nobody; the issues
+keep the last result. Other repositories of the project use the same script at a
 pinned commit.
 
 ## Fixing the cause

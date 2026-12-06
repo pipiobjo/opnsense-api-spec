@@ -65,9 +65,11 @@ body() {
       ($d[:$max][]),
       (if ($d | length) > $max then "... \(($d | length) - $max) more lines" else empty end),
       "```",
-      (if $note != "" then "", "Why it is below \($best): \($note)" else empty end),
       "",
-      "This issue is a public record of an open point, so that readers can judge the repository. The weekly Scorecard workflow updates it and closes it when the check reaches \($best) of \($best); nobody needs to act on it."
+      (if $note != "" then "Assessment: \($note)"
+       else "Assessment: none yet. The maintainer either fixes the cause or accepts it and records the reason in `.github/scorecard-notes.json`." end),
+      "",
+      "This issue is a public record, so that readers can judge the repository. The weekly Scorecard workflow updates it and closes it when the check reaches \($best) of \($best)."
   ' <<<"$1"
 }
 

@@ -55,9 +55,10 @@ check "body: score and link" "$out" "rates **Code-Review** at **0 of 10**"
 check "body: viewer link of this repository" "$out" "uri=github.com/example/repo"
 check "body: what the check looks for" "$out" "What the check looks for: what Code-Review checks ([description](https://example/Code-Review))"
 check "body: details in a code block (no mentions)" "$out" $'  | ```text\n  | reason of Code-Review\n  | Warn: detail of Code-Review\n  | Info: a line naming @someone\n  | ```'
-check "body: the note" "$out" "Why it is below 10: one maintainer; main moves only after promotion"
-check "body: no note for other checks" "$out" $'  | ```\n  | \n  | This issue is a public record'
-check "body: nobody needs to act" "$out" "nobody needs to act on it"
+check "body: the note" "$out" "Assessment: one maintainer; main moves only after promotion"
+check "body: no note for other checks" "$out" $'  | ```\n  | \n  | Assessment: none yet.'
+check "body: closes itself at 10" "$out" "closes it when the check reaches 10 of 10."
+check "body: claims no one must act" "$out" "nobody needs to act" absent
 check "never needs-you" "$out" "needs-you" absent
 check "summary table" "$out" "| Code-Review | 0 | opened |"
 check "succeeds" "$out" "scorecard.sh exited" absent
