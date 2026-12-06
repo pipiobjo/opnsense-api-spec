@@ -1,6 +1,6 @@
 # 0021: The provenance attestation as a release asset
 
-Status: accepted 2026-12-06, implemented (first live run 2026-12-07)
+Status: accepted 2026-12-06, implemented (in use from the first live run that publishes a release)
 
 ## Context
 
@@ -54,6 +54,14 @@ attestation store.
   GitHub as a bundle: `gh attestation verify SHA256SUMS --bundle ...
   --signer-workflow .../pipeline.yml --source-ref refs/heads/main`
   passes (exit 0); with one line added to `SHA256SUMS` it fails (exit 1).
+- 2026-12-06, a throwaway workflow in the client repository (run
+  47644311515, removed again): the attestation step wrote one bundle per
+  step (`attestation.json`, one line, a fresh directory per step);
+  `assets.sh` of `b4c514b` put it into a draft release as
+  `SHA256SUMS.sigstore.json`; downloaded, it verified offline, while the
+  policy of this repository's pipeline and a changed `SHA256SUMS` were
+  refused; the draft was deleted. The pipeline itself uses the asset first
+  in the first live run that publishes a release.
 - Scorecard v5.7.0 source (`checks/evaluation/signed_releases.go`):
   signature 8, provenance or immutable release 10, the mean over the last
   five releases.
