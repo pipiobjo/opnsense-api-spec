@@ -35,9 +35,12 @@
 # first, so SHA256SUMS lists what consumers actually download.
 #
 # Every published release gets SHA256SUMS over its assets (also in
-# .cache/ci/sums/<release>/ for the provenance attestation step); the list of
-# published releases goes to .cache/ci/published.txt for
-# tools/ci/check-published.sh.
+# .cache/ci/sums/<release>/ for the provenance attestation step, which runs
+# before upload) and the attestation as the asset SHA256SUMS.sigstore.json
+# (assets.sh; upload takes the bundle from SUMS_BUNDLE, the generator
+# release from GENERATOR_BUNDLE). A release published before the asset
+# existed is not republished for it. The list of published releases goes to
+# .cache/ci/published.txt for tools/ci/check-published.sh.
 #
 # Also creates the tag v<generator version> if it does not exist yet. With
 # SBOM=1 (repository variable SBOM_PUBLISH) the new tag also gets a GitHub
@@ -92,7 +95,9 @@ Assets: \`opnsense-$rel.openapi.json\` (the spec), \`.ir.json\` (intermediate
 representation), \`.coverage.md\` (what is typed and what is not),
 \`.verified.json\` (contract test results, if any), \`composition.json\`
 (packages and fragments of this catalog state), diff and quality report
-against the previous release.$( [ -f "$DIST/$rel/opnsense-$rel.sbom.cdx.json" ] && printf '%s' " \`.sbom.cdx.json\`: software bill of materials (CycloneDX 1.6) of the OPNsense packages this description was derived from, with their checksums from the signed catalog." ) Limitations are marked in the spec itself
+against the previous release. \`SHA256SUMS\` lists the checksums of all of
+them; \`$PROVENANCE_ASSET\` is its build provenance attestation (\`gh attestation
+verify SHA256SUMS --bundle $PROVENANCE_ASSET -R $REPO\`).$( [ -f "$DIST/$rel/opnsense-$rel.sbom.cdx.json" ] && printf '%s' " \`.sbom.cdx.json\`: software bill of materials (CycloneDX 1.6) of the OPNsense packages this description was derived from, with their checksums from the signed catalog." ) Limitations are marked in the spec itself
 (\`x-opnsense-derivation\`, \`x-opnsense-verified\`).
 
 Licence: BSD-2-Clause, see LICENSE and NOTICE in the repository. OPNsense is
@@ -125,7 +130,8 @@ plan() {
     stage_release "$DIST/$rel" "$stage" "$SUMS/$rel/SHA256SUMS"
     cp "$SUMS/$rel/SHA256SUMS" "$stage/SHA256SUMS"
     action=create
-    if have=$(jq -ce --arg t "$tag" '.[$t]' <<<"$existing"); then
+    # (the provenance asset is not in the stage; it is not compared)
+    if have=$(jq -ce --arg t "$tag" --arg p "$PROVENANCE_ASSET" '.[$t] // empty | map(select(. != $p))' <<<"$existing"); then
       action=update
       if [ "$now" = "$before" ]; then
         # unchanged entry: republish only when the published files differ
@@ -194,7 +200,11 @@ upload() {
   [[ "$commit" =~ $SHA_RE ]] || die "plan: bad commit '$commit'"
   [ -z "${GITHUB_SHA:-}" ] || [ "$commit" = "$GITHUB_SHA" ] || die "plan is for $commit, this run is $GITHUB_SHA"
 
-  local published=0
+  local published=0 bundles sums_bundle=""
+  bundles=$(mktemp -d)
+  if [ -s "$UP/releases.tsv" ]; then
+    sums_bundle=$(provenance_asset "${SUMS_BUNDLE:-}" "$bundles/sums" "$dry")
+  fi
   while IFS=$'\t' read -r rel action pre latest; do
     tag="opnsense-$rel"
     [[ "$tag" =~ $TAG_RE ]] || die "plan: bad release '$rel'"
@@ -207,6 +217,7 @@ upload() {
       assets+=("$f"); names+=("$n")
     done
     [ -f "$stage/SHA256SUMS" ] || die "plan: $rel has no SHA256SUMS"
+    assets+=("$sums_bundle"); names+=("$PROVENANCE_ASSET")
     if [ "$action" = update ]; then
       echo "update $tag (pre-release=$pre)"
       run gh release edit "$tag" -R "$REPO" --title "OPNsense $rel" --notes-file "$UP/$rel/notes.md" --prerelease="$pre" --latest="$latest"
@@ -241,13 +252,15 @@ upload() {
     fi
   fi
   if [ "$sbom_release" = 1 ]; then
-    local repo_url="${GITHUB_SERVER_URL:-https://github.com}/$REPO" sbom="$GEN/opnsense-api-spec-$vtag.cdx.json"
+    local repo_url="${GITHUB_SERVER_URL:-https://github.com}/$REPO" sbom="$GEN/opnsense-api-spec-$vtag.cdx.json" gen_bundle
     [ -f "$sbom" ] && [ -f "$GEN/SHA256SUMS" ] || die "plan: generator SBOM missing"
+    gen_bundle=$(provenance_asset "${GENERATOR_BUNDLE:-}" "$bundles/generator" "$dry")
     echo "create release $vtag (generator SBOM)"
     run gh release create "$vtag" -R "$REPO" --verify-tag --prerelease --latest=false --title "Generator $vtag" \
-      --notes "Generator version $vtag of opnsense-api-spec (commit [\`${commit:0:12}\`]($repo_url/commit/$commit)). Attached: its software bill of materials (CycloneDX 1.6) and SHA256SUMS, with a provenance attestation. The API descriptions are the releases opnsense-<OPNsense release>." \
-      "$sbom" "$GEN/SHA256SUMS"
+      --notes "Generator version $vtag of opnsense-api-spec (commit [\`${commit:0:12}\`]($repo_url/commit/$commit)). Attached: its software bill of materials (CycloneDX 1.6), SHA256SUMS, and $PROVENANCE_ASSET, the build provenance attestation of SHA256SUMS. The API descriptions are the releases opnsense-<OPNsense release>." \
+      "$sbom" "$GEN/SHA256SUMS" "$gen_bundle"
   fi
+  rm -rf "$bundles"
 }
 
 case "${1:-}" in

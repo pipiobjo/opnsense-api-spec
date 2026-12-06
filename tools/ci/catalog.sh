@@ -33,7 +33,10 @@
 # release that already exists is compared with the build (SHA256SUMS) and
 # left only when equal; a different one is an identity error and fails the
 # run. tools/ci/check-published.sh catalog then checks the published state
-# as a consumer, including the data_id recomputed from the content.
+# as a consumer, including the data_id recomputed from the content. The
+# fixed and the legacy release also carry the provenance attestation of
+# SHA256SUMS as an asset (assets.sh; the bundle from CATALOG_BUNDLE, the
+# attestation step before publish).
 set -euo pipefail
 shopt -s inherit_errexit # a failure inside $(...) ends the script too
 
@@ -43,6 +46,8 @@ LEGACY=catalog # the newest state's assets, replaced in place
 REPO="${GITHUB_REPOSITORY:-pipiobjo/opnsense-api-spec}"
 # shellcheck source=tools/ci/gh-lib.sh
 . "$ROOT/tools/ci/gh-lib.sh"
+# shellcheck source=tools/ci/assets.sh
+. "$ROOT/tools/ci/assets.sh"
 DIST="${DIST:-$ROOT/dist}"
 
 build() {
@@ -87,14 +92,14 @@ Not an official OPNsense project.
 | | |
 |---|---|
 | Generator | $generator, commit [\`${commit:0:12}\`]($repo_url/commit/$commit) |
-| Verify | \`sha256sum -c SHA256SUMS\`; provenance: \`gh attestation verify <file> -R ${GITHUB_REPOSITORY:-pipiobjo/opnsense-api-spec} --signer-workflow ${GITHUB_REPOSITORY:-pipiobjo/opnsense-api-spec}/.github/workflows/pipeline.yml --source-ref refs/heads/main\` |
+| Verify | \`sha256sum -c SHA256SUMS\`; provenance: \`gh attestation verify SHA256SUMS --bundle $PROVENANCE_ASSET -R ${GITHUB_REPOSITORY:-pipiobjo/opnsense-api-spec} --signer-workflow ${GITHUB_REPOSITORY:-pipiobjo/opnsense-api-spec}/.github/workflows/pipeline.yml --source-ref refs/heads/main\` (without \`--bundle\`, any of the files is looked up at GitHub) |
 
 | Data state | \`$(jq -r .data_id "$OUT/catalog.json")\`; fixed copy: release \`$(state_tag)\`; newest: release \`$(pointer_tag)\` |
 
 Assets: \`catalog.json\` (releases, core versions, packages, \`data_id\`),
 \`capabilities.tar.zst\` (one document per package, the JSON Schema and the
 version-order test table),
-\`SHA256SUMS\`. $1
+\`SHA256SUMS\`, and \`$PROVENANCE_ASSET\` (its build provenance attestation). $1
 
 Pre-release: the data format may still change before the provider that
 uses it is released (docs/capabilities.md, stability).
@@ -153,7 +158,7 @@ legacy_sums() {
 }
 
 publish() {
-  local dry="${1:-}" fixed pointer id target body status have drafts d ch
+  local dry="${1:-}" fixed pointer id target body status have drafts d ch bundle
   run() { if [ -n "$dry" ]; then echo "dry-run: $*"; else "$@"; fi; }
   # an assignment, so a read failure ends the script (inside [ ] it would not)
   ch=$(changed)
@@ -162,6 +167,7 @@ publish() {
     return
   fi
   fixed=$(state_tag); pointer=$(pointer_tag); id=$(built_id)
+  bundle=$(provenance_asset "${CATALOG_BUNDLE:-}" "$(mktemp -d)" "$dry")
   target="${GITHUB_SHA:-$(git -C "$ROOT" rev-parse HEAD)}"
   body=$(mktemp)
   # 1. the fixed release of this state: a draft first (invisible, still
@@ -186,7 +192,7 @@ publish() {
       notes "This release is never changed; a new data state gets a new release. The newest state: release $pointer." > "$body"
       echo "create release $fixed (draft, then published)"
       run gh release create "$fixed" -R "$REPO" --draft --target "$target" --title "Capability data ${fixed#catalog-}" \
-        --notes-file "$body" --prerelease --latest=false "$OUT/catalog.json" "$OUT/capabilities.tar.zst" "$OUT/SHA256SUMS"
+        --notes-file "$body" --prerelease --latest=false "$OUT/catalog.json" "$OUT/capabilities.tar.zst" "$OUT/SHA256SUMS" "$bundle"
       run gh release edit "$fixed" -R "$REPO" --draft=false ;;
     *) echo "error: cannot read release $fixed (HTTP $status)" >&2; exit 1 ;;
   esac
@@ -215,14 +221,14 @@ publish() {
     200)
       echo "update release $LEGACY -> $fixed"
       run gh release edit "$LEGACY" -R "$REPO" --title "Capability data (newest)" --notes-file "$body" --prerelease --latest=false
-      run gh release upload "$LEGACY" -R "$REPO" --clobber "$OUT/catalog.json" "$OUT/capabilities.tar.zst" "$OUT/SHA256SUMS" ;;
+      run gh release upload "$LEGACY" -R "$REPO" --clobber "$OUT/catalog.json" "$OUT/capabilities.tar.zst" "$OUT/SHA256SUMS" "$bundle" ;;
     404)
       echo "create release $LEGACY -> $fixed"
       run gh release create "$LEGACY" -R "$REPO" --target "$target" --title "Capability data (newest)" \
-        --notes-file "$body" --prerelease --latest=false "$OUT/catalog.json" "$OUT/capabilities.tar.zst" "$OUT/SHA256SUMS" ;;
+        --notes-file "$body" --prerelease --latest=false "$OUT/catalog.json" "$OUT/capabilities.tar.zst" "$OUT/SHA256SUMS" "$bundle" ;;
     *) echo "error: cannot read release $LEGACY" >&2; exit 1 ;;
   esac
-  rm -f "$body"
+  rm -f "$body"; rm -rf "$(dirname "$bundle")"
 }
 
 case "${1:-}" in

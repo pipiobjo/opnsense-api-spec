@@ -96,7 +96,7 @@ and only if every gate passed, each changed release is published as GitHub
 release `opnsense-<release>` (OpenAPI, IR, coverage, contract test results,
 composition, diff). Pre-release means: not contract-tested for this catalog
 state. Every release has `SHA256SUMS` with a build provenance
-attestation. On failure nothing is published and the next day's run
+attestation (from 2026-12-07 also attached as `SHA256SUMS.sigstore.json`). On failure nothing is published and the next day's run
 retries; one self-closing issue labelled `needs-you` appears only when
 publishing has been stale for 7 days ([docs/operations.md](docs/operations.md),
 [ADR 0012](docs/adr/0012-quiet-operation.md)). Changes reach `main` only

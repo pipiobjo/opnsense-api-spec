@@ -3,7 +3,11 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Check what a live run just published, the way a consumer gets it: every
 # asset downloaded without credentials, compared with SHA256SUMS, and
-# SHA256SUMS checked against its build provenance attestation.
+# SHA256SUMS checked against its build provenance attestation: the asset
+# SHA256SUMS.sigstore.json (assets.sh), which every release published by
+# this run must carry; a release created before PROVENANCE_SINCE without it
+# is checked against GitHub's attestation store instead (a fixed release
+# never changes, so it does not get the asset afterwards).
 #
 #   tools/ci/check-published.sh releases   the releases in .cache/ci/published.txt
 #                                          (written by tools/ci/publish.sh plan)
@@ -34,6 +38,11 @@ BASE="${GITHUB_SERVER_URL:-https://github.com}/$REPO/releases/download"
 LIST="$ROOT/.cache/ci/published.txt"
 # shellcheck source=tools/ci/gh-lib.sh
 . "$ROOT/tools/ci/gh-lib.sh"
+# shellcheck source=tools/ci/assets.sh
+. "$ROOT/tools/ci/assets.sh"
+# releases created from then on carry the provenance asset (the first
+# scheduled run that attaches it)
+PROVENANCE_SINCE=2026-12-07T05:00:00Z
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
 
 fetch() { # fetch TAG FILE: anonymous download into $WORK/TAG/
@@ -41,18 +50,31 @@ fetch() { # fetch TAG FILE: anonymous download into $WORK/TAG/
   env -u GH_TOKEN -u GITHUB_TOKEN curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$WORK/$1/$2" "$BASE/$1/$2"
 }
 
-check_release() { # check_release TAG
-  local tag="$1" f
+required() { # required TAG: 1 when TAG was created from PROVENANCE_SINCE on
+  local created
+  created=$(gh api "repos/$REPO/releases/tags/$1" --jq .created_at)
+  if [[ "$created" < "$PROVENANCE_SINCE" ]]; then echo 0; else echo 1; fi
+}
+
+check_release() { # check_release TAG REQUIRE: REQUIRE=1, the provenance asset must be there
+  local tag="$1" require="$2" f
   fetch "$tag" SHA256SUMS
   while read -r _ f; do fetch "$tag" "$f"; done < "$WORK/$tag/SHA256SUMS"
   (cd "$WORK/$tag" && sha256sum --quiet -c SHA256SUMS)
-  # the asset list must be exactly SHA256SUMS plus what it lists: an asset
-  # GitHub renamed, or one left over from an earlier upload, fails here
-  local listed published
-  listed=$( (awk '{print $2}' "$WORK/$tag/SHA256SUMS"; echo SHA256SUMS) | sort)
+  # the asset list must be exactly SHA256SUMS, what it lists, and the
+  # provenance asset: an asset GitHub renamed, or one left over from an
+  # earlier upload, fails here
+  local listed published bundle=0
   # (the listing through the API with the workflow token: anonymous API
   # calls are limited to 60 per hour and runner)
   published=$(gh api "repos/$REPO/releases/tags/$tag" --jq '.assets[].name' | sort)
+  if grep -qxF "$PROVENANCE_ASSET" <<<"$published"; then
+    bundle=1
+  elif [ "$require" = 1 ]; then
+    echo "error: $tag has no $PROVENANCE_ASSET" >&2
+    return 1
+  fi
+  listed=$( (awk '{print $2}' "$WORK/$tag/SHA256SUMS"; echo SHA256SUMS; [ "$bundle" = 0 ] || echo "$PROVENANCE_ASSET") | sort)
   if [ "$listed" != "$published" ]; then
     echo "error: assets of $tag differ from SHA256SUMS:" >&2
     diff <(echo "$listed") <(echo "$published") >&2 || true
@@ -60,9 +82,15 @@ check_release() { # check_release TAG
   fi
   # only attestations from the publishing pipeline on main count (not a
   # dry run from another branch or workflow)
-  gh attestation verify "$WORK/$tag/SHA256SUMS" -R "$REPO" \
+  local from=(--bundle "$WORK/$tag/$PROVENANCE_ASSET") how="the attestation in $PROVENANCE_ASSET"
+  if [ "$bundle" = 1 ]; then
+    fetch "$tag" "$PROVENANCE_ASSET"
+  else
+    from=(); how="the attestation at GitHub (created before $PROVENANCE_SINCE, without $PROVENANCE_ASSET)"
+  fi
+  gh attestation verify "$WORK/$tag/SHA256SUMS" "${from[@]}" -R "$REPO" \
     --signer-workflow "$REPO/.github/workflows/pipeline.yml" --source-ref refs/heads/main >/dev/null
-  echo "ok $tag: $(wc -l < "$WORK/$tag/SHA256SUMS") assets, checksums and attestation"
+  echo "ok $tag: $(wc -l < "$WORK/$tag/SHA256SUMS") assets, checksums and $how"
 }
 
 # check_data TAG ID: the archive of TAG (already fetched) unpacked next to
@@ -79,9 +107,10 @@ check_data() {
 }
 
 check_catalog() { # [DATA_ID]: check that state instead of the pointer's (by hand)
-  local id="${1:-}" legacy=0 draft
+  local id="${1:-}" legacy=0 draft require
   if [ -n "$id" ]; then
-    check_release "catalog-v1-$id"; check_data "catalog-v1-$id" "$id"; n=$((n + 1)); return
+    require=$(required "catalog-v1-$id")
+    check_release "catalog-v1-$id" "$require"; check_data "catalog-v1-$id" "$id"; n=$((n + 1)); return
   fi
   id=$("$ROOT/tools/ci/catalog.sh" published-id 1)
   case "$(release_status "$REPO" catalog)" in
@@ -100,13 +129,15 @@ check_catalog() { # [DATA_ID]: check that state instead of the pointer's (by han
     [[ "$id" =~ ^[0-9a-f]{16}$ ]] || { echo "error: catalog/catalog.json has no valid data_id" >&2; return 1; }
     echo "pointer catalog-v1 not published yet; the release catalog names $id"
   fi
-  check_release "catalog-v1-$id"
+  # the legacy release carries the same state, published in the same run
+  require=$(required "catalog-v1-$id")
+  check_release "catalog-v1-$id" "$require"
   draft=$(gh api "repos/$REPO/releases/tags/catalog-v1-$id" --jq '.draft')
   [ "$draft" = false ] || { echo "error: catalog-v1-$id is a draft" >&2; return 1; }
   check_data "catalog-v1-$id" "$id"
   n=$((n + 1))
   if [ "$legacy" = 1 ]; then
-    check_release catalog
+    check_release catalog "$require"
     cmp -s "$WORK/catalog/SHA256SUMS" "$WORK/catalog-v1-$id/SHA256SUMS" \
       || { echo "error: release catalog does not carry the files of catalog-v1-$id" >&2; return 1; }
     n=$((n + 1))
@@ -117,7 +148,7 @@ n=0
 case "${1:-}" in
   releases)
     if [ -s "$LIST" ]; then
-      while read -r rel; do check_release "opnsense-$rel"; n=$((n + 1)); done < "$LIST"
+      while read -r rel; do check_release "opnsense-$rel" 1; n=$((n + 1)); done < "$LIST"
     fi ;;
   catalog) check_catalog "${2:-}" ;;
   *) echo "usage: $0 releases | catalog" >&2; exit 2 ;;

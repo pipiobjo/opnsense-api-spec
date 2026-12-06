@@ -1,8 +1,31 @@
 #!/usr/bin/env bash
 # SPDX-FileCopyrightText: 2026 opnsense-api-spec contributors
 # SPDX-License-Identifier: BSD-2-Clause
-# Shared by publish.sh and roundtrip.sh (sourced): how the files of one
-# release become GitHub release assets.
+# Shared by publish.sh, catalog.sh, check-published.sh and roundtrip.sh
+# (sourced): how the files of one release become GitHub release assets.
+
+# The provenance attestation of a release is one of its assets too: the
+# Sigstore bundle of the upload job's attestation step, under the usual
+# name of a bundle for the file it signs. It signs SHA256SUMS, which lists
+# every other asset (SHA256SUMS cannot list the bundle, which is made from
+# it). Anyone can check it without GitHub's attestation store:
+#   gh attestation verify SHA256SUMS --bundle SHA256SUMS.sigstore.json -R <repo>
+# OpenSSF Scorecard's Signed-Releases check looks for such an asset.
+PROVENANCE_ASSET=SHA256SUMS.sigstore.json
+
+# provenance_asset BUNDLE DIR [dry]: copy the Sigstore bundle BUNDLE to
+# DIR/$PROVENANCE_ASSET (an asset takes its file's name) and print that
+# path. Without BUNDLE only a dry run goes on, printing the path.
+provenance_asset() {
+  local out="$2/$PROVENANCE_ASSET"
+  if [ -z "$1" ]; then
+    [ -n "${3:-}" ] || { echo "error: no provenance bundle (the attestation step runs before the upload)" >&2; return 1; }
+    echo "$out"; return
+  fi
+  jq -e '.mediaType | startswith("application/vnd.dev.sigstore.bundle")' "$1" >/dev/null \
+    || { echo "error: $1 is not a Sigstore bundle" >&2; return 1; }
+  mkdir -p "$2"; cp "$1" "$out"; echo "$out"
+}
 
 # asset_name NAME: the name GitHub stores an uploaded asset under:
 # characters outside [A-Za-z0-9._+-] become ".", runs of dots collapse

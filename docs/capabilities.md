@@ -82,10 +82,14 @@ hashes, and the check above recomputes the `data_id` of what is published.
 
 All of them are GitHub pre-releases: format 1 may still change before the
 first provider release that uses it. A consumer verifies `SHA256SUMS`, then the
-attestation (`gh attestation verify <file> -R pipiobjo/opnsense-api-spec
+attestation (`gh attestation verify SHA256SUMS --bundle SHA256SUMS.sigstore.json
+-R pipiobjo/opnsense-api-spec
 --signer-workflow pipiobjo/opnsense-api-spec/.github/workflows/pipeline.yml
 --source-ref refs/heads/main`: only the publishing pipeline on `main`
-counts, not a dry run from another branch),
+counts, not a dry run from another branch; `SHA256SUMS.sigstore.json` is
+the attestation as a release asset, on releases created from 2026-12-07 on;
+without `--bundle`, `gh` looks the attestation of any of the files up at
+GitHub),
 and reports the `data_id` it uses; a consumer that embeds the data also
 recomputes the `data_id` from the content (the rule above).
 

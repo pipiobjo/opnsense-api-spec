@@ -14,10 +14,11 @@
 #             publishing per release): merges every contract result there
 #             is, index, SBOMs, capability data, the publishing plan
 #             (tools/ci/publish.sh plan); read-only token
-#   upload    live runs only: GitHub releases with SHA256SUMS and provenance
-#             attestation, a check of what was published (downloaded
-#             without credentials), state, capability data. Runs gh and
-#             shell only, nothing of the build (ADR 0015)
+#   upload    live runs only: GitHub releases with SHA256SUMS and its
+#             provenance attestation (also as the asset
+#             SHA256SUMS.sigstore.json), a check of what was published
+#             (downloaded without credentials), state, capability data.
+#             Runs gh and shell only, nothing of the build (ADR 0015)
 #   check-catalog
 #             every run: the published capability data as a consumer gets
 #             it, data_id recomputed (read-only token; runs the generator)
@@ -501,18 +502,24 @@ jobs:
       # add files below .cache/ci, never replace a script run below
       - name: Unpack
         run: tools/ci/unpack-input.sh .ci/in/publish-input.tar
-      - name: Publish releases
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: tools/ci/publish.sh upload
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      # before the upload: each release carries its attestation as an asset
+      # (SHA256SUMS.sigstore.json, tools/ci/assets.sh)
+      - id: attest-releases
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         if: hashFiles('.cache/ci/sums/*/SHA256SUMS') != ''
         with:
           subject-path: .cache/ci/sums/*/SHA256SUMS
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      - id: attest-generator
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         if: hashFiles('.cache/ci/generator/SHA256SUMS') != ''
         with:
           subject-path: .cache/ci/generator/*
+      - name: Publish releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUMS_BUNDLE: ${{ steps.attest-releases.outputs.bundle-path }}
+          GENERATOR_BUNDLE: ${{ steps.attest-generator.outputs.bundle-path }}
+        run: tools/ci/publish.sh upload
       # before the state: a failure here leaves the state as it was, so the
       # next run publishes these releases again (and deletes stray assets)
       - name: Check what was published
@@ -531,7 +538,8 @@ jobs:
         run: tools/ci/state.sh save
       # after the state: a problem with the capability data must not keep
       # the releases from being recorded
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      - id: attest-catalog
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         if: env.CATALOG_LIVE == 'true' && needs.prepare.outputs.catalog-changed == 'true'
         with:
           subject-path: |
@@ -541,6 +549,7 @@ jobs:
       - name: Publish capability data
         env:
           GH_TOKEN: ${{ github.token }}
+          CATALOG_BUNDLE: ${{ steps.attest-catalog.outputs.bundle-path }}
         run: tools/ci/catalog.sh publish ${{ env.CATALOG_LIVE != 'true' && '--dry-run' || '' }}
 
   # The capability data as a consumer gets it, with its data_id recomputed

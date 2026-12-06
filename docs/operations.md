@@ -164,7 +164,10 @@ the job that runs the generator and its dependencies (`prepare`) has a
 token that can only read; the job that writes releases and requests the
 provenance attestation (`upload`) runs only `gh` and shell scripts from
 the repository and starts only in live runs. A dry run therefore never
-holds a token that can sign. `publish.sh` deletes release assets that no
+holds a token that can sign. The attestation is requested before the
+upload, so each release carries it as the asset `SHA256SUMS.sigstore.json`
+(`tools/ci/assets.sh`); `check-published.sh` requires it on everything the
+run published and verifies it. `publish.sh` deletes release assets that no
 longer belong to a release, and the check of what was published runs
 before the state is saved, so a failed check is repeated by the next run.
 

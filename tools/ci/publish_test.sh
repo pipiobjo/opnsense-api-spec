@@ -70,14 +70,23 @@ check "the stored name is used (a..b becomes a.b)" "$(cat "$T/fake/calls")" "gh 
 out=$(pub upload --dry-run)
 check "nothing planned: no write" "$out" "dry-run:" absent
 
+# the provenance asset (assets.sh) is part of a published release, not a
+# left-over; a release published before it existed is not republished
 setup
-published '"26.7.8.26.7.9.json","opnsense-26.7.9.openapi.json","SHA256SUMS","26.7.8..26.7.9.json"'
+published '"26.7.8.26.7.9.json","opnsense-26.7.9.openapi.json","SHA256SUMS","SHA256SUMS.sigstore.json"'
+out=$(pub plan)
+check "provenance asset: not a left-over" "$out" "plan: 0 release(s) to publish"
+
+setup
+published '"26.7.8.26.7.9.json","opnsense-26.7.9.openapi.json","SHA256SUMS","SHA256SUMS.sigstore.json","26.7.8..26.7.9.json"'
 out=$(pub plan)
 check "left-over asset with matching SHA256SUMS: republished" "$out" "plan: update opnsense-26.7.9"
 out=$(pub upload --dry-run)
 check "left-over asset: deleted after the upload" "$out" "dry-run: gh release delete-asset opnsense-26.7.9 26.7.8..26.7.9.json -R example/spec --yes"
 check "left-over asset: listed assets are kept" "$out" "delete-asset opnsense-26.7.9 opnsense-26.7.9.openapi.json" absent
 check "left-over asset: assets uploaded first" "$(grep -n 'release upload\|delete-asset' <<<"$out" | head -1)" "release upload opnsense-26.7.9"
+check "update: provenance asset uploaded" "$(grep 'release upload' <<<"$out")" "/sums/SHA256SUMS.sigstore.json"
+check "update: provenance asset kept" "$out" "delete-asset opnsense-26.7.9 SHA256SUMS.sigstore.json" absent
 
 setup
 published '"opnsense-26.7.9.openapi.json","SHA256SUMS"'
@@ -110,11 +119,33 @@ check "no release yet: created" "$out" "plan: create opnsense-26.7.9"
 out=$(pub upload --dry-run)
 check "no release yet: create with the commit" "$out" "dry-run: gh release create opnsense-26.7.9 -R example/spec --target $SHA"
 check "no release yet: checksums uploaded" "$out" "/26.7.9/assets/SHA256SUMS"
+check "no release yet: provenance asset uploaded" "$(grep 'release create' <<<"$out")" "/sums/SHA256SUMS.sigstore.json"
+# the bundle comes from the attestation step (SUMS_BUNDLE): checked, copied
+# under the asset name; a live upload without one publishes nothing
+echo '{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json"}' > "$T/bundle.json"
+export SUMS_BUNDLE="$T/bundle.json"
+out=$(pub upload --dry-run)
+check "bundle: uploaded under the asset name" "$(grep 'release create' <<<"$out")" "/sums/SHA256SUMS.sigstore.json"
+check "bundle: accepted" "$out" "error" absent
+echo '{"payloadType":"x"}' > "$T/bundle.json"
+out=$(pub upload --dry-run)
+check "bundle: not a Sigstore bundle, refused" "$out" "is not a Sigstore bundle"
+check "bundle: refused before any write" "$out" "dry-run: gh release" absent
+unset SUMS_BUNDLE
+out=$(pub upload)
+check "bundle: none in a live upload, refused" "$out" "error: no provenance bundle"
+check "bundle: none, nothing written" "$(cat "$T/fake/calls" 2>/dev/null)" "gh release create" absent
 : > "$T/fake/tags"
 out=$(pub plan)
 check "new generator version: tag planned" "$(cat "$T/root/.cache/ci/upload/generator.env")" "new_tag=1"
 out=$(pub upload --dry-run)
 check "new generator version: tag created on the commit" "$out" "dry-run: gh api repos/example/spec/git/refs -f ref=refs/tags/v0.9.3 -f sha=$SHA"
+# the generator release (SBOM=1 in a live run) carries its provenance asset
+mkdir -p "$T/root/.cache/ci/generator"; echo '{}' > "$T/root/.cache/ci/generator/opnsense-api-spec-v0.9.3.cdx.json"
+(cd "$T/root/.cache/ci/generator" && sha256sum -- *.cdx.json > SHA256SUMS)
+sed -i 's/^sbom_release=0$/sbom_release=1/' "$T/root/.cache/ci/upload/generator.env"
+out=$(pub upload --dry-run)
+check "generator release: provenance asset uploaded" "$(grep 'release create v0.9.3' <<<"$out")" "/generator/SHA256SUMS.sigstore.json"
 
 # upload treats the plan as data
 setup

@@ -22,6 +22,7 @@
 | [0018](0018-field-checks.md) | Field checks: what a field class checks (formats, patterns, forbidden characters) as data, for reviewed code forms only | implemented |
 | [0019](0019-offered-values.md) | Values the firewall offers: select fields whose accepted keys come from the firewall's configuration (interfaces, certificates, entries of other lists) | implemented |
 | [0020](0020-every-claim-probed.md) | Every published rule is probed: values built from the pattern, the stored case (`ChangeCase`) as data, a gate over a whole release | implemented |
+| [0021](0021-provenance-asset.md) | The provenance attestation of `SHA256SUMS` as the release asset `SHA256SUMS.sigstore.json` | implemented |
 
 Format: context, decision, consequences, evidence. A superseded ADR stays
 and links to its successor.

@@ -52,7 +52,8 @@ chmod +x "$T/bin/gh"
 
 setup() {
   rm -rf "$T/root" "$T/fake"; mkdir -p "$T/root/tools/ci" "$T/root/.cache/ci/catalog" "$T/fake/status" "$T/fake/sums" "$T/fake/body"
-  cp "$HERE/catalog.sh" "$HERE/gh-lib.sh" "$T/root/tools/ci/"
+  cp "$HERE/catalog.sh" "$HERE/gh-lib.sh" "$HERE/assets.sh" "$T/root/tools/ci/"
+  echo '{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json"}' > "$T/bundle.json"
   local o="$T/root/.cache/ci/catalog"
   echo "{\"format\":1,\"data_id\":\"$ID\",\"generator\":\"0.9.4\"}" > "$o/catalog.json"
   echo data > "$o/capabilities.tar.zst"
@@ -63,7 +64,8 @@ published() { # published TAG: as built
   echo 200 > "$T/fake/status/$1"; cp "$T/root/.cache/ci/catalog/SHA256SUMS" "$T/fake/sums/$1"
 }
 pointer() { echo 200 > "$T/fake/status/catalog-v1"; printf 'data_id: %s\n\nThe newest ...\n' "$1" > "$T/fake/body/catalog-v1"; }
-cat_sh() { (cd "$T/root" && env PATH="$T/bin:$PATH" FAKE="$T/fake" GITHUB_REPOSITORY=example/spec GITHUB_SHA=0123456789abcdef0123456789abcdef01234567 tools/ci/catalog.sh "$@" 2>&1) || echo "catalog.sh exited $?"; }
+# the attestation step's bundle (CATALOG_BUNDLE): unset it with BUNDLE=
+cat_sh() { (cd "$T/root" && env PATH="$T/bin:$PATH" FAKE="$T/fake" CATALOG_BUNDLE="${BUNDLE-$T/bundle.json}" GITHUB_REPOSITORY=example/spec GITHUB_SHA=0123456789abcdef0123456789abcdef01234567 tools/ci/catalog.sh "$@" 2>&1) || echo "catalog.sh exited $?"; }
 
 setup
 out=$(cat_sh publish)
@@ -74,6 +76,16 @@ check "first publish: legacy release created" "$(cat "$T/fake/calls")" "gh relea
 before "first publish: fixed published before the pointer" "--draft=false" "release create catalog-v1 -R"
 before "first publish: pointer before the legacy release" "release create catalog-v1 -R" "release create catalog -R"
 check "first publish: the pointer has no files" "$(grep 'release create catalog-v1 -R' "$T/fake/calls")" "capabilities.tar.zst" absent
+check "first publish: fixed release with the provenance asset" "$(grep "release create catalog-v1-$ID" "$T/fake/calls")" "/SHA256SUMS.sigstore.json"
+check "first publish: legacy release with the provenance asset" "$(grep 'release create catalog -R' "$T/fake/calls")" "/SHA256SUMS.sigstore.json"
+check "first publish: the pointer without it" "$(grep 'release create catalog-v1 -R' "$T/fake/calls")" "sigstore" absent
+
+setup
+out=$(BUNDLE='' cat_sh publish)
+check "no bundle: refused" "$out" "error: no provenance bundle"
+check "no bundle: nothing written" "$(cat "$T/fake/calls")" "release create" absent
+out=$(BUNDLE='' cat_sh publish --dry-run)
+check "no bundle, dry run: shows the asset" "$(grep 'release create catalog-v1-' <<<"$out")" "/SHA256SUMS.sigstore.json"
 
 setup; published "catalog-v1-$ID"; published catalog; pointer "$ID"
 out=$(cat_sh publish)
@@ -88,6 +100,10 @@ check "fixed exists, same files: left" "$out" "exists with the same files; left 
 check "fixed exists: not created again" "$(cat "$T/fake/calls")" "release create catalog-v1-$ID" absent
 check "fixed exists: pointer moved" "$(cat "$T/fake/calls")" "gh release edit catalog-v1 -R example/spec --notes-file"
 check "fixed exists: legacy release created" "$(cat "$T/fake/calls")" "gh release create catalog -R"
+
+setup; published "catalog-v1-$ID"; published catalog; pointer "$OLD"
+out=$(cat_sh publish)
+check "legacy replaced: with the provenance asset" "$(grep 'release upload catalog -R' "$T/fake/calls")" "/SHA256SUMS.sigstore.json"
 
 setup; published "catalog-v1-$ID"; echo "0000  catalog.json" > "$T/fake/sums/catalog-v1-$ID"; pointer "$OLD"
 out=$(cat_sh publish)

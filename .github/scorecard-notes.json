@@ -5,5 +5,5 @@
   "Contributors": "Accepted: the project has one maintainer, and the check counts the organisations of recent contributors.",
   "Maintained": "Resolves without action: the check gives 0 to every repository younger than 90 days, whatever its activity; this one is assessed from 2027-02-08.",
   "SAST": "CodeQL runs on every push since 2026-12-02 (codeql.yml). The check counts the last 30 commits, so the score rises as older commits drop out.",
-  "Signed-Releases": "The checksum files of every release carry a signed build provenance attestation (gh attestation verify, docs/capabilities.md). Scorecard looks for signatures or provenance as release assets and does not see attestations stored with GitHub."
+  "Signed-Releases": "Being fixed: every release created from 2026-12-07 on carries the provenance attestation of its SHA256SUMS as the asset SHA256SUMS.sigstore.json (docs/adr/0021-provenance-asset.md); older releases have it at GitHub only (gh attestation verify). The check looks at the last five releases, so the score rises to 8 as new releases replace them; 10 would need a file named *.intoto.jsonl or immutable releases (ADR 0021)."
 }
