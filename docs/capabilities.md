@@ -487,6 +487,29 @@ rather than guess:
 - Resource identifiers and field paths are OPNsense's own names. When
   OPNsense renames something, the old name stays with its fragments and the
   new one appears with the new fragments.
+- Lists of values. The JSON Schema published with a data state lists the
+  values that state uses: validate a state with its own schema, not with
+  the schema of an older one. Some lists can grow within format 1 (open);
+  a reader that meets a value it does not know treats it as the table
+  says, and stays correct. A new value in a closed list is a new format.
+  `TestEveryValueListClassified` fails when the schema has a list of
+  values this table does not name with exactly these values.
+
+| Key | Values | In format 1 | A reader that meets a value it does not know |
+|---|---|---|---|
+| `format` (catalog and documents) | `1` | closed | refuses the data: it is another format |
+| resource `kind` | `settings`, `entries` | closed | (does not occur: a new kind is a new format) |
+| operation names in `api[].operations` | `get`, `set`, `search`, `add`, `del`, `toggle` | open | does not use the operation |
+| operation and action `source` | `base`, `base-call`, `signature-only` | open | treats it as `signature-only`, the least derived |
+| field `read_shape` | `string`, `select`, `unknown` | open | treats it as `unknown` |
+| `limits.format.kind` | `network`, `hostname`, `mac`, `ip-port`, `url`, `port` | open | does not check the value itself; the firewall checks it, as for the gap `validation-unknown` |
+| `limits.format.family` | `ipv4`, `ipv6` | closed | (does not occur) |
+| `limits.format.netmask` | `forbidden`, `allowed`, `required` | closed | (does not occur) |
+| `limits.case` | `lower`, `upper` | closed | (does not occur) |
+| verification `status` (`read`, `write`) | `ok`, `accepted`, `skipped`, `known-gap`, `mismatch`, `error` | open | counts it as not passed: only `ok` passes |
+| verification `steps` | `add`, `read-back`, `set`, `read-back-set`, `list-order`, `del`, `restore`, `read-back-restore` | open | ignores the step: a result means what its known steps say |
+| catalog `releases[].status` | `provisional`, `final` | open | treats it as `provisional`: the release's data may still change |
+| gap codes in `gaps` ([concepts, section 8](concepts.md)) | not a list in the schema | open | treats the part as not fully described, as for any gap |
 
 ## Not in format 1 yet
 
