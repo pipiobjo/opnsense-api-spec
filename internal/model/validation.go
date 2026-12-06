@@ -92,7 +92,7 @@ const (
 )
 
 // checkers by class. The forms are the hashes of the code reviewed for
-// the releases named; tools/ci/formats.sh lists the forms of a release.
+// the releases named; TestForms lists the forms of each release.
 var checkers = map[string]*checker{
 	baseNS + "basefield": {methods: []string{"getvalidators"}, forms: forms(
 		"c8e4477f22a24032", "25.7", "9dfece09d8f64044", "26.1, 26.7"),
@@ -462,6 +462,7 @@ func (t *TypeIndex) validation(chain []string, n *Node) {
 		used = nil
 		unknown = append(unknown, fmt.Sprintf("%s (BaseModel checks the value its %s returns, not the value written)", t.baseName(c), m))
 	}
+	l.Write = n.write // a conversion, not a check: it stays when the checks do not
 	t.changeCase(n, &l)
 	if len(unknown) > 0 {
 		n.Gaps = append(n.Gaps, gap.New(gap.ValidationUnknown, "the value is also checked by %s; only the firewall knows those checks", strings.Join(unknown, ", ")))
@@ -598,7 +599,7 @@ func (t *TypeIndex) form(c string, ck *checker) string {
 }
 
 // Forms lists, for each described class present in this release, its
-// form and whether it is known (tools/ci/formats.sh).
+// form and whether it is known (TestForms prints them per release).
 func (t *TypeIndex) Forms() []string {
 	var out []string
 	for c, ck := range checkers {
@@ -611,6 +612,17 @@ func (t *TypeIndex) Forms() []string {
 			note = "NOT REVIEWED"
 		}
 		out = append(out, fmt.Sprintf("%s %s %s", t.baseName(c), f, note))
+	}
+	for c, w := range writers {
+		if t.code[c] == "" {
+			continue
+		}
+		f := t.form(c, w.checker())
+		note := w.forms[f].note
+		if note == "" {
+			note = "NOT REVIEWED"
+		}
+		out = append(out, fmt.Sprintf("%s(setValue) %s %s", t.baseName(c), f, note))
 	}
 	if t.code[baseNS+"basefield"] != "" {
 		f := t.form(baseNS+"basefield", caseCode)

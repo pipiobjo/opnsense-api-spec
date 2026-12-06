@@ -40,6 +40,32 @@ func TestTextAccepts(t *testing.T) {
 	}
 }
 
+// TestStoredWrite: the write conversions of ADR 0022, as PHP's trim and
+// strtolower do them, before the case.
+func TestStoredWrite(t *testing.T) {
+	port := &Limits{Write: WritePort, Format: &Format{Kind: FormatPort, Any: true, Services: []string{"http", "https"}}}
+	for _, c := range []struct {
+		l       *Limits
+		in, out string
+	}{
+		{&Limits{Write: WriteTrim}, " \t\n\r\x00\x0Bhost-1 \n", "host-1"},
+		{&Limits{Write: WriteTrim}, "Host 1", "Host 1"},
+		{&Limits{Write: WriteLowerTrim}, " FE80::1/64 ", "fe80::1/64"},
+		{&Limits{Write: WriteLowerTrim}, "ÄB", "Äb"},
+		{&Limits{Write: WriteTrim, Case: CaseUpper}, " ab ", "AB"},
+		{port, " HTTPS ", "https"},
+		{port, " Any", "any"},
+		{port, " 443 ", " 443 "},           // not a service name: as written
+		{port, "HTTP,HTTPS", "HTTP,HTTPS"}, // a list is not a service name either
+		{&Limits{Write: WritePort}, "HTTP", "HTTP"},
+		{&Limits{Write: WriteTrim}, "", ""},
+	} {
+		if got := c.l.Stored(c.in); got != c.out {
+			t.Errorf("%s %q: %q, want %q", c.l.Write, c.in, got, c.out)
+		}
+	}
+}
+
 func TestGoPattern(t *testing.T) {
 	cases := []struct {
 		in, want    string
@@ -177,5 +203,56 @@ func TestChecksOther(t *testing.T) {
 	}
 	if _, _, ok := idx.checksOther([]string{baseNS + "textfield", baseNS + "basefield"}); ok {
 		t.Error("TextField declares neither")
+	}
+}
+
+// TestWriteRule: a conversion is described only from reviewed forms of
+// every class in the chain that declares setValue; anything else is the
+// gap custom-write.
+func TestWriteRule(t *testing.T) {
+	net, mapped, b64 := baseNS+"networkfield", `opnsense\firewall\fieldtypes\networkmappedfield`, `opnsense\auth\fieldtypes\storeb64field`
+	netCode := "parent::setValue(trim(strtolower($value)));"
+	idx := &TypeIndex{
+		writeOverride: map[string]map[string]bool{net: {"setValue": true}, mapped: {"setValue": true}, b64: {"setValue": true}},
+		methodCode:    map[string]map[string]string{net: {"setvalue": netCode}, mapped: {"setvalue": "x"}, b64: {"setvalue": "base64_encode($value)"}},
+		setKind:       map[string]string{},
+		names:         map[string]string{net: "NetworkField", mapped: "NetworkMappedField", b64: "StoreB64Field"},
+	}
+	base := baseNS + "basefield"
+	known := func(c, write string) func() {
+		f := idx.form(c, writers[c].checker())
+		old, had := writers[c].forms[f]
+		writers[c].forms[f] = writeForm{write, "test"}
+		return func() {
+			if had {
+				writers[c].forms[f] = old
+			} else {
+				delete(writers[c].forms, f)
+			}
+		}
+	}
+	defer known(net, WriteLowerTrim)()
+	if w, g := idx.writeRule([]string{net, base}); w != WriteLowerTrim || g != nil {
+		t.Errorf("reviewed form: %q %v", w, g)
+	}
+	idx.methodCode[net]["setvalue"] = "parent::setValue(trim($value));"
+	if w, g := idx.writeRule([]string{net, base}); w != "" || g == nil || g.Code != gap.CustomWrite {
+		t.Errorf("changed code: %q %v", w, g)
+	}
+	idx.methodCode[net]["setvalue"] = netCode
+	if w, g := idx.writeRule([]string{b64, base}); w != "" || g == nil {
+		t.Errorf("a class without reviewed forms: %q %v", w, g)
+	}
+	defer known(mapped, "")()
+	if w, g := idx.writeRule([]string{mapped, net, base}); w != WriteLowerTrim || g != nil {
+		t.Errorf("an identity class above a converting one: %q %v", w, g)
+	}
+	defer known(mapped, WriteTrim)()
+	if w, g := idx.writeRule([]string{mapped, net, base}); w != "" || g == nil {
+		t.Errorf("two conversions: %q %v", w, g)
+	}
+	idx.setKind[net] = setDiscard
+	if w, g := idx.writeRule([]string{net, base}); w != "" || g != nil {
+		t.Errorf("a class that stores nothing: %q %v", w, g)
 	}
 }

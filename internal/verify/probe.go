@@ -60,6 +60,9 @@ const (
 	ClaimOffered    Claim = "offered"
 	ClaimNotOffered Claim = "not-offered"
 	ClaimCase       Claim = "case" // accepted, read back in the case the firewall stores (limits.case)
+	// accepted, read back as the field's class converts it on write
+	// (limits.write: trimmed, in lower case)
+	ClaimWrite Claim = "write"
 )
 
 // Outcome of one probe.
@@ -167,6 +170,11 @@ func probes(path string, n *model.Node, offered []string) ([]Probe, []string) {
 		// a list's separator and read shape: the shape check compares
 		// the read answer with the data
 		unprobed = slices.DeleteFunc(unprobed, func(k string) bool { return k == "AsList" || k == "FieldSeparator" })
+	} else {
+		// not a list: the separator splits nothing (BaseSetField and
+		// BaseListField use it only for lists); a class whose own checks
+		// use it otherwise names it in Checked or has validation-unknown
+		unprobed = slices.DeleteFunc(unprobed, func(k string) bool { return k == "FieldSeparator" })
 	}
 	known := func(keys ...string) {
 		unprobed = slices.DeleteFunc(unprobed, func(k string) bool { return slices.Contains(keys, k) })
@@ -211,6 +219,10 @@ func probes(path string, n *model.Node, offered []string) ([]Probe, []string) {
 				add(v.claim, v.value, v.accept)
 			}
 			known(n.Checked...)
+		}
+		if v := convertedValue(n, l); v != "" {
+			// accepted, and read back converted (readBackProbe)
+			add(ClaimWrite, v, true)
 		}
 		if forbidden(n, l, add) {
 			known("AllowSpaces", "AllowNewlines", "AllowSpecial")
@@ -327,6 +339,35 @@ func caseValue(n *model.Node, l *model.Limits) string {
 		}
 	}
 	return ""
+}
+
+// convertedValue: a value the field's write conversion (limits.write)
+// changes: an accepted value of its format, for lower-trim and port in
+// upper case, with a space before and after. "" when the conversion
+// changes nothing the probes can pick (port without service names).
+func convertedValue(n *model.Node, l *model.Limits) string {
+	var v string
+	switch {
+	case l.Write == model.WritePort:
+		if l.Format == nil || len(l.Format.Services) == 0 {
+			return ""
+		}
+		v = strings.ToUpper(l.Format.Services[0])
+	case l.Write != "" && l.Format != nil:
+		for _, vec := range formatVectors(l.Format, n.List) {
+			if vec.accept {
+				v = vec.value
+				break
+			}
+		}
+		if l.Write == model.WriteLowerTrim {
+			v = strings.ToUpper(v)
+		}
+	}
+	if v == "" {
+		return ""
+	}
+	return " " + v + " "
 }
 
 // probeField is a field of the probed object.
@@ -851,8 +892,10 @@ func (t target) readBack(p Probe, n *model.Node, got map[string]any) Probe {
 	return readBackProbe(p, n, got)
 }
 
-// readBackProbe: an accepted probe read back. Fields whose class converts
-// values, or that read back empty, are not compared; an empty_ignored
+// readBackProbe: an accepted probe read back, compared with the value as
+// the data says it is stored (limits.write, then limits.case). Fields
+// whose class converts values in a way the data does not describe
+// (custom-write), or that read back empty, are not compared; an empty_ignored
 // field must keep its value (which the probe cannot know, so only "not
 // emptied" is checked).
 func readBackProbe(p Probe, n *model.Node, got map[string]any) Probe {

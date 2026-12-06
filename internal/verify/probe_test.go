@@ -665,3 +665,35 @@ func TestCaseProbe(t *testing.T) {
 		t.Errorf("read back unchanged: %s", p.Outcome)
 	}
 }
+
+// TestWriteProbe: a field with limits.write is probed with a value its
+// conversion changes, and the read-back is compared with the converted
+// value.
+func TestWriteProbe(t *testing.T) {
+	n := &model.Node{Kind: model.KindField, Type: "NetworkField", BaseType: "BaseSetField", Shape: model.ShapeString,
+		Rules: &model.Limits{Write: model.WriteLowerTrim, Format: &model.Format{Kind: model.FormatNetwork, Family: "ipv6", Netmask: model.NetmaskAllowed}}}
+	ps, _ := probes("f", n, nil)
+	var c *Probe
+	for i := range ps {
+		if ps[i].Claim == ClaimWrite {
+			c = &ps[i]
+		}
+	}
+	if c == nil || !c.Accept || c.Value[0] != ' ' || c.Value != strings.ToUpper(c.Value) {
+		t.Fatalf("write probe %+v", c)
+	}
+	if p := readBackProbe(*c, n, map[string]any{"f": strings.ToLower(strings.TrimSpace(c.Value))}); p.Outcome != OutcomeAgreed {
+		t.Errorf("read back converted: %s", p.Outcome)
+	}
+	if p := readBackProbe(*c, n, map[string]any{"f": strings.TrimSpace(c.Value)}); p.Outcome != OutcomeNotReadBack {
+		t.Errorf("read back in upper case: %s", p.Outcome)
+	}
+	port := &model.Node{Kind: model.KindField, Type: "PortField", BaseType: "BaseListField", Shape: model.ShapeString,
+		Rules: &model.Limits{Write: model.WritePort, Format: &model.Format{Kind: model.FormatPort}}}
+	ps, _ = probes("f", port, nil)
+	for _, p := range ps {
+		if p.Claim == ClaimWrite {
+			t.Errorf("a port field without service names converts nothing the probe can pick: %+v", p)
+		}
+	}
+}

@@ -73,7 +73,10 @@ type Node struct {
 	// are UUIDs of entries there).
 	Relations []Relation `json:"relations,omitempty"`
 	Children  []*Node    `json:"children,omitempty"`
-	Gaps      []gap.Gap  `json:"gaps,omitempty"`
+	// write: the conversion setValue applies (writeRule), moved into
+	// Rules by validation
+	write string
+	Gaps  []gap.Gap `json:"gaps,omitempty"`
 }
 
 // List describes a field whose value is a list of elements: the
@@ -378,23 +381,85 @@ func (t *TypeIndex) Resolve(typeAttr, modelNS string) []string {
 	return chain
 }
 
-// writeGap: the field's class chain converts values on write (setValue
-// below BaseField). Field types the client already treats specially are
-// included; the gap only says that the stored value may differ.
-func (t *TypeIndex) writeGap(chain []string) *gap.Gap {
+// writeRule: how the field's class chain converts a value written through
+// the API (setValue below BaseField). Each class that declares setValue
+// must have a reviewed form (writers); their conversions compose, and at
+// most one may change the value. Otherwise the stored value may differ
+// from the request in ways the data cannot describe: the gap custom-write.
+func (t *TypeIndex) writeRule(chain []string) (string, *gap.Gap) {
+	var rule string
 	for _, c := range chain {
 		if c == baseNS+"basefield" {
 			break
 		}
-		if t.writeOverride[c]["setValue"] {
-			if t.setKind[c] == setDiscard {
-				return nil // nothing is stored: server_set, not a conversion
-			}
-			g := gap.New(gap.CustomWrite, "setValue in %s converts or normalizes the value; the stored value may differ from the request", t.baseName(c))
-			return &g
+		if !t.writeOverride[c]["setValue"] {
+			continue
+		}
+		if t.setKind[c] == setDiscard {
+			return "", nil // nothing is stored: server_set, not a conversion
+		}
+		w, ok := writers[c]
+		form := t.form(c, w.checker())
+		r, known := w.forms[form]
+		switch {
+		case !ok || !known:
+			g := gap.New(gap.CustomWrite, "setValue in %s (form %s, not reviewed) converts or normalizes the value; the stored value may differ from the request", t.baseName(c), form)
+			return "", &g
+		case r.write != "" && rule != "":
+			g := gap.New(gap.CustomWrite, "setValue in %s converts the value after another class did; the data describes one conversion", t.baseName(c))
+			return "", &g
+		case r.write != "":
+			rule = r.write
 		}
 	}
-	return nil
+	return rule, nil
+}
+
+// writer: the reviewed forms of a class's setValue and what each does to
+// a string written through the API (the SimpleXMLElement branches serve
+// the configuration loader, not the API).
+type writer struct{ forms map[string]writeForm }
+
+type writeForm struct {
+	write string // a Write value, "" for none
+	note  string // where it was reviewed (for the reader)
+}
+
+func (w writer) checker() *checker { return &checker{methods: []string{"setvalue"}} }
+
+// writers by class; tools: TestForms lists the forms of every release
+// below OPNSENSE_FORMS.
+var writers = map[string]writer{
+	baseNS + "networkfield": {map[string]writeForm{
+		"7db2fa6a68e9d40d": {WriteLowerTrim, "25.7-26.7.10"}}},
+	baseNS + "hostnamefield": {map[string]writeForm{
+		"ce75fd7c881582d1": {WriteTrim, "25.7-26.7.10"}}},
+	baseNS + "macaddressfield": {map[string]writeForm{
+		"67e4acb4e04e82b8": {WriteTrim, "25.7-26.7.10"}}},
+	baseNS + "ipportfield": {map[string]writeForm{
+		"079269b5434c8766": {WriteTrim, "25.7-26.7.10"}}},
+	// lower case and trimmed when "any" or a service name: the union
+	// ["any"] + names drops the first name up to 26.7.5, as the
+	// derivation of Format.Services does (anyUnionRe); from 26.7.8 a
+	// value naming an existing port alias is stored as written
+	// (Util::isPortAlias), which only the firewall's aliases decide: a
+	// read-back that differs then is reported, not explained
+	baseNS + "portfield": {map[string]writeForm{
+		"9f904008f0bdfa13": {WritePort, "25.7-26.1.2"},
+		"71a339c3b5003004": {WritePort, "26.1.3-26.7.5 (array_keys)"},
+		"07fe2741d54b5f6d": {WritePort, "26.7.6-26.7.7 (isset)"},
+		"86323d2c537d4787": {WritePort, "26.7.8-26.7.10 (port aliases as written)"}}},
+	// these convert only the configuration loader's SimpleXMLElement
+	`opnsense\dnsmasq\fieldtypes\hostnamefield`: {map[string]writeForm{
+		"e5fd670e397e34f0": {"", "25.7.6-26.7.10 (legacy XML only)"}}},
+	`opnsense\firewall\fieldtypes\portmappedfield`: {map[string]writeForm{
+		"30527a4c6b19cd19": {"", "26.1-26.7.10 (SimpleXMLElement only)"}}},
+	`opnsense\firewall\fieldtypes\networkmappedfield`: {map[string]writeForm{
+		"4615f01c0ee31b8e": {"", "26.1-26.7.10 (SimpleXMLElement only)"}}},
+	`opnsense\auth\fieldtypes\privfield`: {map[string]writeForm{
+		"a9912ea7d6434612": {"", "25.7-26.7.10 (SimpleXMLElement only)"}}},
+	`opnsense\auth\fieldtypes\memberfield`: {map[string]writeForm{
+		"9fce8470727c1398": {"", "25.7-26.7.10 (SimpleXMLElement only)"}}},
 }
 
 // saveGap: an ArrayField whose entries are stored through their own
@@ -772,8 +837,9 @@ func convert(x *xnode, ns string, types *TypeIndex) *Node {
 		if g != nil {
 			n.Gaps = append(n.Gaps, *g)
 		}
-		if g := types.writeGap(chain); g != nil {
-			n.Gaps = append(n.Gaps, *g)
+		var g2 *gap.Gap
+		if n.write, g2 = types.writeRule(chain); g2 != nil {
+			n.Gaps = append(n.Gaps, *g2)
 		}
 		n.List = types.list(chain, n)
 		types.readWrite(chain, n)

@@ -5,6 +5,7 @@ package model
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -49,6 +50,12 @@ type Limits struct {
 	// "upper", ASCII letters only) and checks the stored value; a value
 	// written in another case reads back changed (ChangeCase)
 	Case string `json:"case,omitempty"`
+	// Write: how the field's class converts a value written through the
+	// API before it is stored and checked (its setValue, in a reviewed
+	// form; ADR 0022): WriteTrim, WriteLowerTrim or WritePort. Empty: the
+	// value is stored as written, or the conversion is not known (then
+	// the field has the gap custom-write).
+	Write string `json:"write,omitempty"`
 }
 
 // Case values
@@ -57,11 +64,36 @@ const (
 	CaseUpper = "upper"
 )
 
-// Stored: the value as the firewall stores it (Case applied; PHP's
+// Write values
+const (
+	// WriteTrim: spaces, tabs, line breaks, NUL and vertical tabs around
+	// the value are removed (PHP trim)
+	WriteTrim = "trim"
+	// WriteLowerTrim: ASCII letters in lower case, then trimmed
+	WriteLowerTrim = "lower-trim"
+	// WritePort: lower case and trimmed when the result is "any" or one of
+	// the service names (Format.Services), else stored as written
+	WritePort = "port"
+)
+
+// phpSpace: the characters PHP's trim removes by default
+const phpSpace = " \t\n\r\x00\x0B"
+
+// Stored: the value as the firewall stores it: Write, then Case (PHP's
 // strtolower and strtoupper change ASCII letters only).
 func (l *Limits) Stored(v string) string {
 	if l == nil || v == "" {
 		return v
+	}
+	switch l.Write {
+	case WriteTrim:
+		v = strings.Trim(v, phpSpace)
+	case WriteLowerTrim:
+		v = strings.Trim(asciiLower(v), phpSpace)
+	case WritePort:
+		if t := strings.Trim(asciiLower(v), phpSpace); t == "any" || l.Format != nil && slices.Contains(l.Format.Services, t) {
+			v = t
+		}
 	}
 	b := []byte(v)
 	for i, c := range b {
@@ -77,7 +109,18 @@ func (l *Limits) Stored(v string) string {
 
 func (l *Limits) empty() bool {
 	return l.Minimum == nil && l.Maximum == nil && l.Pattern == "" && l.MinLength == nil && l.MaxLength == nil &&
-		l.Forbidden == "" && l.Format == nil && !l.Offered && len(l.Unreviewed) == 0 && l.Case == ""
+		l.Forbidden == "" && l.Format == nil && !l.Offered && len(l.Unreviewed) == 0 && l.Case == "" && l.Write == ""
+}
+
+// asciiLower: PHP's strtolower (ASCII letters only)
+func asciiLower(v string) string {
+	b := []byte(v)
+	for i, c := range b {
+		if 'A' <= c && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
 }
 
 // UIText: properties that are texts for the web UI, not part of the

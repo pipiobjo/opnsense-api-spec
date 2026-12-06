@@ -1,7 +1,7 @@
 # Coverage floors (tools/ci/coverage.sh): name, minimum percent of
 # statements, margin. Floor = lowest measurement minus the margin, rounded
-# down: unit 83.0% (2026-11-24) - 1; contract 73.8% (lowest of the three
+# down: unit 85.7% (2026-12-06, local gates) - 1; contract 73.8% (lowest of the three
 # series, parallel local run with field checks, 2026-11-28; 73.9%, 74.3%)
 # - 3. The contract floor is enforced only in promote.yml.
-unit 82 1
+unit 84 1
 contract 70 3

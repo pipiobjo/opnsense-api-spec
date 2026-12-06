@@ -260,6 +260,7 @@ func TestWriteSideOnRealSources(t *testing.T) {
 		saved := map[string]bool{}
 		arrays := map[string]bool{}
 		writeTypes := map[string]bool{}
+		writeRules := map[string]map[string]bool{} // field type -> Write values seen
 		for _, m := range r.Models {
 			for _, g := range m.Gaps {
 				if g.Code == gap.CustomSave {
@@ -275,6 +276,17 @@ func TestWriteSideOnRealSources(t *testing.T) {
 					case g.Code == gap.CustomWrite:
 						writeTypes[strings.TrimPrefix(n.Type, `.\`)] = true
 					}
+				}
+				if n.Kind == model.KindField {
+					typ := strings.TrimPrefix(n.Type, `.\`)
+					if writeRules[typ] == nil {
+						writeRules[typ] = map[string]bool{}
+					}
+					w := ""
+					if n.Rules != nil {
+						w = n.Rules.Write
+					}
+					writeRules[typ][w] = true
 				}
 				for _, c := range n.Children {
 					walk(c)
@@ -295,11 +307,15 @@ func TestWriteSideOnRealSources(t *testing.T) {
 		if len(saved) != len(w.saveModels) {
 			t.Errorf("%s: models marked custom-save %v, want exactly %v", rel, saved, w.saveModels)
 		}
-		// converting field types: a plugin one and core normalizers; plain
-		// types never
-		for _, typ := range []string{"StoreB64Field", "MacAddressField", "NetworkField"} {
-			if !writeTypes[typ] {
-				t.Errorf("%s: field type %s not marked custom-write", rel, typ)
+		// converting field types: one the data cannot describe stays
+		// custom-write; the core normalizers are described (Write), every
+		// field of the type alike; plain types never convert
+		if !writeTypes["StoreB64Field"] {
+			t.Errorf("%s: field type StoreB64Field not marked custom-write", rel)
+		}
+		for typ, w := range map[string]string{"MacAddressField": model.WriteTrim, "NetworkField": model.WriteLowerTrim} { // (two classes are named HostnameField)
+			if writeTypes[typ] || len(writeRules[typ]) != 1 || !writeRules[typ][w] {
+				t.Errorf("%s: field type %s: custom-write %v, write rules %v; want only %q", rel, typ, writeTypes[typ], writeRules[typ], w)
 			}
 		}
 		for _, typ := range []string{"TextField", "BooleanField", "IntegerField", "OptionField"} {

@@ -48,6 +48,7 @@ func TestEveryClaimProbed(t *testing.T) {
 					string(ClaimMinimum):    l.Minimum != nil,
 					string(ClaimMaximum):    l.Maximum != nil,
 					string(ClaimCase):       l.Case != "",
+					string(ClaimWrite):      l.Write != "" && (l.Write != model.WritePort || l.Format != nil && len(l.Format.Services) > 0),
 					string(ClaimNotOffered): l.Offered && n.Shape == model.ShapeSelect,
 				}
 				for c, ok := range need {
