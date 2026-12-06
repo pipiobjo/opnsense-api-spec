@@ -4,7 +4,8 @@
 # The one signal to a person (docs/operations.md, ADR 0012): daily, opens
 # one issue labelled "needs-you" when publishing has been stale for 7 days,
 # pipeline.yml is disabled, a new release lost typing, dev has not reached
-# main for 7 days, or a watched workflow of the Go client stopped; edits it
+# main for 7 days, a watched workflow of the Go client stopped, or the
+# weekly scorecard.yml failed two weeks in a row (15 days); edits it
 # while that lasts and closes it when it is over. A schedule GitHub
 # disabled for inactivity is re-enabled without a message (own workflows
 # only).
@@ -51,6 +52,6 @@ jobs:
           # interface: tools/ci/alerts.sh
           # a copy sets the repository variable WD_WATCH (development.md,
           # "Running your own copy"); upstream's pairs only in this repository
-          WD_WATCH: ${{ vars.WD_WATCH || (github.repository == 'pipiobjo/opnsense-api-spec' && 'pipiobjo/opnsense-api-go:spec-update.yml pipiobjo/opnsense-api-go:watchdog.yml' || '') }}
+          WD_WATCH: ${{ vars.WD_WATCH || (github.repository == 'pipiobjo/opnsense-api-spec' && 'pipiobjo/opnsense-api-go:spec-update.yml pipiobjo/opnsense-api-go:watchdog.yml pipiobjo/opnsense-api-spec:scorecard.yml:360' || '') }}
           WD_PROMOTE: promote.yml
         run: tools/ci/alerts.sh check
