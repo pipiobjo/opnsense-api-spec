@@ -45,10 +45,10 @@
 #             0018): OPNsense changed what a field takes, and the data no
 #             longer describes those fields; reviewing the form is the fix,
 #             and the next pipeline run after it clears the condition
-#   pins      a pin outside Dependabot (WD_PINS_FILE, default tools/pins.env,
-#             if it exists) is outdated: tools/ci/pins.sh check (Go image
-#             minor differs from mise.toml or is unsupported, a Go patch
-#             release 7 days old, a tool release 30 days old)
+#   pins      the Go minor needs a person (WD_PINS_FILE, default
+#             tools/pins/Dockerfile, if it exists): tools/ci/pins.sh check
+#             (the image's Go minor differs from mise.toml or is no longer
+#             supported; patch releases and tools are Dependabot's)
 #
 # The coverage, missing, unused and forms conditions read the published state
 # (release "state", index.json) and the releases' *.quality.json; a read
@@ -278,7 +278,7 @@ missing() {
 # pins: outdated pins as a JSON list (tools/ci/pins.sh), [] without a pin file
 pins() {
   if [ -n "${WD_PINS+x}" ]; then echo "$WD_PINS"; return; fi
-  local f="${WD_PINS_FILE:-tools/pins.env}"
+  local f="${WD_PINS_FILE:-tools/pins/Dockerfile}"
   [ -f "$f" ] || { echo "[]"; return; }
   "$(dirname "${BASH_SOURCE[0]}")/pins.sh" check "$f" "${WD_MISE_FILE:-mise.toml}"
 }
@@ -520,16 +520,17 @@ check() {
       echo
     fi
     if [ "$(jq length <<<"$pin")" -gt 0 ]; then
-      echo "## Pins outdated"
+      echo "## Go minor version"
       echo
       jq -r '.[] | "- `\(.pin)`: \(.have) -> \(.want)\(if .since != "" then " (since \(.since[0:10]))" else "" end): \(.why)"' <<<"$pin"
       echo
-      echo "**Why.** These pins are outside Dependabot's reach (\`tools/pins.env\`,"
-      echo "\`mise.toml\`); nothing else updates them."
+      echo "**Why.** Dependabot updates the Go image's patch release and the Go"
+      echo "tools, not the Go minor: \`mise.toml\` names it, and"
+      echo "\`tools/pins/Dockerfile\` must use the same."
       echo
-      echo "**If you do nothing.** Builds keep using the old version; for Go, the"
-      echo "vulnerability check reports standard library fixes that only the newer"
-      echo "release has. Update the line (by digest for the image) on \`dev\`."
+      echo "**If you do nothing.** Builds keep using the old minor; the"
+      echo "vulnerability check reports standard library fixes that only a newer"
+      echo "minor has. Raise the minor in both files (the image by digest) on \`dev\`."
       echo
     fi
     echo "## To fix"

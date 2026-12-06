@@ -22,10 +22,9 @@ OUT="${1:?usage: sbom.sh OUT [cyclonedx-gomod arguments]}"
 shift
 ARGS=("$@")
 [ ${#ARGS[@]} -gt 0 ] || ARGS=(app -main cmd/opnsense-api-spec)
-# CYCLONEDX_GOMOD, GO_IMAGE: tools/pins.env
-# shellcheck source=tools/pins.env
-. "$(dirname "${BASH_SOURCE[0]}")/../pins.env"
-GOMOD_TOOL="$CYCLONEDX_GOMOD"
+# GO_IMAGE, PINS_DIR, pins_install: tools/pins/versions.sh
+# shellcheck source=tools/pins/versions.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../pins/versions.sh"
 
 ROOT="$(git rev-parse --show-toplevel)"
 MODULE=$(cd "$ROOT" && go list -m)
@@ -37,10 +36,11 @@ name=$(basename "$OUT")
 [ -d "$ROOT/.git" ] || { echo "error: $ROOT/.git is not a directory (a worktree?); the module version comes from git" >&2; exit 1; }
 
 podman run --rm --userns=keep-id --cap-drop=all --security-opt=no-new-privileges --network=slirp4netns \
-  -v "$ROOT:/work:ro,Z" -v "$outdir:/out:Z" -v sbom-gomod:/gomod:U -w /work \
+  -v "$ROOT:/work:ro,Z" -v "$PINS_DIR:/pins:ro,Z" -v "$outdir:/out:Z" -v sbom-gomod:/gomod:U -w /work \
   -e HOME=/tmp -e GOPATH=/tmp/go -e GOMODCACHE=/gomod -e GOCACHE=/tmp/gocache -e GOFLAGS=-mod=mod \
   -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/work \
-  "$GO_IMAGE" go run "$GOMOD_TOOL" "${ARGS[@]}" -json -std -licenses -output "/out/$name" .
+  "$GO_IMAGE" sh -euc "$(pins_install github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod) >&2; exec /tmp/bin/cyclonedx-gomod \"\$@\"" sh \
+  "${ARGS[@]}" -json -std -licenses -output "/out/$name" .
 
 jq -e --arg m "$MODULE" '
   .bomFormat == "CycloneDX" and .specVersion == "1.6"

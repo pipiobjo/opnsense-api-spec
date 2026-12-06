@@ -24,7 +24,7 @@ is derived from where and why. This page explains how.
 | `tools/testvm.sh` | the throwaway OPNsense VM; `TESTVM_SLOT` runs several at once |
 | `tools/parallel.sh`, `internal/groups`, `verify/groups.json` | local runs on several VMs at once: plugin groups, conflict check, merged results ([ADR 0016](adr/0016-parallel-local-runs.md)) |
 | `tools/ci/` | scripts the workflows run; each also runs locally; `gh-lib.sh` decides "release absent" (HTTP 404 only) for all of them |
-| `tools/pins.env` | pins Dependabot cannot see (the `golang` image, CI tools); `tools/ci/pins.sh` reports outdated ones to the watchdog |
+| `tools/pins/` | the `golang` image (`Dockerfile`) and the CI tools (`go.mod`) the scripts use, read through `versions.sh`; Dependabot updates both, `tools/ci/pins.sh` reports only a Go minor that needs a person |
 | `verify/accepted.json` | upstream behaviour declared as expected, with evidence |
 
 What each test shows: [testing.md](testing.md). A new test is named there

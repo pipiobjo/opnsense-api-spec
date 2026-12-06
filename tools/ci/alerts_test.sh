@@ -224,16 +224,16 @@ check "forms: says nothing breaks" "$out" "Nothing breaks"
 rm -f "${TMPDIR:-/tmp}/alerts-forms.json"
 
 # outdated pins (tools/ci/pins.sh check)
-out=$(run WD_PINS='[{"pin":"GO_IMAGE","have":"1.27.4","want":"1.27.5","since":"2026-11-10T00:00:00Z","why":"a newer Go patch release (security fixes) is 7 days or more old"}]')
+out=$(run WD_PINS='[{"pin":"GO_IMAGE","have":"1.27.4","want":"Go 1.28.x (mise.toml)","since":"","why":"the image and mise.toml use different Go minor versions"}]')
 check "pins: opens the issue" "$out" "gh issue create"
-check "pins: names the pin" "$out" '- `GO_IMAGE`: 1.27.4 -> 1.27.5 (since 2026-11-10)'
+check "pins: names the pin" "$out" '- `GO_IMAGE`: 1.27.4 -> Go 1.28.x (mise.toml): the image and mise.toml use different Go minor versions'
 # without WD_PINS: the pin file is checked by pins.sh; none: nothing to judge,
 # an unreachable source: unread, never "up to date"
 direct() { env WD_STATE=active WD_LAST_SUCCESS="$(hours_ago 10)" WD_RUNS='[]' WD_COVERAGE='[]' ALERTS_ISSUES='[]' WD_CREATED="$(hours_ago 2000)" WD_INDEX="$empty_index" "$@" "$A" check 2>&1 || echo "alerts.sh exited $?"; }
 out=$(direct WD_PINS_FILE=/nonexistent)
 check "pins: no pin file, nothing to judge" "$out" "gh " absent
 check "pins: no pin file, the check succeeds" "$out" "alerts.sh exited" absent
-out=$(direct WD_PINS_FILE="$HERE/../pins.env" WD_MISE_FILE="$HERE/../../mise.toml" PINS_GODL=http://127.0.0.1:1/ PINS_PROXY=http://127.0.0.1:1 PINS_RETRIES=0)
+out=$(direct WD_PINS_FILE="$HERE/../pins/Dockerfile" WD_MISE_FILE="$HERE/../../mise.toml" PINS_GODL=http://127.0.0.1:1/ PINS_RETRIES=0)
 check "pins: unreachable source is unread" "$out" "::warning::could not check the pins"
 check "pins: and fails the check" "$out" "alerts.sh exited 1"
 

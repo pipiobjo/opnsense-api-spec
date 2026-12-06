@@ -16,9 +16,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RELEASE="${1:?release, e.g. 26.7}"
 RUN="${2:-}"
-# OAPI_CODEGEN, GO_IMAGE: tools/pins.env (outdated pins reach the watchdog)
-# shellcheck source=tools/pins.env
-. "$(dirname "${BASH_SOURCE[0]}")/pins.env"
+# GO_IMAGE, PINS_DIR, pins_install: tools/pins/versions.sh
+# shellcheck source=tools/pins/versions.sh
+. "$(dirname "${BASH_SOURCE[0]}")/pins/versions.sh"
 SPEC="dist/$RELEASE/opnsense-$RELEASE.openapi.json"
 URL="https://127.0.0.1:${PORT:-18443}"
 
@@ -33,11 +33,12 @@ if [ "$RUN" = "--run" ]; then
 fi
 
 podman run --rm --userns=keep-id --cap-drop=all --security-opt=no-new-privileges --network="$net" \
-  -v "$ROOT:/work:Z" -v opnsense-api-spec-gomod:/gomod:U -w /work/test/consumer-go \
+  -v "$ROOT:/work:Z" -v "$PINS_DIR:/pins:ro,Z" -v opnsense-api-spec-gomod:/gomod:U -w /work/test/consumer-go \
   -e HOME=/tmp -e GOPATH=/tmp/go -e GOMODCACHE=/gomod -e GOCACHE=/tmp/gocache -e GOFLAGS=-mod=mod \
   "${env[@]}" "$GO_IMAGE" sh -euc "
     mkdir -p opnsense
-    go run $OAPI_CODEGEN -config oapi-codegen.yaml /work/$SPEC
+    $(pins_install github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen)
+    /tmp/bin/oapi-codegen -config oapi-codegen.yaml /work/$SPEC
     go mod tidy >/dev/null
     go vet ./...
     echo \"client: \$(grep -c '^func (c \\*Client)' opnsense/client.gen.go) methods, scenario builds\"

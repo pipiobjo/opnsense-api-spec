@@ -21,10 +21,9 @@
 set -euo pipefail
 export LC_ALL=C
 
-# GOVULNCHECK, GO_IMAGE: tools/pins.env
-# shellcheck source=tools/pins.env
-. "$(dirname "${BASH_SOURCE[0]}")/../pins.env"
-GOVULN="$GOVULNCHECK"
+# GO_IMAGE, PINS_DIR, pins_install: tools/pins/versions.sh
+# shellcheck source=tools/pins/versions.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../pins/versions.sh"
 
 ROOT="$(git rev-parse --show-toplevel)"
 GOV=$(cd "$ROOT" && go env GOVERSION)
@@ -32,10 +31,10 @@ out=$(mktemp)
 trap 'rm -f "$out"' EXIT
 
 podman run --rm --userns=keep-id --cap-drop=all --security-opt=no-new-privileges --network=slirp4netns \
-  -v "$ROOT:/work:ro,Z" -v sbom-gomod:/gomod:U -w /work \
+  -v "$ROOT:/work:ro,Z" -v "$PINS_DIR:/pins:ro,Z" -v sbom-gomod:/gomod:U -w /work \
   -e HOME=/tmp -e GOPATH=/tmp/go -e GOMODCACHE=/gomod -e GOCACHE=/tmp/gocache -e GOFLAGS=-mod=mod \
   -e GOTOOLCHAIN="$GOV" \
-  "$GO_IMAGE" go run "$GOVULN" -format json ./... > "$out"
+  "$GO_IMAGE" sh -euc "$(pins_install golang.org/x/vuln/cmd/govulncheck) >&2; exec /tmp/bin/govulncheck -format json ./..." > "$out"
 
 scanned=$(jq -r 'select(.config) | .config.go_version' "$out")
 [ "$scanned" = "$GOV" ] || { echo "error: scanned with $scanned, not $GOV" >&2; exit 1; }

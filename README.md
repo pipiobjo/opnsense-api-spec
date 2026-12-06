@@ -229,7 +229,7 @@ tools/testvm.sh          throwaway OPNsense VM (QEMU/KVM, software emulation fal
 tools/parallel.sh        local test run on several throwaway VMs at once
 .github/actions/testvm/  the VM as a GitHub Action for other repositories
 tools/ci/                pipeline helpers (gates, state, publish, capability data, round trip, published-file check, failure report, needs-you check, pins)
-tools/pins.env           pins Dependabot cannot see
+tools/pins/              the Go image and the Go tools the scripts use (Dependabot updates them)
 test/consumer-go/        consumer scenario for the generated Go client
 ```
 
