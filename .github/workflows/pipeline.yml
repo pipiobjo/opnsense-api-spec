@@ -239,7 +239,13 @@ jobs:
     needs: build
     if: needs.build.outputs.plan != '[]'
     runs-on: ubuntu-24.04
-    timeout-minutes: 340
+    # with KVM about 40 minutes; on a runner without KVM (software
+    # emulation: 4 of the 5 jobs of 2026-12-02 to 12-05) up to 200. Such
+    # a run is slow but finishes the same day, so it is not refused. The
+    # step limits below turn a hang into a failed job before this limit:
+    # a job that reaches it is cancelled, and until 2026-12-06 a cancelled
+    # job held back the other releases' publishing (2026-12-04, 340 min)
+    timeout-minutes: 350
     strategy:
       fail-fast: false
       max-parallel: 3
@@ -259,6 +265,7 @@ jobs:
         run: mkdir -p dist && zstd -dc dist.tar.zst | tar -C dist -xf - && rm dist.tar.zst
       - name: Test VM ${{ matrix.release }} with all plugins
         id: vm
+        timeout-minutes: 120 # KVM 11, software emulation 49 to 57 (2026-12)
         uses: ./.github/actions/testvm
         with:
           series: ${{ matrix.series }}
@@ -268,6 +275,7 @@ jobs:
           # reported, not fatal
           require-plugins: "false"
       - name: Contract test ${{ matrix.release }}
+        timeout-minutes: 210 # KVM 26, software emulation 102 to 144 (2026-12)
         env:
           RELEASE: ${{ matrix.release }}
         run: |
@@ -344,8 +352,11 @@ jobs:
   # failed release stays or becomes a pre-release and the run stays red.
   prepare:
     needs: [build, contract]
+    # a contract job that failed or reached its time limit (cancelled) holds
+    # back only its own release; a cancelled run (a person, or a newer
+    # run) publishes nothing
     if: >-
-      !cancelled() && needs.build.result == 'success' && needs.contract.result != 'cancelled'
+      !cancelled() && needs.build.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
