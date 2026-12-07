@@ -102,3 +102,16 @@ issues, and the notification test workflow.
   checksums did not match (hence staged names and `roundtrip.sh`).
 - `tools/ci/check-published.sh` against a local server: passes on intact
   files, fails on a changed one.
+- 2026-12-07: the scheduled run of 05:26 built and published 35 releases
+  of generator 0.16.0 on d4dc956, but GitHub refused the workflow token
+  the tag `v0.16.0` (HTTP 403, "Resource not accessible by integration").
+  At 07:20 the promotion had moved main to 9e39655, whose workflow files
+  (Dependabot's action pins) differ from d4dc956's. The five generator
+  tags before were each created while main was the tagged commit. GitHub
+  refuses that token a new tag on a commit whose workflow files differ
+  from main's; so the promotion now moves main only when no pipeline run
+  on it is queued or running (`tools/ci/wait-pipeline.sh`, at most
+  5 h 40 min, else main stays and the next promotion tries again). A run
+  that starts in the seconds between that check and the push can still
+  meet it; it fails quietly, and the next run that publishes something
+  creates the tag (a new generator version always publishes).

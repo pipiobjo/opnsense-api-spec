@@ -67,14 +67,22 @@ jobs:
   main:
     needs: [dry-run, dry-run-no-change]
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # waits up to 5 h 40 min for a running pipeline (wait-pipeline.sh)
+    timeout-minutes: 350
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
+      # a live run tags the commit it built; GitHub refuses the workflow
+      # token that tag once main has moved on with other workflow files
+      - name: Wait until no pipeline run is going on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/ci/wait-pipeline.sh
       - name: Fast-forward main to the tested commit
         run: |
           git fetch origin main
