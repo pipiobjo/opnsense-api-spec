@@ -165,6 +165,7 @@ type Operation struct {
 	Forced      map[string]string `json:"forced,omitempty"`
 	Computed    []string          `json:"computed,omitempty"`
 	Transformed []string          `json:"transformed,omitempty"` // writable, stored in another form
+	Adds        []string          `json:"adds,omitempty"`        // an item get answers with these keys too, not stored
 	Source      string            `json:"source"`
 	Gaps        []string          `json:"gaps,omitempty"`
 }
@@ -613,7 +614,7 @@ func better(a, b *ir.Endpoint) bool {
 
 func operation(e *ir.Endpoint) *Operation {
 	return &Operation{Path: e.Path, Methods: e.Methods, Params: params(e), Wrapper: e.Wrapper, Outer: e.Outer,
-		Forced: e.Forced, Computed: e.Computed, Transformed: e.Transformed,
+		Forced: e.Forced, Computed: e.Computed, Transformed: e.Transformed, Adds: e.Adds,
 		Source: string(e.Source), Gaps: gapCodes(e.Gaps)}
 }
 

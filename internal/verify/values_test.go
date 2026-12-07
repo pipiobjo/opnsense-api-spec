@@ -603,6 +603,15 @@ func TestSettingsWriteBack(t *testing.T) {
 			if c.steps > 0 && (len(r.Steps) != c.steps || st["enabled"] != "1" || st["name"] != "") {
 				t.Errorf("steps %v, store after the check %v (want the original values back)", r.Steps, st)
 			}
+			// the change made, as a sample a consumer can repeat; none
+			// unless it passed
+			gen, _ := r.Sample["general"].(map[string]any)
+			switch {
+			case c.status == StatusOK && (len(gen) != 1 || gen["enabled"] == nil && gen["name"] == nil):
+				t.Errorf("sample %v, want the one field changed", r.Sample)
+			case c.status != StatusOK && r.Sample != nil:
+				t.Errorf("sample %v of a check that did not pass", r.Sample)
+			}
 			if r.Check != "write-cycle" || r.Path != set.Path {
 				t.Errorf("result recorded as %s on %s", r.Check, r.Path)
 			}

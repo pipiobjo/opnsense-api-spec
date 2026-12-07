@@ -24,6 +24,7 @@
 | [0020](0020-every-claim-probed.md) | Every published rule is probed: values built from the pattern, the stored case (`ChangeCase`) as data, a gate over a whole release | implemented |
 | [0021](0021-provenance-asset.md) | The provenance attestation of `SHA256SUMS` as the release asset `SHA256SUMS.sigstore.json` | implemented |
 | [0022](0022-write-conversions.md) | Conversions on write (`setValue`) of reviewed forms as `limits.write`; the rest stays `custom-write` | implemented |
+| [0023](0023-data-for-building-objects.md) | Settings samples, relation filters and the keys a get action adds, so consumers can build objects from the data | implemented |
 
 Format: context, decision, consequences, evidence. A superseded ADR stays
 and links to its successor.

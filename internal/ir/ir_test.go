@@ -174,3 +174,24 @@ func TestHookSetsAreComputed(t *testing.T) {
 		}
 	}
 }
+
+// TestAddsAreNotFields: of the keys a get action writes into its answer,
+// only those that are not fields of the entry are adds; a field it
+// overwrites (a copy's sequence) stays a field.
+func TestAddsAreNotFields(t *testing.T) {
+	entry := &model.Node{Name: "rule", Kind: model.KindArray, Children: []*model.Node{{Name: "sequence", Kind: model.KindField}}}
+	m := &model.Model{Class: `OPNsense\Demo\Demo`, Root: &model.Node{Kind: model.KindContainer, Children: []*model.Node{
+		{Name: "rules", Kind: model.KindContainer, Children: []*model.Node{entry}},
+	}}}
+	const own = `OPNsense\Demo\Api\RuleController`
+	ctl := &controller.Controller{Class: own, Module: "demo", Name: "rule", ModelClass: m.Class,
+		Actions: []*controller.Action{{Name: "getRule", DeclaredIn: own, Lines: 3, Adds: []string{"sequence", "uuid"},
+			Calls: []controller.BaseCall{{Func: "getBase", Key: "rule", Path: "rules.rule", Direct: true}}}}}
+	eps := Build([]*model.Model{m}, []*controller.Controller{ctl})
+	if len(eps) != 1 || !slices.Equal(eps[0].Adds, []string{"uuid"}) {
+		t.Fatalf("adds: %+v", eps)
+	}
+	if got := notFields(nil, "rules.rule", []string{"sequence"}); !slices.Equal(got, []string{"sequence"}) {
+		t.Errorf("without a model every key is kept: %v", got)
+	}
+}

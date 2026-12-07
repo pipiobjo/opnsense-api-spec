@@ -92,6 +92,19 @@ type List struct {
 type Relation struct {
 	Source string `json:"source"`
 	Items  string `json:"items"`
+	// Filters: entries of the list are offered only when each filter
+	// matches (preg_match, any match counts) the value of its field, e.g.
+	// os-ndproxy's aliases: type /^[Ee]xternal.*/.
+	Filters []Filter `json:"filters,omitempty"`
+}
+
+// Filter is one filter of a relation: the field of the related entry, the
+// pattern as the model writes it (PHP), and the same in Go regexp syntax
+// for MatchString, empty when Go cannot express it (GoSearch).
+type Filter struct {
+	Field   string `json:"field"`
+	PHP     string `json:"php"`
+	Pattern string `json:"pattern,omitempty"`
 }
 
 // ClassKey is a model class in one spelling, to compare a relation's
@@ -820,7 +833,17 @@ func convert(x *xnode, ns string, types *TypeIndex) *Node {
 				t := &c.Children[j]
 				src, items := t.child("source"), t.child("items")
 				if src != nil && items != nil {
-					n.Relations = append(n.Relations, Relation{Source: strings.TrimSpace(src.Text), Items: strings.TrimSpace(items.Text)})
+					rel := Relation{Source: strings.TrimSpace(src.Text), Items: strings.TrimSpace(items.Text)}
+					if fs := t.child("filters"); fs != nil {
+						for k := range fs.Children {
+							f := &fs.Children[k]
+							php := strings.TrimSpace(f.Text)
+							goPat, _ := GoSearch(php)
+							rel.Filters = append(rel.Filters, Filter{Field: f.XMLName.Local, PHP: php, Pattern: goPat})
+						}
+						slices.SortFunc(rel.Filters, func(a, b Filter) int { return strings.Compare(a.Field, b.Field) })
+					}
+					n.Relations = append(n.Relations, rel)
 				}
 			}
 		default:

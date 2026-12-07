@@ -298,11 +298,31 @@ func checkItemGet(c *Client, e *ir.Endpoint, m *model.Model) *Result {
 	if m != nil {
 		if n := m.Find(e.ModelPath); n != nil {
 			compareNode(&model.Node{Kind: model.KindContainer, Children: n.Children}, inner, e.ModelPath, true, &r.diffs)
+			r.diffs = withoutAdds(r.diffs, e.ModelPath, e.Adds)
 			r.Findings, r.Notes = messages(r.diffs)
 		}
 	}
 	r.Status = status(r.Findings)
 	return r
+}
+
+// withoutAdds drops the keys the data says the get action adds itself
+// (ir.Endpoint.Adds): described, so not a difference from the data.
+func withoutAdds(diffs []shapeDiff, path string, adds []string) []shapeDiff {
+	if len(adds) == 0 {
+		return diffs
+	}
+	out := diffs[:0]
+	for _, d := range diffs {
+		described := false
+		for _, a := range adds {
+			described = described || d.kind == diffExtra && d.msg == strings.TrimPrefix(path+"."+a, ".")+": not in model"
+		}
+		if !described {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 func isOption(v any) bool {

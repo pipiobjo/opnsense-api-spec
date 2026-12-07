@@ -79,6 +79,10 @@ type Action struct {
 	RespKey string `json:"resp_key,omitempty"`
 	ReqKey  string `json:"req_key,omitempty"`
 	ReqNew  string `json:"req_new,omitempty"`
+	// Adds: keys a get action writes into the getBase result below its
+	// wrapper ($result['connection']['uuid'] = ...) (getAdds); the IR
+	// keeps those that are not fields of the model (ir.Endpoint.Adds)
+	Adds []string `json:"adds,omitempty"`
 }
 
 // Class is one parsed PHP class.
@@ -131,6 +135,28 @@ var paramNameRe = regexp.MustCompile(`\$(\w+)`)
 // hookAssignRe: an assignment to a field of the hook's node,
 // $node->updated->time = ... or $node->{'max-src'} = ... (not ==).
 var hookAssignRe = regexp.MustCompile(`\$node((?:\s*->\s*(?:\w+|\{\s*['"][\w-]+['"]\s*\}))+)\s*=[^=>]`)
+
+// getBaseVarRe: the variable a get action keeps the getBase result in
+var getBaseVarRe = regexp.MustCompile(`\$(\w+)\s*=\s*\$this->getBase\s*\(`)
+
+// getAdds: the keys a get action assigns below the wrapper of the getBase
+// result it returns ($result['connection']['org_uuid'] = $uuid), sorted,
+// unique. Only the result variable counts, and only a second-level key.
+func getAdds(body string) []string {
+	m := getBaseVarRe.FindStringSubmatch(body)
+	if m == nil {
+		return nil
+	}
+	re := regexp.MustCompile(`\$` + regexp.QuoteMeta(m[1]) + `\[\s*['"]\w+['"]\s*\]\[\s*['"]([\w-]+)['"]\s*\]\s*=[^=>]`)
+	var out []string
+	for _, a := range re.FindAllStringSubmatch(body, -1) {
+		if !slices.Contains(out, a[1]) {
+			out = append(out, a[1])
+		}
+	}
+	slices.Sort(out)
+	return out
+}
 
 // hookSets: the fields a setBaseHook body assigns, sorted, unique.
 func hookSets(body string) []string {
@@ -227,6 +253,9 @@ func ParseFile(src, relFile string) []*Class {
 					bc.NoReturn = true
 				}
 				a.Calls = append(a.Calls, bc)
+			}
+			if strings.HasPrefix(name, "get") {
+				a.Adds = getAdds(fbody)
 			}
 			switch name {
 			case "get":

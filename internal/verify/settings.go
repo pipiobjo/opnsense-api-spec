@@ -225,6 +225,12 @@ search:
 		}
 	}
 	r.Status = status(r.Findings)
+	if r.Status == StatusOK {
+		// the change a consumer can repeat: this field to this value, and
+		// back (the provider's generated tests write it)
+		r.Sample = map[string]any{}
+		assign(r.Sample, path, val)
+	}
 	if r.Status == StatusMismatch {
 		// the data already says that writes go through own code
 		for _, gs := range [][]gap.Gap{set.Gaps, m.Gaps} {

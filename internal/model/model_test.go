@@ -82,7 +82,10 @@ func TestLoadAllFixture(t *testing.T) {
 		t.Errorf("custom field type via FieldTypes: %+v", n)
 	}
 	check("hosts.host", KindArray, "ArrayField", "")
-	if z := m.Find("hosts.host.zone"); z == nil || len(z.Relations) != 1 || z.Relations[0] != (Relation{Source: "OPNsense.Demo.Zones", Items: "zones.zone"}) {
+	// a relation with its filters: the Go form where Go can express it
+	want := Relation{Source: "OPNsense.Demo.Zones", Items: "zones.zone", Filters: []Filter{
+		{Field: "name", PHP: "/^(?!bogons$).*/"}, {Field: "type", PHP: "/^[Ee]xternal.*/", Pattern: "^[Ee]xternal.*"}}}
+	if z := m.Find("hosts.host.zone"); z == nil || len(z.Relations) != 1 || !reflect.DeepEqual(z.Relations[0], want) {
 		t.Errorf("relation target not parsed: %+v", z)
 	}
 	check("hosts.host.hostname", KindField, "BaseSetField", ShapeString)

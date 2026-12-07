@@ -6,6 +6,7 @@ package controller
 import (
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -323,5 +324,45 @@ class RuleController extends ApiMutableModelControllerBase
 	cls := ParseFile(src, "Demo/Api/RuleController.php")
 	if len(cls) != 1 || !reflect.DeepEqual(cls[0].HookSets, []string{"created.time", "max-src", "updated.time"}) {
 		t.Fatalf("hook sets %+v", cls[0].HookSets)
+	}
+}
+
+// TestGetAdds: the keys a get action writes below the wrapper of its
+// getBase result (IPsec's getConnection), and nothing else.
+func TestGetAdds(t *testing.T) {
+	body := `{
+        $result = $this->getBase('connection', 'Connections.Connection', $uuid);
+        if (!empty($result['connection'])) {
+            $result['connection']['org_uuid'] = $uuid;
+            if ($result['connection']['uuid'] == '') { $other['x']['y'] = 1; }
+            $result['connection']['uuid'] = $this->getModel()->Connections->generateUUID();
+            $result['connection']['org_uuid'] = $uuid;
+        }
+        return $result;
+    }`
+	if got := getAdds(body); !slices.Equal(got, []string{"org_uuid", "uuid"}) {
+		t.Errorf("adds %v", got)
+	}
+	if got := getAdds(`{ $r['a']['b'] = 1; return $this->getBase('a', 'x.y', $uuid); }`); got != nil {
+		t.Errorf("without a getBase result variable: %v", got)
+	}
+}
+
+// TestParseGetAdds: ParseFile records the keys a get action adds.
+func TestParseGetAdds(t *testing.T) {
+	src := `<?php
+namespace OPNsense\Demo\Api;
+class ConnectionsController extends \OPNsense\Base\ApiMutableModelControllerBase
+{
+    public function getConnectionAction($uuid = null)
+    {
+        $result = $this->getBase('connection', 'Connections.Connection', $uuid);
+        $result['connection']['uuid'] = $uuid;
+        return $result;
+    }
+}`
+	cls := ParseFile(src, "Demo/Api/ConnectionsController.php")
+	if len(cls) != 1 || cls[0].Actions["getconnection"] == nil || !slices.Equal(cls[0].Actions["getconnection"].Adds, []string{"uuid"}) {
+		t.Fatalf("get adds not parsed: %+v", cls)
 	}
 }

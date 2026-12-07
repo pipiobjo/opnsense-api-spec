@@ -4,6 +4,7 @@
 package model
 
 import (
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -254,5 +255,29 @@ func TestWriteRule(t *testing.T) {
 	idx.setKind[net] = setDiscard
 	if w, g := idx.writeRule([]string{net, base}); w != "" || g != nil {
 		t.Errorf("a class that stores nothing: %q %v", w, g)
+	}
+}
+
+// TestGoSearch: a preg_match pattern as Go regexp for MatchString (any
+// match counts); lookaround is refused.
+func TestGoSearch(t *testing.T) {
+	for _, c := range []struct {
+		php, want string
+		ok        bool
+	}{
+		{`/^[Ee]xternal.*/`, `^[Ee]xternal.*`, true},
+		{`/^(host|network)$/i`, `(?i)^(host|network)\n?$`, true},
+		{`/^(?!bogons$|sshlockout$).*/`, "", false},
+		{`/x/x`, "", false},
+		{"", "", false},
+	} {
+		got, ok := GoSearch(c.php)
+		if got != c.want || ok != c.ok {
+			t.Errorf("%s: %q %v, want %q %v", c.php, got, ok, c.want, c.ok)
+		}
+	}
+	re, _ := GoSearch(`/^[Ee]xternal.*/`)
+	if !regexp.MustCompile(re).MatchString("external") || regexp.MustCompile(re).MatchString("host") {
+		t.Error("the converted filter does not select as preg_match")
 	}
 }

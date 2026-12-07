@@ -28,8 +28,10 @@ type Result struct {
 	// an entry with server defaults (write-cycle only), without wrapper
 	RuntimeRequired []string `json:"runtime_required,omitempty"`
 	// Sample (write-cycle only): the entry the instance accepted, in write
-	// form without wrapper. Values of option fields come from this
-	// instance's options (interfaces, relations) and may not exist elsewhere.
+	// form without wrapper; for settings the one field that was changed and
+	// restored, with the value it was changed to. Values of option fields
+	// come from this instance's options (interfaces, relations) and may
+	// not exist elsewhere.
 	Sample map[string]any `json:"sample,omitempty"`
 	// ReturnedBySearch (write-cycle only): write-only fields whose stored
 	// value the search answer contained

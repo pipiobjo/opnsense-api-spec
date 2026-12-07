@@ -210,6 +210,45 @@ func GoPattern(mask string, preg bool) (Limits, bool) {
 	return l, true
 }
 
+// GoSearch converts a PCRE pattern used with preg_match, where any match
+// counts (a ModelRelationField's filters), to Go regexp syntax for
+// MatchString, with the flags i, s and m inline. ok is false when Go
+// cannot express it (lookaround, modifiers that change the meaning).
+func GoSearch(mask string) (string, bool) {
+	if len(mask) < 2 {
+		return "", false
+	}
+	d := mask[0]
+	end := strings.LastIndexByte(mask, d)
+	if end <= 0 {
+		return "", false
+	}
+	expr, flags := mask[1:end], mask[end+1:]
+	prefix := ""
+	for _, f := range flags {
+		if !strings.ContainsRune(pcreFlags, f) {
+			return "", false
+		}
+		switch f {
+		case 'i', 's', 'm':
+			prefix += string(f)
+		}
+	}
+	if !strings.ContainsRune(flags, 'u') && !isASCII(expr) {
+		return "", false
+	}
+	if strings.HasSuffix(expr, "$") && !strings.HasSuffix(expr, `\$`) && !strings.ContainsRune(flags, 'D') && !strings.ContainsRune(flags, 'm') {
+		expr = strings.TrimSuffix(expr, "$") + `\n?$` // PCRE's "$" also before a final newline
+	}
+	if prefix != "" {
+		expr = "(?" + prefix + ")" + expr
+	}
+	if _, err := regexp.Compile(expr); err != nil {
+		return "", false
+	}
+	return expr, true
+}
+
 // longRepeatRe: "^X{m,n}$" or "^(X{m,n})$" where X matches one character
 // (".", a character class, or one of them in a group)
 var longRepeatRe = regexp.MustCompile(`^\^(` + oneChar + `)\{(\d+),(\d+)\}\$$|^\^\((` + oneChar + `)\{(\d+),(\d+)\}\)\$$`)

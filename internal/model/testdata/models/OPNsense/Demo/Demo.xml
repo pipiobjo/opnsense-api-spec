@@ -156,6 +156,10 @@
                             <source>OPNsense.Demo.Zones</source>
                             <items>zones.zone</items>
                             <display>name</display>
+                            <filters>
+                                <type>/^[Ee]xternal.*/</type>
+                                <name>/^(?!bogons$).*/</name>
+                            </filters>
                         </template>
                     </Model>
                 </zone>

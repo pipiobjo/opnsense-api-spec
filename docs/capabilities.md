@@ -214,7 +214,7 @@ documents keep them.
 | `empty_ignored` | a write of the empty value leaves the stored value unchanged (the type's `setValue` stores only non-empty values; with PHP's `empty()`, `"0"` counts as empty too). Such a field cannot be cleared through the API; a consumer should refuse the attempt instead of reporting success |
 | `default` | the model default; absent means empty |
 | `options` | static options from the model. They are the complete list of accepted values only for the core `OptionField` without the gap `options-dynamic`; every other select field accepts what the firewall offers (`limits.offered`) |
-| `relations` | entry lists a relation field points to: `source` is the model class as written in the model, with dots and in any case (`OPNsense.quagga.ospf` for `OPNsense\Quagga\OSPF`; PHP class names are case-insensitive), `items` the list path |
+| `relations` | entry lists a relation field points to: `source` is the model class as written in the model, with dots and in any case (`OPNsense.quagga.ospf` for `OPNsense\Quagga\OSPF`; PHP class names are case-insensitive), `items` the list path; `filters`, where the model has them: an entry of the list is offered only when every filter's pattern matches the value of its `field` (preg_match: any match counts), `php` as the model writes it, `pattern` the same in Go regexp syntax where Go can express it (not lookaround) |
 | `limits` | what the field's classes check in a non-empty value, where derived ([ADR 0018](adr/0018-field-checks.md)): `minimum`/`maximum` of an integer field; `pattern`, a mask or a class's own pattern in Go (RE2) regexp syntax with its flags inline, passing when its first match is the whole value (OPNsense's Regex validator; an unanchored mask still constrains all of it), matched against the value's bytes when `bytes` (a PHP pattern without the `u` modifier counts bytes) and against each list element when `per_element`; `min_length`/`max_length`, the length the same way counted (a pattern `^X{m,n}$` with a bound over 1000, which Go's regexp does not take, is published as `^X*$` with these); `forbidden`, characters the value may not contain (TextField's `AllowSpaces`, `AllowNewlines`, `AllowSpecial` from 26.1.10); `format`, see [Formats](#formats); `offered`, the value (each element of a list) must be one of the keys the firewall offers for the field when it is read: the select answer of a `get`, or the template of a new entry ([ADR 0019](adr/0019-offered-values.md)). The firewall decides them from its configuration: interfaces, certificates, authentication servers, entries of the lists in `relations`, also filtered (a relation to aliases of one type). Set on every select field whose `options` are not the complete list, unless a class changes what is read (the gap `custom-read-shape` then says so). A consumer reads the offered keys before it checks; a key that exists only after another write in the same plan (an entry the plan creates) is not offered yet; `case`, `lower` or `upper`: the firewall stores the value in that case (`ChangeCase`; ASCII letters only, as PHP's `strtolower` and `strtoupper`) and checks the stored value, so a consumer changes the case before it checks and compares a read value with the changed one ([ADR 0020](adr/0020-every-claim-probed.md)); `write`, how the field's class converts a value written through the API before it is stored and checked, from a reviewed form of its `setValue` ([ADR 0022](adr/0022-write-conversions.md)): `trim` (spaces, tabs, line breaks, NUL and vertical tabs around the value removed, PHP `trim`), `lower-trim` (ASCII letters in lower case, then trimmed), `port` (lower case and trimmed when the result is `any` or one of `format.services`, else as written); `case` applies after it. A field whose conversion is not described has the gap `custom-write` instead; `unreviewed`, the code forms of the field's classes (`PortField 59af5176511492cc`) whose checks nobody reviewed but the contract test's probes confirmed (limits that assume an unconfirmed form are not published). The firewall checks the stored value: some classes trim it or change its case first, as the format says. A rule the data cannot express is the gap `validation-unknown`; the firewall's check is then the only one |
 | `constraints` | the other model settings that reach the field's class (`Mask`, `MinimumValue`, `AddressFamily`, ...), as strings; `"(structured)"` marks nested settings that are not represented. A setting the class has no setter for has no effect in OPNsense and is left out |
 | `gaps` | gap codes: where the derivation is uncertain (concepts, section 8) |
@@ -285,7 +285,12 @@ Examples: the bind endpoints `addPrimaryDomain`/`addForwardDomain` force
 `type`; the traffic shaper's `addPipe` forces `origin` and computes
 `number`; unbound's `addForward` computes `type`. `transformed` fields
 are writable but stored in another form (nginx error pages store the page
-content base64-encoded), so they read back differently. An overlay kept in
+content base64-encoded), so they read back differently. `adds` of an item
+get are keys the action writes into its answer itself, in addition to the
+model's fields (IPsec's `getConnection` adds `uuid` and `org_uuid`); they
+are read only and not stored, and the contract test does not count them
+as a difference. A field the action overwrites in its answer (a copied
+traffic shaper rule's `sequence`) is a field, not an add. An overlay kept in
 a variable counts when every use of the variable before the call is an
 assignment with a literal key (the interface controllers' `laggif`,
 `bridgeif`, `gifif`, `greif`). Where the fields cannot be derived (built by
@@ -410,8 +415,10 @@ os-frr on 26.7.9:
   `search` answer contained in this run (entry lists; see `write_only`).
 - `runtime_required`: fields the instance required although the model does
   not mark them as required; `findings` say why a test did not pass.
-- `sample`: an entry the instance accepted. Option values in it may only
-  exist on the test instance.
+- `sample`: an entry the instance accepted; for settings (since generator
+  0.17.0) the one field that was changed and restored, with the value it
+  was changed to. Option values in it may only exist on the test
+  instance.
 - `same_definition_as`: this fragment was not tested itself. The resource
   has the same definition here (every `api` and `fields` variant that
   applies) as in the named fragment, which was tested in a release of the
@@ -469,7 +476,9 @@ rather than guess:
   `bytes`, `min_length`, `max_length`, `per_element`, `forbidden`,
   `unreviewed` and the gap `validation-unknown` (generator 0.13.0);
   `offered` in `limits` and in `probes` (generator 0.14.0); `case` in
-  `limits` (generator 0.15.0); `write` in `limits` (generator 0.16.0); from
+  `limits` (generator 0.15.0); `write` in `limits` (generator 0.16.0);
+  `filters` in `relations`, a `sample` for settings, `adds` of get
+  operations (generator 0.17.0); from
   0.13.0 on, `constraints` lists only settings that reach the field's class. With 0.10.0 settings `write` changed from writing back the
   current value to writing a different one; older results of settings
   have `steps` [set, read-back] only.

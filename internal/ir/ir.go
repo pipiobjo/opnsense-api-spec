@@ -22,7 +22,7 @@ import (
 // v<GeneratorVersion> (tools/ci/publish.sh).
 const (
 	GeneratorName    = "opnsense-api-spec"
-	GeneratorVersion = "0.16.0"
+	GeneratorVersion = "0.17.0"
 )
 
 // Source says how an endpoint description was derived.
@@ -81,9 +81,14 @@ type Endpoint struct {
 	// Transformed: fields stored in another form than sent (derived from
 	// the request, e.g. base64-encoded); writable, but they read back
 	// differently.
-	Transformed []string  `json:"transformed,omitempty"`
-	DeclaredIn  string    `json:"declared_in"`
-	Gaps        []gap.Gap `json:"gaps,omitempty"`
+	Transformed []string `json:"transformed,omitempty"`
+	// Adds: keys an item get answers with in addition to the model's
+	// fields, which the action writes into the result itself (IPsec
+	// connections: uuid, org_uuid); read only, not stored. A field the
+	// action overwrites (a copy's sequence) is a field, not an add.
+	Adds       []string  `json:"adds,omitempty"`
+	DeclaredIn string    `json:"declared_in"`
+	Gaps       []gap.Gap `json:"gaps,omitempty"`
 }
 
 // CorePackage is the package name of the OPNsense core, which every
@@ -252,6 +257,26 @@ func itemSuffix(name string) (string, bool) {
 	return "", false
 }
 
+// notFields: the keys of adds that are not fields of the entries at path
+// in mdl (all of them when the model or the path is unknown: the contract
+// test then still counts only keys not in the model).
+func notFields(mdl *model.Model, path string, adds []string) []string {
+	var n *model.Node
+	if mdl != nil {
+		n = mdl.Find(path)
+	}
+	if n == nil {
+		return adds
+	}
+	var out []string
+	for _, k := range adds {
+		if !slices.ContainsFunc(n.Children, func(c *model.Node) bool { return c.Name == k }) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
 func classify(e *Endpoint, c *controller.Controller, a *controller.Action, mdl *model.Model, primary map[string]string) {
 	modelGap := func() {
 		if mdl == nil {
@@ -362,6 +387,9 @@ func classify(e *Endpoint, c *controller.Controller, a *controller.Action, mdl *
 		}
 		e.Kind, e.Source = itemKinds[bc.Func], SourceBaseCall
 		e.ModelPath, e.Wrapper, e.Outer = bc.Path, bc.Key, bc.Outer
+		if e.Kind == KindItemGet {
+			e.Adds = notFields(mdl, bc.Path, a.Adds)
+		}
 		for _, o := range bc.Overlay {
 			switch {
 			case o.Field == "":
