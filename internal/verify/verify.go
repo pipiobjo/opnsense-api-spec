@@ -122,8 +122,11 @@ func Run(c *Client, rel *ir.Release, packages map[string]bool, write bool) *Repo
 		}
 	}
 	if write {
-		rep.Results = append(rep.Results, writeCycles(c, rel, models, packages)...)
+		// settings first: an entry cycle saves its model, which can make a
+		// model writable that a fresh firewall refuses (os-tor's invalid
+		// defaults); the verdict must be the one a fresh firewall gives
 		rep.Results = append(rep.Results, settingsWriteBacks(c, rel, models, packages)...)
+		rep.Results = append(rep.Results, writeCycles(c, rel, models, packages)...)
 	}
 	rep.Results = append(rep.Results, c.schemaResults...)
 	SortResults(rep.Results)

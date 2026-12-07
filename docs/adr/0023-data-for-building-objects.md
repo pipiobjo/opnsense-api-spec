@@ -68,3 +68,16 @@ with the same run on generator 0.16.0:
 On every release the shape check of `ipsec/connections/getConnection` and
 of `auth/user/get` (which adds keys the same way) moved from `known-gap` to
 `ok`; no check got worse.
+
+A settings sample must be repeatable on a fresh firewall. The provider's
+generated test of `tor/general` (writing `enabled`) was refused on fresh
+VMs of all three series, although the contract test had passed it: os-tor
+stores log level defaults that are no option, and a model nothing has
+saved yet counts them as changed, so every settings write fails until
+they are set; the contract test wrote the settings after the entry
+cycles, whose adds had saved the model. The settings writes now run
+before the entry cycles (`TestSettingsWrittenOnAFreshModel`). Rerun with
+every plugin on the same three releases (12 VMs, 680 s): only
+`tor/general` changed (write cycle and field probe `skipped`, "model not
+valid in its default state"); 87/90/92 settings writes passed, each with
+its sample.
