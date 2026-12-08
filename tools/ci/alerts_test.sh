@@ -293,6 +293,17 @@ check "pin: spec behind for 9 days opens the issue" "$out" "## The spec commit i
 check "pin: names the pinned spec commit" "$out" "after the pinned 0123456789ab"
 rm -f "$pinfile" "$specfile"
 
+# decision (review board RB-11): an open decision of the repository opens
+# the issue at once, saying what; none, nothing; a malformed list is an
+# unread input
+out=$(run WD_DECISIONS='["unbound/settings field general.x: moved from attribute dnsbl_x? add it to its paths, or to separate"]')
+check "decision: opens the issue" "$out" "## A decision is waiting"
+check "decision: says what" "$out" "- unbound/settings field general.x: moved from attribute dnsbl_x?"
+out=$(run WD_DECISIONS='[]')
+check "decision: none, no message" "$out" "gh " absent
+out=$(run WD_DECISIONS='{"x":1}')
+check "decision: not a list is an unread input" "$out" "alerts.sh exited 1"
+
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails failed"; exit 1; fi
 echo "all passed"

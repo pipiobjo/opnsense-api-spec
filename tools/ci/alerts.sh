@@ -51,6 +51,10 @@
 #             pin has waited 7 days without being pinned. The pin job
 #             alternates between green (a day without a new proposal) and
 #             red, so its own staleness is no signal (review board RB-01)
+#   decision  WD_DECISIONS set: a JSON list of the repository's open
+#             decisions, each a sentence saying what and how (the
+#             provider's fields that may have moved, review board RB-11);
+#             one decision is enough, they are rare and nothing else asks
 #   pins      the Go minor needs a person (WD_PINS_FILE, default
 #             tools/pins/Dockerfile, if it exists): tools/ci/pins.sh check
 #             (the image's Go minor differs from mise.toml or is no longer
@@ -468,8 +472,13 @@ pin_problem() {
 # ------------------------------------------------------------ check
 
 check() {
-  local cov miss unu frm pin open body sec problems=0 unread=0 pair r w h rest last
+  local cov miss unu frm pin dec open body sec problems=0 unread=0 pair r w h rest last
   cov="[]" miss="[]" unu="[]" frm="[]" pin="[]"
+  dec="${WD_DECISIONS:-[]}"
+  if ! jq -e 'type == "array" and all(type == "string")' >/dev/null 2>&1 <<<"$dec"; then
+    echo "::warning::WD_DECISIONS is not a JSON list of strings; decisions not judged"
+    dec="[]"; unread=$((unread + 1))
+  fi
   pin=$(pins) || { echo "::warning::could not check the pins (tools/ci/pins.sh)"; pin="[]"; unread=$((unread + 1)); }
   if [ "$COVERAGE" = 1 ]; then
     # a read failure is an unread input, not an empty result (finding OPS-4)
@@ -579,6 +588,18 @@ check() {
       echo "checks back; this section disappears after the next run with it."
       echo
     fi
+    if [ "$(jq length <<<"$dec")" -gt 0 ]; then
+      echo "## A decision is waiting"
+      echo
+      jq -r '.[] | "- \(.)"' <<<"$dec"
+      echo
+      echo "**Why.** The automation cannot decide these from the data; it holds"
+      echo "back what depends on them."
+      echo
+      echo "**If you do nothing.** What is held back stays out (a field is not"
+      echo "offered); everything else goes on."
+      echo
+    fi
     if [ "$(jq length <<<"$pin")" -gt 0 ]; then
       echo "## Go minor version"
       echo
@@ -603,6 +624,7 @@ check() {
   [ "$(jq length <<<"$unu")" -gt 0 ] && problems=$((problems + 1))
   [ "$(jq length <<<"$frm")" -gt 0 ] && problems=$((problems + 1))
   [ "$(jq length <<<"$pin")" -gt 0 ] && problems=$((problems + 1))
+  [ "$(jq length <<<"$dec")" -gt 0 ] && problems=$((problems + 1))
 
   last=$(last_success "$REPO" "$WORKFLOW")
   if [ "$problems" -gt 0 ]; then
