@@ -263,6 +263,36 @@ check "recent: older does not" "$out" "26.7.9" absent
 check "recent: no date never counts" "$out" "26.1.11" absent
 rm -f "${TMPDIR:-/tmp}/alerts-index.json"
 
+# pin (review board RB-01): a newer data release or spec commit that was not
+# pinned for 7 days is reported although the pin job's runs alternate green
+# and red, so it never goes stale
+pinfile="${TMPDIR:-/tmp}/alerts-catalog-ref"; specfile="${TMPDIR:-/tmp}/alerts-spec-ref"
+echo catalog-v1-aaaaaaaaaaaaaaaa > "$pinfile"; echo 0123456789abcdef0123456789abcdef01234567 > "$specfile"
+rels() { # rels HOURS_AGO_OF_THE_NEWER_RELEASE...
+  local out='{"tagName":"catalog-v1-aaaaaaaaaaaaaaaa","publishedAt":"'"$(hours_ago 900)"'"}' h i=0
+  for h in "$@"; do i=$((i + 1)); out+=',{"tagName":"catalog-v1-bbbbbbbbbbbbbbb'"$i"'","publishedAt":"'"$(hours_ago "$h")"'"}'; done
+  echo "[$out]"
+}
+out=$(run WD_PIN_CATALOG="$pinfile" WD_PIN_RELEASES="$(rels)")
+check "pin: current data, no message" "$out" "gh " absent
+out=$(run WD_PIN_CATALOG="$pinfile" WD_PIN_RELEASES="$(rels 72)")
+check "pin: newer data for 3 days, no message" "$out" "gh " absent
+out=$(run WD_PIN_CATALOG="$pinfile" WD_PIN_RELEASES="$(rels 200 30)")
+check "pin: newer data for 8 days with a green pin job opens the issue" "$out" "gh issue create"
+check "pin: says what is not taken over" "$out" "## New data is not taken over"
+check "pin: names the newest release" "$out" "catalog-v1-bbbbbbbbbbbbbbb2"
+check "pin: counts from the oldest release not taken over" "$out" "($(( 200 / 24 )) days)"
+out=$(run WD_PIN_CATALOG="$pinfile" WD_PIN_RELEASES='[{"tagName":"catalog-v1-cccccccccccccccc","publishedAt":"2026-11-01T00:00:00Z"}]')
+check "pin: a pin that is no release is an unread input, not 'current'" "$out" "alerts.sh exited 1"
+out=$(run WD_PIN_SPEC="$specfile" WD_PIN_COMPARE='{"ahead_by":0,"oldest":""}')
+check "pin: spec current, no message" "$out" "gh " absent
+out=$(run WD_PIN_SPEC="$specfile" WD_PIN_COMPARE='{"ahead_by":2,"oldest":"'"$(hours_ago 100)"'"}')
+check "pin: spec behind for 4 days, no message" "$out" "gh " absent
+out=$(run WD_PIN_SPEC="$specfile" WD_PIN_COMPARE='{"ahead_by":2,"oldest":"'"$(hours_ago 220)"'"}')
+check "pin: spec behind for 9 days opens the issue" "$out" "## The spec commit is not taken over"
+check "pin: names the pinned spec commit" "$out" "after the pinned 0123456789ab"
+rm -f "$pinfile" "$specfile"
+
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails failed"; exit 1; fi
 echo "all passed"

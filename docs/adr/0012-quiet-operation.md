@@ -68,6 +68,10 @@ issues, and the notification test workflow.
   where it was. Automatic dependency merges have no person who would
   notice, so since 2026-11-18 the watchdog reports `dev` ahead of `main`
   for 7 days without a promotion in progress (review finding OPS-6).
+- A pin that keeps failing in a consumer repository is not stale: its
+  job is green on days without a new proposal. Since 2026-12-08 the
+  watchdog of such a repository reports a data release or spec commit it
+  has not taken over for 7 days (condition `pin`; review board RB-01).
 - A typing loss is reported only for new releases, and only for 14 days.
   Older losses stay recorded in each release's `*.quality.json`.
 - A commit pushed to `main` by hand is not published until it passed

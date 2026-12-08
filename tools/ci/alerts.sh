@@ -45,6 +45,12 @@
 #             0018): OPNsense changed what a field takes, and the data no
 #             longer describes those fields; reviewing the form is the fix,
 #             and the next pipeline run after it clears the condition
+#   pin       WD_PIN_CATALOG or WD_PIN_SPEC set (a consumer's files
+#             tools/ci/catalog-ref and tools/ci/spec-ref): a data release
+#             (catalog-v1-*) or a commit on the spec's main newer than the
+#             pin has waited 7 days without being pinned. The pin job
+#             alternates between green (a day without a new proposal) and
+#             red, so its own staleness is no signal (review board RB-01)
 #   pins      the Go minor needs a person (WD_PINS_FILE, default
 #             tools/pins/Dockerfile, if it exists): tools/ci/pins.sh check
 #             (the image's Go minor differs from mise.toml or is no longer
@@ -102,7 +108,9 @@
 # (newest promotion run, {databaseId, status, conclusion, headSha, url,
 # createdAt} or null), WD_PROMOTE_VIEW; releases: WD_COVERAGE, WD_INDEX (a
 # file; one that cannot be read simulates a read failure); pins: WD_PINS
-# (the output of pins.sh check).
+# (the output of pins.sh check); pin: WD_PIN_RELEASES (the data releases
+# of WD_PIN_SOURCE as [{tagName, publishedAt}]), WD_PIN_COMPARE ({ahead_by,
+# oldest} of the spec ref against main).
 set -euo pipefail
 
 REPO="${GITHUB_REPOSITORY:-pipiobjo/opnsense-api-spec}"
@@ -412,6 +420,51 @@ promotion_problem() {
   echo
 }
 
+# pin_problem: prints the issue section when a newer data release or spec
+# commit than the consumer's pin waited STALE_HOURS without being pinned;
+# fails when the source cannot be read
+pin_problem() {
+  local src="${WD_PIN_SOURCE:-pipiobjo/opnsense-api-spec}" cur rels pub oldest newest cmp ahead
+  if [ -n "${WD_PIN_CATALOG:-}" ]; then
+    cur=$(tr -d '[:space:]' < "$WD_PIN_CATALOG")
+    if [ -n "${WD_PIN_RELEASES+x}" ]; then rels="$WD_PIN_RELEASES"; else
+      rels=$(gh release list -R "$src" --limit 300 --json tagName,publishedAt \
+        --jq '[.[] | select(.tagName | startswith("catalog-v1-"))]') || return 1
+    fi
+    pub=$(jq -r --arg t "$cur" '.[] | select(.tagName == $t) | .publishedAt' <<<"$rels")
+    [ -n "$pub" ] || { echo "check: the pinned data $cur is not a release of $src" >&2; return 1; }
+    oldest=$(jq -r --arg p "$pub" '[.[] | select(.publishedAt > $p) | .publishedAt] | min // empty' <<<"$rels")
+    newest=$(jq -r --arg p "$pub" '[.[] | select(.publishedAt > $p)] | max_by(.publishedAt) | .tagName // empty' <<<"$rels")
+    if [ -n "$oldest" ] && [ "$(hours_since "$oldest")" -ge "$STALE_HOURS" ]; then
+      echo "## New data is not taken over"
+      echo
+      echo "**What.** Data newer than the pinned \`$cur\` has been published since $oldest ($(( $(hours_since "$oldest") / 24 )) days); the newest is \`$newest\`. This repository still tests and ships the old data (\`$WD_PIN_CATALOG\`)."
+      echo
+      echo "**Why.** \`$WORKFLOW\` proposes each new state on a branch and merges it when its tests pass; they have not passed for it. Its runs can alternate between success (a day without a new proposal) and failure, so they show no stale run: look at its last failed runs."
+      echo
+      echo "**If you do nothing.** Users get no newer OPNsense releases and no fixes of the data."
+      echo
+    fi
+  fi
+  if [ -n "${WD_PIN_SPEC:-}" ]; then
+    cur=$(tr -d '[:space:]' < "$WD_PIN_SPEC")
+    if [ -n "${WD_PIN_COMPARE+x}" ]; then cmp="$WD_PIN_COMPARE"; else
+      cmp=$(gh api "repos/$src/compare/$cur...main" --jq '{ahead_by, oldest: (.commits[0].commit.committer.date // "")}') || return 1
+    fi
+    ahead=$(jq -r .ahead_by <<<"$cmp"); oldest=$(jq -r .oldest <<<"$cmp")
+    if [ "$ahead" -gt 0 ] && [ -n "$oldest" ] && [ "$(hours_since "$oldest")" -ge "$STALE_HOURS" ]; then
+      echo "## The spec commit is not taken over"
+      echo
+      echo "**What.** The spec's \`main\` has $ahead commit(s) after the pinned ${cur:0:12}, the oldest from $oldest ($(( $(hours_since "$oldest") / 24 )) days); its test VM action and watchdog script are the old ones here (\`$WD_PIN_SPEC\`)."
+      echo
+      echo "**Why.** \`$WORKFLOW\` pins the newest promoted spec commit together with the data and has not passed for it."
+      echo
+      echo "**If you do nothing.** Fixes of the test harness and of this watchdog do not arrive here."
+      echo
+    fi
+  fi
+}
+
 # ------------------------------------------------------------ check
 
 check() {
@@ -451,6 +504,13 @@ check() {
 
   if ! sec=$(promotion_problem); then
     echo "::warning::could not read the promotion state; not judged"
+    unread=$((unread + 1))
+  elif [ -n "$sec" ]; then
+    problems=$((problems + 1)); echo "$sec" >> "$body"; echo >> "$body"
+  fi
+
+  if ! sec=$(pin_problem); then
+    echo "::warning::could not read the spec's data releases or main; pins not judged"
     unread=$((unread + 1))
   elif [ -n "$sec" ]; then
     problems=$((problems + 1)); echo "$sec" >> "$body"; echo >> "$body"
