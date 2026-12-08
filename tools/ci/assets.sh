@@ -8,8 +8,11 @@
 # Sigstore bundle of the upload job's attestation step, under the usual
 # name of a bundle for the file it signs. It signs SHA256SUMS, which lists
 # every other asset (SHA256SUMS cannot list the bundle, which is made from
-# it). Anyone can check it without GitHub's attestation store:
-#   gh attestation verify SHA256SUMS --bundle SHA256SUMS.sigstore.json -R <repo>
+# it). Anyone can check it without GitHub's attestation store, binding
+# the workflow that signs and the ref it ran on (without them any
+# workflow of the repository with an identity token would count):
+#   gh attestation verify SHA256SUMS --bundle SHA256SUMS.sigstore.json -R <repo> \
+#     --signer-workflow <repo>/.github/workflows/<workflow> --source-ref <ref>
 # OpenSSF Scorecard's Signed-Releases check looks for such an asset.
 PROVENANCE_ASSET=SHA256SUMS.sigstore.json
 
