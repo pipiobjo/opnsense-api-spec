@@ -301,7 +301,20 @@ how it was derived (concepts, section 6), `gaps` lists what is uncertain,
 for example `result-not-returned` (the endpoint returns nothing) or
 `post-processed` (the response may differ from the helper's). `apply` is
 the endpoint that activates saved changes; writes alone change only the
-stored configuration.
+stored configuration. It is the controller's own `apply` or `reconfigure`
+action, else the `reconfigure` of the service controller whose
+`$internalServiceClass` is the model (Maltrail's server:
+`serverservice`), else the module's `service/reconfigure`. `apply_more`
+lists further actions of the module's service controller, called after
+`apply` in this order: those named after the model class, after the first
+segment of the model path, or (for settings of the whole model) after a
+top-level section, as is or prefixed with `reconfigure`: `dnsbl` for
+Unbound's blocklists and Bind's DNSBL, `reconfigureGeneral` for Unbound's
+settings. The code does not say which page calls which action, so this
+follows OPNsense's naming; an action that only reads the model (WireGuard's
+`show`) or does something else with it (ProxySSO's `createkeytab`) is not
+listed. Neither is verified by the contract test, which saves without
+activating ([ADR 0024](adr/0024-activation-endpoints.md)).
 
 `gaps` on an API variant concerns the stored data as a whole: `custom-save`
 when the model saves or loads through its own code (`serializeToConfig`:
@@ -478,7 +491,7 @@ rather than guess:
   `offered` in `limits` and in `probes` (generator 0.14.0); `case` in
   `limits` (generator 0.15.0); `write` in `limits` (generator 0.16.0);
   `filters` in `relations`, a `sample` for settings, `adds` of get
-  operations (generator 0.17.0); from
+  operations (generator 0.17.0); `apply_more` (generator 0.18.0); from
   0.13.0 on, `constraints` lists only settings that reach the field's class. With 0.10.0 settings `write` changed from writing back the
   current value to writing a different one; older results of settings
   have `steps` [set, read-back] only.

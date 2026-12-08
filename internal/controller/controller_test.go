@@ -366,3 +366,20 @@ class ConnectionsController extends \OPNsense\Base\ApiMutableModelControllerBase
 		t.Fatalf("get adds not parsed: %+v", cls)
 	}
 }
+
+// TestParseServiceClass: a service controller's $internalServiceClass is
+// the model its reconfigure activates (ir.Build).
+func TestParseServiceClass(t *testing.T) {
+	src := `<?php
+namespace OPNsense\Maltrail\Api;
+use OPNsense\Base\ApiMutableServiceControllerBase;
+class ServerserviceController extends ApiMutableServiceControllerBase
+{
+    protected static $internalServiceClass = '\OPNsense\Maltrail\Server';
+    protected static $internalServiceName = 'maltrailserver';
+}`
+	cls := ParseFile(src, "Maltrail/Api/ServerserviceController.php")
+	if len(cls) != 1 || cls[0].ServiceClass != `OPNsense\Maltrail\Server` || cls[0].ModelClass != "" {
+		t.Fatalf("service class not parsed: %+v", cls)
+	}
+}

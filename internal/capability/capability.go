@@ -140,11 +140,14 @@ type Resource struct {
 
 // API is how the resource is addressed in some fragments.
 type API struct {
-	In         any                   `json:"in"`
-	Model      string                `json:"model"`
-	ModelPath  string                `json:"model_path,omitempty"`
-	Wrapper    string                `json:"wrapper,omitempty"`
-	Apply      string                `json:"apply,omitempty"`
+	In        any    `json:"in"`
+	Model     string `json:"model"`
+	ModelPath string `json:"model_path,omitempty"`
+	Wrapper   string `json:"wrapper,omitempty"`
+	Apply     string `json:"apply,omitempty"`
+	// ApplyMore: further service actions that activate changes, called
+	// after Apply in this order (ir.Endpoint.ApplyMore)
+	ApplyMore  []string              `json:"apply_more,omitempty"`
 	Operations map[string]*Operation `json:"operations"`
 	// Gaps of the stored data as a whole: custom-save when the model saves
 	// through its own code, or the entries are converted on the way
@@ -529,7 +532,7 @@ func (d *Doc) add(hash string, f *fragment.Fragment) {
 						a.Wrapper = c.e.Wrapper
 					}
 					if a.Apply == "" {
-						a.Apply = c.e.Apply
+						a.Apply, a.ApplyMore = c.e.Apply, c.e.ApplyMore
 					}
 				}
 			}

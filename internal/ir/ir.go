@@ -22,7 +22,7 @@ import (
 // v<GeneratorVersion> (tools/ci/publish.sh).
 const (
 	GeneratorName    = "opnsense-api-spec"
-	GeneratorVersion = "0.17.0"
+	GeneratorVersion = "0.18.0"
 )
 
 // Source says how an endpoint description was derived.
@@ -73,6 +73,12 @@ type Endpoint struct {
 	Outer      string             `json:"outer,omitempty"`      // extra key around the wrapper in the response
 	ModelPath  string             `json:"model_path,omitempty"` // item path for item.* kinds
 	Apply      string             `json:"apply,omitempty"`      // endpoint that activates changes
+	// ApplyMore: further actions of the module's service controller that
+	// activate changes of this model, called after Apply in this order: one
+	// named after the model ("dnsbl" for Bind's Dnsbl model) or after the
+	// first segment of the model path ("dnsbl" for dnsbl.blocklist,
+	// "reconfigureGeneral" for general.*)
+	ApplyMore []string `json:"apply_more,omitempty"`
 	// Forced: fields the endpoint sets to a fixed value whatever the request
 	// says; Computed: fields it sets to a value of its own (both from the
 	// overlay argument of addBase/setBase).
@@ -148,9 +154,13 @@ func Build(models []*model.Model, ctls []*controller.Controller) []*Endpoint {
 		byClass[strings.ToLower(m.Class)] = m
 	}
 	// apply endpoints: the controller's own apply/reconfigure action wins,
-	// otherwise the module's service/reconfigure
-	apply := map[string]string{}    // module -> service reconfigure
-	ownApply := map[string]string{} // controller class -> own endpoint
+	// then the reconfigure of the service controller whose
+	// $internalServiceClass is the model (maltrail's serverservice for its
+	// Server), then the module's service/reconfigure
+	apply := map[string]string{}       // module -> service reconfigure
+	ownApply := map[string]string{}    // controller class -> own endpoint
+	serviceOf := map[string][]string{} // model class (lower case) -> service reconfigures
+	more := map[string][]serviceAction{}
 	for _, c := range ctls {
 		for _, a := range c.Actions {
 			switch {
@@ -158,8 +168,19 @@ func Build(models []*model.Model, ctls []*controller.Controller) []*Endpoint {
 				apply[c.Module] = "/api/" + c.Module + "/service/reconfigure"
 			case a.Name == "apply":
 				ownApply[c.Class] = "/api/" + c.Module + "/" + c.Name + "/apply"
-			case a.Name == "reconfigure" && ownApply[c.Class] == "":
+			case a.Name == "reconfigure" && ownApply[c.Class] == "" && c.ServiceClass == "":
 				ownApply[c.Class] = "/api/" + c.Module + "/" + c.Name + "/reconfigure"
+			}
+			if c.ServiceClass == "" {
+				continue
+			}
+			p := "/api/" + c.Module + "/" + c.Name + "/" + a.Name
+			switch {
+			case a.Name == "reconfigure":
+				k := strings.ToLower(c.ServiceClass)
+				serviceOf[k] = append(serviceOf[k], p)
+			case !genericServiceAction[a.Name] && !strings.HasPrefix(a.DeclaredIn, `OPNsense\Base\`):
+				more[c.Module] = append(more[c.Module], serviceAction{path: p, name: a.Name})
 			}
 		}
 	}
@@ -201,8 +222,14 @@ func Build(models []*model.Model, ctls []*controller.Controller) []*Endpoint {
 			}
 			if e.Model != "" && isMutation(e.Kind) {
 				e.Apply = ownApply[c.Class]
+				if svc := serviceOf[strings.ToLower(e.Model)]; e.Apply == "" && len(svc) == 1 {
+					e.Apply = svc[0]
+				}
 				if e.Apply == "" {
 					e.Apply = apply[c.Module]
+				}
+				if e.Apply != "" {
+					e.ApplyMore = applyMore(more[c.Module], e.Model, e.ModelPath, mdl)
 				}
 				if e.Apply == "" {
 					e.Gaps = append(e.Gaps, gap.New(gap.NoApplyEndpoint, "no apply endpoint found (controller apply/reconfigure or %s/service/reconfigure); how changes take effect is unknown", c.Module))
@@ -255,6 +282,46 @@ func itemSuffix(name string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// genericServiceAction: the actions ApiMutableServiceControllerBase gives
+// every service controller; only the others are candidates for ApplyMore
+var genericServiceAction = map[string]bool{"start": true, "stop": true, "restart": true, "reconfigure": true, "status": true}
+
+// serviceAction is a further action of a service controller.
+type serviceAction struct{ path, name string }
+
+// applyMore: the further service actions that activate changes of model
+// class at path, sorted by path: one named after the model class ("dnsbl"
+// for OPNsense\Bind\Dnsbl), after the first segment of the path, or after
+// a top-level section of the model when the path is the whole model
+// (settings), as is or prefixed with "reconfigure" ("dnsbl",
+// "reconfigureGeneral"). The rule follows OPNsense's naming; the code does
+// not say which page calls which action, and an action that only reads
+// the model (wireguard's show) or does something else with it (proxysso's
+// createkeytab) is no activation (docs/capabilities.md).
+func applyMore(acts []serviceAction, class, path string, mdl *model.Model) []string {
+	roots := map[string]bool{strings.ToLower(class[strings.LastIndex(class, `\`)+1:]): true}
+	if first, _, _ := strings.Cut(path, "."); first != "" {
+		roots[strings.ToLower(first)] = true
+	} else if mdl != nil && mdl.Root != nil {
+		for _, ch := range mdl.Root.Children {
+			if ch.Kind == model.KindContainer {
+				roots[strings.ToLower(ch.Name)] = true
+			}
+		}
+	}
+	var out []string
+	for _, a := range acts {
+		name := strings.ToLower(a.name)
+		if roots[name] || strings.HasPrefix(name, "reconfigure") && roots[strings.TrimPrefix(name, "reconfigure")] {
+			if !slices.Contains(out, a.path) {
+				out = append(out, a.path)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // notFields: the keys of adds that are not fields of the entries at path

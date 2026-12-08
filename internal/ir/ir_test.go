@@ -4,7 +4,9 @@
 package ir
 
 import (
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/pipiobjo/opnsense-api-spec/internal/controller"
@@ -193,5 +195,60 @@ func TestAddsAreNotFields(t *testing.T) {
 	}
 	if got := notFields(nil, "rules.rule", []string{"sequence"}); !slices.Equal(got, []string{"sequence"}) {
 		t.Errorf("without a model every key is kept: %v", got)
+	}
+}
+
+// TestApplyFromServiceClass: a model's changes are activated by the
+// reconfigure of the service controller whose $internalServiceClass is the
+// model (maltrail: serverservice for Server, service for Sensor), not by
+// the module's service controller; further service actions named after
+// the model or its path's first segment come in ApplyMore, others
+// (a status display) do not.
+func TestApplyFromServiceClass(t *testing.T) {
+	list := func(name, item string) *model.Node {
+		return &model.Node{Kind: model.KindContainer, Children: []*model.Node{
+			{Name: "general", Kind: model.KindContainer, Children: []*model.Node{{Name: "enabled", Kind: model.KindField, Type: "BooleanField"}}},
+			{Name: name, Kind: model.KindContainer, Children: []*model.Node{{Name: item, Kind: model.KindArray,
+				Children: []*model.Node{{Name: "name", Kind: model.KindField, Type: "TextField"}}}}}}}
+	}
+	server := &model.Model{Class: `OPNsense\Demo\Server`, Root: list("servers", "server")}
+	sensor := &model.Model{Class: `OPNsense\Demo\Sensor`, Root: list("dnsbl", "blocklist")}
+	act := func(own, name, fn, key, path string) *controller.Action {
+		a := &controller.Action{Name: name, DeclaredIn: own, Lines: 3}
+		if fn != "" {
+			a.Calls = []controller.BaseCall{{Func: fn, Key: key, Path: path, Direct: true}}
+		}
+		return a
+	}
+	const srvCtl, senCtl = `OPNsense\Demo\Api\ServerController`, `OPNsense\Demo\Api\SensorController`
+	ctls := []*controller.Controller{
+		{Class: srvCtl, Module: "demo", Name: "server", ModelClass: server.Class,
+			Actions: []*controller.Action{act(srvCtl, "addServer", "addBase", "server", "servers.server"), act(srvCtl, "getServer", "getBase", "server", "servers.server")}},
+		{Class: senCtl, Module: "demo", Name: "sensor", ModelClass: sensor.Class,
+			Actions: []*controller.Action{act(senCtl, "addBlocklist", "addBase", "blocklist", "dnsbl.blocklist"), act(senCtl, "getBlocklist", "getBase", "blocklist", "dnsbl.blocklist")}},
+		{Class: `OPNsense\Demo\Api\ServiceController`, Module: "demo", Name: "service", ServiceClass: sensor.Class,
+			Actions: []*controller.Action{act("x", "reconfigure", "", "", ""), act("x", "dnsbl", "", "", ""), act("x", "show", "", "", ""), act("x", "reconfigureGeneral", "", "", "")}},
+		{Class: `OPNsense\Demo\Api\ServerserviceController`, Module: "demo", Name: "serverservice", ServiceClass: server.Class,
+			Actions: []*controller.Action{act("y", "reconfigure", "", "", ""), act("y", "status", "", "", "")}},
+	}
+	got := map[string]string{}
+	for _, e := range Build([]*model.Model{server, sensor}, ctls) {
+		if e.Kind == KindItemAdd {
+			got[e.Path] = e.Apply + " " + strings.Join(e.ApplyMore, " ")
+		}
+	}
+	want := map[string]string{
+		"/api/demo/server/addServer":    "/api/demo/serverservice/reconfigure ",
+		"/api/demo/sensor/addBlocklist": "/api/demo/service/reconfigure /api/demo/service/dnsbl",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("apply: %v, want %v", got, want)
+	}
+	if m := applyMore([]serviceAction{{"/api/demo/service/reconfigureGeneral", "reconfigureGeneral"}, {"/api/demo/service/dnsbl", "dnsbl"}, {"/api/demo/service/show", "show"}},
+		sensor.Class, "", sensor); !slices.Equal(m, []string{"/api/demo/service/dnsbl", "/api/demo/service/reconfigureGeneral"}) {
+		t.Errorf("settings of the whole model: %v", m)
+	}
+	if m := applyMore([]serviceAction{{"/api/bind/service/dnsbl", "dnsbl"}}, `OPNsense\Bind\Dnsbl`, "", nil); !slices.Equal(m, []string{"/api/bind/service/dnsbl"}) {
+		t.Errorf("named after the model: %v", m)
 	}
 }

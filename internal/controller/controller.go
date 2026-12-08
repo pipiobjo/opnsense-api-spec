@@ -87,13 +87,16 @@ type Action struct {
 
 // Class is one parsed PHP class.
 type Class struct {
-	Name       string             `json:"name"` // fully qualified
-	Extends    string             `json:"extends,omitempty"`
-	File       string             `json:"file"`
-	Abstract   bool               `json:"abstract,omitempty"`
-	ModelName  string             `json:"model_name,omitempty"`  // $internalModelName
-	ModelClass string             `json:"model_class,omitempty"` // $internalModelClass
-	Actions    map[string]*Action `json:"-"`
+	Name       string `json:"name"` // fully qualified
+	Extends    string `json:"extends,omitempty"`
+	File       string `json:"file"`
+	Abstract   bool   `json:"abstract,omitempty"`
+	ModelName  string `json:"model_name,omitempty"`  // $internalModelName
+	ModelClass string `json:"model_class,omitempty"` // $internalModelClass
+	// ServiceClass: $internalServiceClass of a service controller, the
+	// model its reconfigure activates
+	ServiceClass string             `json:"service_class,omitempty"`
+	Actions      map[string]*Action `json:"-"`
 	// protected hooks of ApiMutableModelControllerBase this class overrides
 	Hooks []string `json:"hooks,omitempty"`
 	// HookSets: fields its setBaseHook assigns ($node->updated->time = ...),
@@ -103,23 +106,26 @@ type Class struct {
 
 // Controller is a routable API controller with its effective actions.
 type Controller struct {
-	Class      string    `json:"class"`
-	File       string    `json:"file"`
-	Package    string    `json:"package,omitempty"`
-	AlsoIn     []string  `json:"also_in,omitempty"` // alternative packages shipping the same file
-	Module     string    `json:"module"`            // URL segment 1
-	Name       string    `json:"controller"`        // URL segment 2
-	Chain      []string  `json:"chain"`             // class, parent, ... (resolved part)
-	ModelName  string    `json:"model_name,omitempty"`
-	ModelClass string    `json:"model_class,omitempty"`
-	Hooks      []string  `json:"hooks,omitempty"`     // overridden hooks (getModelNodes, ...)
-	HookSets   []string  `json:"hook_sets,omitempty"` // fields setBaseHook assigns (Class.HookSets)
-	Actions    []*Action `json:"actions"`
-	Gaps       []gap.Gap `json:"gaps,omitempty"`
+	Class      string   `json:"class"`
+	File       string   `json:"file"`
+	Package    string   `json:"package,omitempty"`
+	AlsoIn     []string `json:"also_in,omitempty"` // alternative packages shipping the same file
+	Module     string   `json:"module"`            // URL segment 1
+	Name       string   `json:"controller"`        // URL segment 2
+	Chain      []string `json:"chain"`             // class, parent, ... (resolved part)
+	ModelName  string   `json:"model_name,omitempty"`
+	ModelClass string   `json:"model_class,omitempty"`
+	// ServiceClass: the model a service controller's reconfigure
+	// activates ($internalServiceClass), "" for other controllers
+	ServiceClass string    `json:"service_class,omitempty"`
+	Hooks        []string  `json:"hooks,omitempty"`     // overridden hooks (getModelNodes, ...)
+	HookSets     []string  `json:"hook_sets,omitempty"` // fields setBaseHook assigns (Class.HookSets)
+	Actions      []*Action `json:"actions"`
+	Gaps         []gap.Gap `json:"gaps,omitempty"`
 }
 
 var (
-	propRe   = regexp.MustCompile(`static\s+\$(internalModelName|internalModelClass)\s*=\s*['"]([^'"]*)['"]`)
+	propRe   = regexp.MustCompile(`static\s+\$(internalModelName|internalModelClass|internalServiceClass)\s*=\s*['"]([^'"]*)['"]`)
 	funcRe   = regexp.MustCompile(`public\s+function\s+(\w+)Action\s*\(`)
 	callRe   = regexp.MustCompile(`\$this->(searchBase|getBase|addBase|setBase|delBase|toggleBase)\s*\(`)
 	returnRe = regexp.MustCompile(`return\s*$`)
@@ -201,11 +207,15 @@ func ParseFile(src, relFile string) []*Class {
 			cl.HookSets = hookSets(body[m[1]+open : end+1])
 		}
 		for _, m := range propRe.FindAllStringSubmatch(body, -1) {
-			if m[1] == "internalModelName" {
+			// PHP string literal: "\\" is one backslash
+			class := strings.TrimPrefix(strings.ReplaceAll(m[2], `\\`, `\`), `\`)
+			switch m[1] {
+			case "internalModelName":
 				cl.ModelName = m[2]
-			} else {
-				// PHP string literal: "\\" is one backslash
-				cl.ModelClass = strings.TrimPrefix(strings.ReplaceAll(m[2], `\\`, `\`), `\`)
+			case "internalModelClass":
+				cl.ModelClass = class
+			default:
+				cl.ServiceClass = class
 			}
 		}
 		for _, fm := range funcRe.FindAllStringSubmatchIndex(body, -1) {
@@ -517,6 +527,9 @@ func Resolve(classes map[string]*Class) []*Controller {
 			}
 			if cl.ModelClass != "" {
 				ctl.ModelClass = cl.ModelClass
+			}
+			if cl.ServiceClass != "" {
+				ctl.ServiceClass = cl.ServiceClass
 			}
 			if !strings.HasPrefix(cl.Name, `OPNsense\Base\`) {
 				ctl.Hooks = append(ctl.Hooks, cl.Hooks...)
