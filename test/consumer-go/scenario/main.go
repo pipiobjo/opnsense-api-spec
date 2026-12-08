@@ -87,23 +87,25 @@ func main() {
 	if err != nil {
 		check("settings: get + decode", false, err.Error())
 	} else {
-		ok := g.JSON200 != nil && g.JSON200.Unbound.General != nil && g.JSON200.Unbound.General.Safesearch != nil
+		ok := g.JSON200 != nil && g.JSON200.Unbound.Advanced != nil && g.JSON200.Unbound.Advanced.Hideversion != nil
 		detail := fmt.Sprintf("HTTP %d", g.StatusCode())
 		if ok {
-			detail += fmt.Sprintf(", general.safesearch=%q", *g.JSON200.Unbound.General.Safesearch)
+			detail += fmt.Sprintf(", advanced.hideversion=%q", *g.JSON200.Unbound.Advanced.Hideversion)
 		} else {
 			detail += " JSON200 not decoded: " + short(g.Body)
 		}
 		check("settings: get + decode", ok, detail)
 	}
 
-	// 3. partial update, built from named types
-	on := opnsense.UnboundUnboundGeneralWriteSafesearchN1
+	// 3. partial update, built from named types; a field every supported
+	// series has (general.safesearch became safesearch_providers in
+	// 26.7.11)
+	on := opnsense.UnboundUnboundAdvancedWriteHideversionN1
 	body := opnsense.UnboundSettingsSetJSONRequestBody{Unbound: opnsense.UnboundUnboundWrite{
-		General: &opnsense.UnboundUnboundGeneralWrite{Safesearch: &on},
+		Advanced: &opnsense.UnboundUnboundAdvancedWrite{Hideversion: &on},
 	}}
 	raw, _ := json.Marshal(body)
-	check("settings: partial body only has set fields", string(raw) == `{"unbound":{"general":{"safesearch":"1"}}}`, string(raw))
+	check("settings: partial body only has set fields", string(raw) == `{"unbound":{"advanced":{"hideversion":"1"}}}`, string(raw))
 	s, err := c.UnboundSettingsSetWithResponse(ctx, body)
 	if err != nil {
 		check("settings: set", false, err.Error())
@@ -114,8 +116,8 @@ func main() {
 		}
 		check("settings: set", res == "saved", fmt.Sprintf("HTTP %d result=%q", s.StatusCode(), res))
 	}
-	if g, err := get(); err == nil && g.JSON200 != nil && g.JSON200.Unbound.General != nil && g.JSON200.Unbound.General.Safesearch != nil {
-		check("settings: read back", string(*g.JSON200.Unbound.General.Safesearch) == "1", fmt.Sprintf("safesearch=%q", *g.JSON200.Unbound.General.Safesearch))
+	if g, err := get(); err == nil && g.JSON200 != nil && g.JSON200.Unbound.Advanced != nil && g.JSON200.Unbound.Advanced.Hideversion != nil {
+		check("settings: read back", string(*g.JSON200.Unbound.Advanced.Hideversion) == "1", fmt.Sprintf("hideversion=%q", *g.JSON200.Unbound.Advanced.Hideversion))
 	} else {
 		check("settings: read back", false, fmt.Sprint(err))
 	}
@@ -212,9 +214,9 @@ func main() {
 	}
 
 	// reset
-	off := opnsense.UnboundUnboundGeneralWriteSafesearchN0
+	off := opnsense.UnboundUnboundAdvancedWriteHideversionN0
 	reset := opnsense.UnboundSettingsSetJSONRequestBody{Unbound: opnsense.UnboundUnboundWrite{
-		General: &opnsense.UnboundUnboundGeneralWrite{Safesearch: &off},
+		Advanced: &opnsense.UnboundUnboundAdvancedWrite{Hideversion: &off},
 	}}
 	_, _ = c.UnboundSettingsSetWithResponse(ctx, reset)
 
