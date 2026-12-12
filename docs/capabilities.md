@@ -360,7 +360,12 @@ one model path (above) share their data by design and list each other.
 ## Verification
 
 `verified` in a resource maps a fragment to the contract test that covered
-it on a throwaway instance (concepts, section 8). Two real results from
+it on a throwaway instance (concepts, section 8). A plugin fragment can
+be part of several series (the same plugin version on two core
+releases) and is then tested on each; its one result is the worst of
+the series' newest results (write, then read, then probes; as good ones:
+the newest), and `release` names where it came from. A write that fails
+on one series therefore shows, whatever another series did. Two real results from
 os-frr on 26.7.9:
 
 ```json
@@ -435,7 +440,8 @@ os-frr on 26.7.9:
 - `same_definition_as`: this fragment was not tested itself. The resource
   has the same definition here (every `api` and `fields` variant that
   applies) as in the named fragment, which was tested in a release of the
-  same series; `release`, `composition` and the results are that test's.
+  same series; `release`, `composition` and the results are that test's
+  (its result in this series, not its result over all series).
   Without the key, the result is from this fragment itself.
 - No entry for a fragment: not tested, and no tested fragment of the
   series defines the resource the same way. Only the newest release per

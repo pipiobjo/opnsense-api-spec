@@ -136,6 +136,9 @@ type Resource struct {
 	// SharedWith lists other resources of this package that address the
 	// same model data (same model class and model path in some fragment).
 	SharedWith []string `json:"shared_with,omitempty"`
+	// bySeries collects the results while Build reads the reports
+	// (fragment -> series -> result); foldVerification turns it into Verify.
+	bySeries map[string]map[string]*ResVerify
 }
 
 // API is how the resource is addressed in some fragments.
@@ -356,6 +359,7 @@ func Build(dist string) (*Catalog, map[string]*Doc, error) {
 				}
 			}
 		}
+		d.foldVerification()
 		d.carryVerification(seriesOf)
 		cat.Packages[pkg] = &PkgEntry{File: "capabilities/" + pkg + ".json", Fragments: order}
 	}
@@ -856,17 +860,20 @@ func (d *Doc) addVerification(hash string, c *fragment.Composition, rep *verify.
 		if v.Read == "" && v.Write == "" && v.Probe == "" {
 			continue
 		}
-		if res.Verify == nil {
-			res.Verify = map[string]*ResVerify{}
+		if res.bySeries == nil {
+			res.bySeries = map[string]map[string]*ResVerify{}
 		}
-		// a fragment can be tested in several compositions: the newest
-		// generator counts, then the newest run
-		if old := res.Verify[hash]; old != nil {
+		if res.bySeries[hash] == nil {
+			res.bySeries[hash] = map[string]*ResVerify{}
+		}
+		// a fragment can be tested in several compositions of a series: the
+		// newest generator counts, then the newest run
+		if old := res.bySeries[hash][c.Series]; old != nil {
 			if c := pkgrepo.CompareVersions(old.Generator, v.Generator); c > 0 || (c == 0 && old.Date >= v.Date) {
 				continue
 			}
 		}
-		res.Verify[hash] = v
+		res.bySeries[hash][c.Series] = v
 	}
 }
 
@@ -908,19 +915,61 @@ func (d *Doc) verdicts(ps []verify.Probe) map[string]*Verdicts {
 	return out
 }
 
+// foldVerification gives each tested fragment one result: of each series
+// the newest (addVerification), of these the worst, so that a write that
+// fails on one series is not hidden by a pass on another (a plugin
+// fragment is the same on every series that ships its version, but the
+// core under it is not; review board RB-38). Equal ones: the newest.
+// Release names the series the result came from. carryVerification still
+// needs the results per series and drops them after.
+func (d *Doc) foldVerification() {
+	for _, res := range d.Resources {
+		for hash, bySeries := range res.bySeries {
+			var pick *ResVerify
+			for _, s := range slices.Sorted(maps.Keys(bySeries)) {
+				if pickResult(bySeries[s], pick) {
+					pick = bySeries[s]
+				}
+			}
+			if res.Verify == nil {
+				res.Verify = map[string]*ResVerify{}
+			}
+			res.Verify[hash] = pick
+		}
+	}
+}
+
+// worseResult compares two results by their write status, then read, then
+// probes: 1 when a is worse, -1 when b is, 0 when they are equal.
+func worseResult(a, b *ResVerify) int {
+	for _, p := range [][2]verify.Status{{a.Write, b.Write}, {a.Read, b.Read}, {a.Probe, b.Probe}} {
+		if p[0] == p[1] {
+			continue
+		}
+		if verify.Worse(p[0], p[1]) == p[0] {
+			return 1
+		}
+		return -1
+	}
+	return 0
+}
+
 // carryVerification gives a fragment without its own test result the
 // result of a tested fragment of the same series in which the resource is
 // defined identically (every API and field variant that applies), marked
 // with SameDefinitionAs. A resource that is the same in 26.7.8 and the
 // tested 26.7.9 is then not reported as untested on 26.7.8, while one that
-// differs still is. Only own results are carried, never carried ones.
+// differs still is. Only own results are carried, never carried ones, and
+// only the result of a series the fragment is part of (the tested
+// fragment's result in that series, not its result over all series); of
+// several, the one pickResult chooses.
 func (d *Doc) carryVerification(seriesOf map[string]string) {
 	for _, id := range slices.Sorted(maps.Keys(d.Resources)) {
 		res := d.Resources[id]
-		if len(res.Verify) == 0 {
+		if len(res.bySeries) == 0 {
 			continue
 		}
-		tested := slices.Sorted(maps.Keys(res.Verify))
+		tested := slices.Sorted(maps.Keys(res.bySeries))
 		keys := map[string]string{}
 		for _, h := range res.In {
 			keys[h] = res.definition(h)
@@ -933,23 +982,36 @@ func (d *Doc) carryVerification(seriesOf map[string]string) {
 			for _, r := range d.Fragments[h].Releases {
 				series[seriesOf[r]] = true
 			}
-			var best string
+			var best *ResVerify
+			var from string
 			for _, g := range tested {
-				v := res.Verify[g]
-				if v.SameDefinitionAs != "" || keys[g] != keys[h] || !series[seriesOf[v.Release]] {
+				if keys[g] != keys[h] {
 					continue
 				}
-				if best == "" || newerResult(v, res.Verify[best]) {
-					best = g
+				for _, s := range slices.Sorted(maps.Keys(res.bySeries[g])) {
+					if v := res.bySeries[g][s]; series[s] && pickResult(v, best) {
+						best, from = v, g
+					}
 				}
 			}
-			if best != "" {
-				v := *res.Verify[best]
-				v.SameDefinitionAs = best
+			if best != nil {
+				v := *best
+				v.SameDefinitionAs = from
 				res.Verify[h] = &v
 			}
 		}
+		res.bySeries = nil
 	}
+}
+
+// pickResult: whether a replaces b as a fragment's one result: b is
+// none, a is worse (worseResult), or as good and newer (newerResult).
+func pickResult(a, b *ResVerify) bool {
+	if b == nil {
+		return true
+	}
+	w := worseResult(a, b)
+	return w > 0 || (w == 0 && newerResult(a, b))
 }
 
 // newerResult: the newer generator, then the newer run, then the newer

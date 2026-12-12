@@ -656,3 +656,55 @@ func TestOfferedVerdicts(t *testing.T) {
 		t.Errorf("verdicts: %+v", v)
 	}
 }
+
+// Review board RB-38: a plugin fragment shipped on two series is tested on
+// both; a write that fails on one series must not be hidden by a pass on
+// the other (the newest run used to win, always the newest series). In a
+// series the newest run counts; across series the worst result, as good
+// ones the newest. A fragment of a series is carried that series' result,
+// not the one over all series.
+func TestVerificationPerSeries(t *testing.T) {
+	d, v1, v2, c2 := buildDemo(t)
+	core := coreFragment()
+	c3 := d.compose("26.7.1", "26.7.1", fw2, map[string]*fragment.Fragment{"opnsense": core, "os-demo": v2}, map[string]string{"opnsense": "26.7.1", "os-demo": "1.1"})
+	// same data as v1 in 26.1.1, shipped in 26.7.2: carried within 26.7 only
+	v1b := demoFragment("TextField", "old text, other UI text")
+	d.compose("26.7.2", "26.7.2", fw2, map[string]*fragment.Fragment{"opnsense": core, "os-demo": v1b}, map[string]string{"opnsense": "26.7.2", "os-demo": "1.0"})
+	c1, _ := filepath.Glob(filepath.Join(d.dir, "26.1.1", "compositions", "*.json"))
+	c1id := strings.TrimSuffix(filepath.Base(c1[0]), ".json")
+	report := func(rel, comp, date, write string) {
+		d.write(filepath.Join(rel, "opnsense-"+rel+".verified.json"), &verify.Report{Release: rel, Composition: comp,
+			Instance: rel, Generator: ir.GeneratorVersion, Date: date, Packages: []string{"opnsense", "os-demo"},
+			Results: []*verify.Result{
+				{Path: "/api/demo/settings/getNetwork", Check: "shape", Status: "ok"},
+				{Path: "/api/demo/settings/addNetwork", Check: "write-cycle", Status: verify.Status(write)},
+			}})
+	}
+	report("26.1.2", c2.ID(), "2026-12-01T10:00:00Z", "mismatch") // older run, other series
+	report("26.7.1", c3.ID(), "2026-12-02T10:00:00Z", "ok")       // newer run
+	report("26.1.1", c1id, "2026-12-01T09:00:00Z", "ok")
+	_, docs, err := Build(d.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ent := docs["os-demo"].Resources["demo/settings#networks.network"].Verify
+	if v := ent[v2.Hash()]; v == nil || v.Write != "mismatch" || v.Release != "26.1.2" {
+		t.Errorf("failed on 26.1, passed on 26.7: the failure must show: %s", js(v))
+	}
+	if v := ent[v1b.Hash()]; v != nil {
+		t.Errorf("26.7.2 must not inherit 26.1.1's result (another series): %s", js(v))
+	}
+	if v := ent[v1.Hash()]; v == nil || v.Write != "ok" || v.SameDefinitionAs != "" {
+		t.Errorf("26.1.1 keeps its own result: %s", js(v))
+	}
+	// 26.1.2 run again and passing: as good as 26.7.1, so the newer run
+	report("26.1.2", c2.ID(), "2026-12-03T10:00:00Z", "ok")
+	_, docs, err = Build(d.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ent = docs["os-demo"].Resources["demo/settings#networks.network"].Verify
+	if v := ent[v2.Hash()]; v == nil || v.Write != "ok" || v.Release != "26.1.2" {
+		t.Errorf("both series pass: the newest run: %s", js(v))
+	}
+}
