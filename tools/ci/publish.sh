@@ -205,6 +205,21 @@ upload() {
   if [ -s "$UP/releases.tsv" ]; then
     sums_bundle=$(provenance_asset "${SUMS_BUNDLE:-}" "$bundles/sums" "$dry")
   fi
+  # The generator tag before any release: the releases name this version,
+  # and a tag that failed afterwards once left 35 releases naming a version
+  # without a tag (ADR 0012, evidence).
+  vtag=$(sed -n 's/^vtag=//p' "$UP/generator.env")
+  new_tag=$(sed -n 's/^new_tag=//p' "$UP/generator.env")
+  sbom_release=$(sed -n 's/^sbom_release=//p' "$UP/generator.env")
+  [[ "$vtag" =~ $VTAG_RE ]] || die "plan: bad generator tag '$vtag'"
+  if [ "$new_tag" = 1 ]; then
+    if gh api "repos/$REPO/git/ref/tags/$vtag" >/dev/null 2>&1; then
+      echo "tag $vtag exists"
+    else
+      echo "create tag $vtag at ${commit:0:12}"
+      run gh api "repos/$REPO/git/refs" -f ref="refs/tags/$vtag" -f sha="$commit"
+    fi
+  fi
   while IFS=$'\t' read -r rel action pre latest; do
     tag="opnsense-$rel"
     [[ "$tag" =~ $TAG_RE ]] || die "plan: bad release '$rel'"
@@ -239,18 +254,6 @@ upload() {
   done < "$UP/releases.tsv"
   echo "published $published release(s)"
 
-  vtag=$(sed -n 's/^vtag=//p' "$UP/generator.env")
-  new_tag=$(sed -n 's/^new_tag=//p' "$UP/generator.env")
-  sbom_release=$(sed -n 's/^sbom_release=//p' "$UP/generator.env")
-  [[ "$vtag" =~ $VTAG_RE ]] || die "plan: bad generator tag '$vtag'"
-  if [ "$new_tag" = 1 ]; then
-    if gh api "repos/$REPO/git/ref/tags/$vtag" >/dev/null 2>&1; then
-      echo "tag $vtag exists"
-    else
-      echo "create tag $vtag at ${commit:0:12}"
-      run gh api "repos/$REPO/git/refs" -f ref="refs/tags/$vtag" -f sha="$commit"
-    fi
-  fi
   if [ "$sbom_release" = 1 ]; then
     local repo_url="${GITHUB_SERVER_URL:-https://github.com}/$REPO" sbom="$GEN/opnsense-api-spec-$vtag.cdx.json" gen_bundle
     [ -f "$sbom" ] && [ -f "$GEN/SHA256SUMS" ] || die "plan: generator SBOM missing"

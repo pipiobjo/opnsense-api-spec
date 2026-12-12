@@ -17,7 +17,7 @@
 | [0013](0013-sbom.md) | Software bills of materials: per release (OPNsense packages) and per generator version | accepted; published once `SBOM_PUBLISH` is on |
 | [0014](0014-attribute-identity-and-moves.md) | Provider attribute names are fixed once; field moves are mapped in the provider's name table, `moved_from` is not generated | accepted 2026-11-18 (P8) |
 | [0015](0015-publish-without-build-code.md) | Publishing rights only in a job that runs no build code; dry runs never hold an id-token | accepted, implemented |
-| [0016](0016-parallel-local-runs.md) | Parallel local test runs with plugin groups and a conflict check; CI keeps one VM with every plugin | accepted, implemented |
+| [0016](0016-parallel-local-runs.md) | Parallel local test runs with plugin groups and a conflict check; CI keeps every plugin on each VM (two legs per release since 2026-12-12) | accepted, implemented |
 | [0017](0017-field-probes.md) | Field probes: every claim of the data about a field is tried on the firewall, with the predicted verdict | implemented |
 | [0018](0018-field-checks.md) | Field checks: what a field class checks (formats, patterns, forbidden characters) as data, for reviewed code forms only | implemented |
 | [0019](0019-offered-values.md) | Values the firewall offers: select fields whose accepted keys come from the firewall's configuration (interfaces, certificates, entries of other lists) | implemented |

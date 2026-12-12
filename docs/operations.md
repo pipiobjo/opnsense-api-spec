@@ -77,10 +77,10 @@ Start a session in this repository with the issue link. Typical causes:
 | Cause | Fix |
 |---|---|
 | Contract test finding | generator bug: fix it; correct upstream behaviour: an entry in `verify/accepted.json` with reason and evidence from two runs |
-| Plugin not installable on the test VM (job step "Every plugin installed"; the release was published as a pre-release with the plugin untested) | read `install-<plugin>.log` in the run's `verified-<release>` artifact: a package fault upstream clears with its next version; a fault of the test VM (proxy, dependency) is fixed in `tools/testvm.sh` |
+| Plugin not installable on the test VM (job step "Every plugin installed"; the release was published as a pre-release with the plugin untested) | read `install-<plugin>.log` in the run's `verified-<release>-<part>` artifacts: a package fault upstream clears with its next version; a fault of the test VM (proxy, dependency) is fixed in `tools/testvm.sh` |
 | Contract test coverage below its floor in `promote.yml` | code that the VM no longer reaches: cover it with a unit test, or lower the floor with the measurements in the commit message (never on the publishing path, which only reports it) |
 | New series with a different layout (image name, key, ABI) | adjust `tools/testvm.sh` or the key chain |
-| A contract job reached a step limit (VM start 120 min, contract test 210 min): usually a runner without KVM plus a hang | nothing, if the next day's run passes (only that release waited; the others were published). Repeated: the VM's `console.log` in the `verified-<release>` artifact shows where it stopped |
+| A contract job reached a step limit (VM start 120 min, contract test 210 min), or warned at 80 % of it | a runner without KVM is slow (up to 70 min VM; the core leg's test about 125 min, estimated from 60 % of one VM's 204 min, 2026-12); a hang shows in the VM's `console.log` in the `verified-<release>-<part>` artifact. A single failure: nothing, if the next day's run passes (only that release waited; the others were published). The warning on every run: the test grew, split the legs further (`pipeline.yml`, job `contract`) |
 | GitHub platform change | update the pinned action or step |
 | Typing lost | read the release's diff for the listed controllers; extend the derivation, or confirm that upstream made them custom |
 

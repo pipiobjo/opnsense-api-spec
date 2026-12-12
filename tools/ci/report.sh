@@ -23,10 +23,10 @@ body=$(mktemp)
   # One directory per contract job, marked by the file "release" (the
   # layout of downloaded artifacts depends on how many there are).
   while IFS= read -r m; do
-    d=$(dirname "$m"); rel=$(cat "$m")
+    d=$(dirname "$m"); rel=$(cat "$m"); part=$(cat "$d/part" 2>/dev/null || echo all)
     f="$d/opnsense-$rel.verified.json"
     if [ ! -f "$f" ]; then
-      echo "### $rel: no contract test result"
+      echo "### $rel ($part): no contract test result"
       echo "The run stopped before verify finished; last lines of the log:"
       echo '```'
       tail -n 25 "$d/verify.log" 2>/dev/null || echo "(no log)"
@@ -39,7 +39,7 @@ body=$(mktemp)
     fails=$(cat "$d/failures.md" 2>/dev/null || true)
     [ -n "$fails" ] || continue
     found=1
-    echo "### $rel (test instance $(jq -r .instance_version "$f"))"
+    echo "### $rel, $part (test instance $(jq -r .instance_version "$f"))"
     echo "$fails" | head -n 50
     echo
   done < <(find "${VERIFIED_DIR:-.ci/in/verified}" -name release -type f 2>/dev/null)

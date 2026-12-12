@@ -20,10 +20,11 @@
 #                                  (url, keyfile, version, plugins, accel,
 #                                  slow: the factor waits were stretched by); used by
 #                                  the action .github/actions/testvm
-#   tools/testvm.sh contract dist/26.7.5/opnsense-26.7.5.ir.json [--no-core] [--out FILE]
+#   tools/testvm.sh contract dist/26.7.5/opnsense-26.7.5.ir.json [--no-core|--core-only] [--out FILE]
 #                                  contract tests against the running VM
 #                                  (--no-core: only the installed plugins,
-#                                  not the core; --out: the report's path,
+#                                  not the core; --core-only: only the core,
+#                                  the plugins stay installed; --out: the report's path,
 #                                  default next to the IR)
 #   tools/testvm.sh verify 26.7 [--release 26.7.5] [--plugins]
 #                                  start + contract tests + down
@@ -554,11 +555,12 @@ verify() {
 # VM (tools/parallel.sh tests the core on exactly one), --out writes the
 # report (and its OpenAPI document) elsewhere than next to the IR
 contract() {
-  local irf="$1" core=1 out=()
+  local irf="$1" core=1 plugins=1 out=()
   shift
   while [ $# -gt 0 ]; do
     case "$1" in
       --no-core) core=0 ;;
+      --core-only) plugins=0 ;;
       --out) out=(-out "${2:?--out needs a file}"); shift ;;
       *) die "unknown option $1" ;;
     esac
@@ -568,7 +570,8 @@ contract() {
   # and the plugins that could not be installed (recorded in the report)
   local pk="" more failed
   [ "$core" = 1 ] && pk="opnsense"
-  more=$(listfile "$VM/plugins-installed.txt")
+  more=""
+  [ "$plugins" = 1 ] && more=$(listfile "$VM/plugins-installed.txt")
   [ -n "$more" ] && pk="${pk:+$pk,}$more"
   [ -n "$pk" ] || die "nothing to test: --no-core and no plugin installed"
   failed=$(listfile "$VM/plugins-failed.txt")

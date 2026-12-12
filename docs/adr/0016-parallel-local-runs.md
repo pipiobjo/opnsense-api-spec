@@ -1,4 +1,4 @@
-# 0016: Parallel local test runs with plugin groups; CI keeps one VM
+# 0016: Parallel local test runs with plugin groups; CI keeps every plugin on each VM
 
 Status: accepted 2026-11-26, implemented
 
@@ -59,9 +59,18 @@ does not install leaves its endpoints untested, ADR 0008).
    not to one VM. The client merges its per-VM summaries the same way
    (`TestMergedGroups`) and checks the per-series floor of tested
    resources there.
-6. **CI and the scheduled pipeline do not change.** They keep one VM per
-   release with every plugin (`--plugins all`). Hosted runners have two
-   cores; the parallel runner is for workstations.
+6. **CI and the scheduled pipeline do not use groups.** Every VM there
+   has every plugin installed (`--plugins all`); hosted runners have two
+   cores, and the parallel runner is for workstations. Amended
+   2026-12-12 (review board RB-29): a release is tested on two such VMs,
+   one testing the core and one the plugins, merged by the same
+   `merge-verified` (`tools/ci/merge-contract.sh`); a release keeps its
+   previous result unless both legs wrote one. Under software emulation
+   one VM came within 3 minutes of the 210-minute step limit (26.7.11,
+   2026-12-10: 69 min VM, 204 min contract test); the core takes about
+   60 % of the test (412 s of 687 s with KVM, timings of the parallel
+   runner). Because every plugin is installed on both, results do not
+   depend on a derived split.
 
 ## Consequences
 
@@ -73,7 +82,7 @@ does not install leaves its endpoints untested, ADR 0008).
   Where a test's outcome depends on another plugin being installed, the
   dependency must be derivable (package or model relation); an
   underivable one would show as a difference between the parallel and
-  the CI run, which tests on one VM.
+  the CI run, which installs every plugin on each VM.
 - A forgotten dependency between plugins shows up as a write cycle that
   cannot create its prerequisite entry (skipped, not passed): visible in
   the counts, never hidden.

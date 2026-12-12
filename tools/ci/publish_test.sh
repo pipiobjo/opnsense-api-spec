@@ -140,6 +140,7 @@ out=$(pub plan)
 check "new generator version: tag planned" "$(cat "$T/root/.cache/ci/upload/generator.env")" "new_tag=1"
 out=$(pub upload --dry-run)
 check "new generator version: tag created on the commit" "$out" "dry-run: gh api repos/example/spec/git/refs -f ref=refs/tags/v0.9.3 -f sha=$SHA"
+check "new generator version: tag before any release (RB-30)" "$(grep -E "refs/tags/v0.9.3|gh release (create|edit|upload)" <<<"$out" | head -1)" "refs/tags/v0.9.3"
 # the generator release (SBOM=1 in a live run) carries its provenance asset
 mkdir -p "$T/root/.cache/ci/generator"; echo '{}' > "$T/root/.cache/ci/generator/opnsense-api-spec-v0.9.3.cdx.json"
 (cd "$T/root/.cache/ci/generator" && sha256sum -- *.cdx.json > SHA256SUMS)

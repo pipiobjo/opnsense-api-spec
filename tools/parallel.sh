@@ -36,9 +36,10 @@
 # (for the group's results), TESTVM_URL, TESTVM_KEYFILE, TESTVM_SLOW. Of
 # --merge: RELEASE, SERIES, RELEASE_DIR, GROUP_DIRS (space-separated).
 #
-# CI and the scheduled pipeline do not use this: they test every plugin on
-# one VM per release (tools/testvm.sh start --plugins all), which also
-# tests the installation of all plugins together in the same run.
+# CI and the scheduled pipeline do not use this: they test each release
+# on two VMs with every plugin installed (tools/testvm.sh start --plugins
+# all), one for the core and one for the plugins, which also tests the
+# installation of all plugins together in the same run.
 set -euo pipefail
 export LC_ALL=C
 

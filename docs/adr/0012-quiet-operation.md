@@ -119,3 +119,10 @@ issues, and the notification test workflow.
   that starts in the seconds between that check and the push can still
   meet it; it fails quietly, and the next run that publishes something
   creates the tag (a new generator version always publishes).
+- 2026-12-12 (review board RB-30, RB-36): the upload creates the
+  generator tag before any release, so a refused tag publishes nothing
+  naming a version without a tag. A pipeline run can outlast the wait
+  (2026-12-04: 5 h 47 min); the last job of a live run re-runs a
+  promotion whose only failure was that wait
+  (`tools/ci/resume-promotion.sh`), so main no longer stays behind dev
+  until the next push.
