@@ -26,6 +26,13 @@ ARGS=("$@")
 # shellcheck source=tools/pins/versions.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../pins/versions.sh"
 
+# The standard library in the SBOM must be the one of the Go that builds
+# the release (the host's, from mise), not the image's: the container
+# switches to that release (GOTOOLCHAIN; downloaded through the module
+# proxy and checked against the checksum database like a module).
+GOV=$(go env GOVERSION)
+[[ "$GOV" =~ ^go[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "error: unexpected Go version '$GOV'" >&2; exit 1; }
+
 ROOT="$(git rev-parse --show-toplevel)"
 MODULE=$(cd "$ROOT" && go list -m)
 mkdir -p "$(dirname "$OUT")"
@@ -37,6 +44,7 @@ name=$(basename "$OUT")
 
 podman run --rm --userns=keep-id --cap-drop=all --security-opt=no-new-privileges --network=slirp4netns \
   -v "$ROOT:/work:ro,Z" -v "$PINS_DIR:/pins:ro,Z" -v "$outdir:/out:Z" -v sbom-gomod:/gomod:U -w /work \
+  -e GOTOOLCHAIN="$GOV" \
   -e HOME=/tmp -e GOPATH=/tmp/go -e GOMODCACHE=/gomod -e GOCACHE=/tmp/gocache -e GOFLAGS=-mod=mod \
   -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/work \
   "$GO_IMAGE" sh -euc "$(pins_install github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod) >&2; exec /tmp/bin/cyclonedx-gomod \"\$@\"" sh \
@@ -45,6 +53,6 @@ podman run --rm --userns=keep-id --cap-drop=all --security-opt=no-new-privileges
 jq -e --arg m "$MODULE" '
   .bomFormat == "CycloneDX" and .specVersion == "1.6"
   and .metadata.component.name == $m
-  and ([.components[]? | select(.name == "std") | .version] | length == 1)
-' "$OUT" >/dev/null || { echo "error: $OUT is not a CycloneDX 1.6 SBOM of $m with the Go standard library" >&2; exit 1; }
+  and ([.components[]? | select(.name == "std") | .version] == [$std])
+' --arg std "$GOV" "$OUT" >/dev/null || { echo "error: $OUT is not a CycloneDX 1.6 SBOM of $MODULE with the standard library of $GOV" >&2; exit 1; }
 echo "SBOM $OUT: $MODULE $(jq -r '.metadata.component.version // "(no version)"' "$OUT"), $(jq '[.components[]?] | length' "$OUT") components ($(jq -r '[.components[]? | "\(.name) \(.version)"] | join(", ")' "$OUT"))"
