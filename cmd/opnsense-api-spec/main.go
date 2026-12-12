@@ -102,7 +102,8 @@ flags:
   -keys FILE    signing key list, extended through the signed key chain
                 (default internal/pkgrepo/keys.json; built-in list if absent)
   -dist DIR     output root of matrix/index, input of capabilities (default dist)
-  -series all   matrix: every series from -series-floor (default 25.7) on`)
+  -series all   matrix: every series from -series-floor (default 25.7) on,
+                except the frozen ones (all but the two newest, ADR 0026)`)
 	os.Exit(2)
 }
 

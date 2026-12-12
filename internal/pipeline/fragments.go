@@ -179,6 +179,14 @@ type IndexRelease struct {
 	// SourceUnavailable: a rebuild was due but the mirror refused the
 	// packages; the files are from the previous build.
 	SourceUnavailable *Unavailable `json:"source_unavailable,omitempty"`
+	// Frozen: the release belongs to a series older than the newest
+	// pkgrepo.TestedSeries (ADR 0026). It is neither rebuilt nor tested
+	// again; its files and its last contract test stay as they are.
+	Frozen bool `json:"frozen,omitempty"`
+	// Generator that built the current composition: the index's generator,
+	// except for a frozen release or one whose packages were no longer
+	// available for a rebuild.
+	Generator string `json:"generator,omitempty"`
 }
 
 // IndexVerification summarizes a contract test run.
@@ -237,7 +245,7 @@ func BuildIndex(dist string) error {
 			}
 			continue // not a release directory
 		}
-		ent := IndexRelease{Release: cur.Release, Series: cur.Series, Current: cur.ID(), FirstSeen: cur.FirstSeen, Status: cur.Status, Files: map[string]string{},
+		ent := IndexRelease{Release: cur.Release, Series: cur.Series, Current: cur.ID(), FirstSeen: cur.FirstSeen, Status: cur.Status, Generator: cur.Generator, Files: map[string]string{},
 			SourceUnavailable: ReadUnavailable(filepath.Join(dist, d.Name()))}
 		comps, _ := filepath.Glob(filepath.Join(dist, d.Name(), "compositions", "*.json"))
 		sort.Strings(comps)
@@ -293,12 +301,20 @@ func BuildIndex(dist string) error {
 				ent.Verified = v
 			}
 		}
-		ent.NeedsVerification = needsVerification(ent.Verified, ent.Current)
+		ent.NeedsVerification = needsVerification(ent.Verified, ent.Current, ent.Generator)
 		idx.Releases = append(idx.Releases, ent)
 	}
 	sort.Slice(idx.Releases, func(i, j int) bool {
 		return pkgrepo.CompareVersions(idx.Releases[i].Release, idx.Releases[j].Release) < 0
 	})
+	var series []string
+	for _, r := range idx.Releases {
+		series = append(series, r.Series)
+	}
+	frozen := pkgrepo.FrozenSeries(series)
+	for i := range idx.Releases {
+		idx.Releases[i].Frozen = slices.Contains(frozen, idx.Releases[i].Series)
+	}
 	sort.Slice(idx.Unavailable, func(i, j int) bool {
 		return pkgrepo.CompareVersions(idx.Unavailable[i].Release, idx.Unavailable[j].Release) < 0
 	})
@@ -322,6 +338,9 @@ const refutedPrefix = "refuted: "
 func (idx *Index) setRefutedForms() {
 	idx.RefutedForms = nil
 	for _, r := range idx.newestVerified() {
+		if r.Frozen {
+			continue // never tested again: a refuted form there could not go away
+		}
 		for _, f := range slices.Sorted(maps.Keys(r.Verified.UnreviewedForms)) {
 			if st := r.Verified.UnreviewedForms[f]; strings.HasPrefix(st, refutedPrefix) {
 				idx.RefutedForms = append(idx.RefutedForms, fmt.Sprintf("%s (%s): %s", f, r.Release, strings.TrimPrefix(st, refutedPrefix)))
@@ -396,11 +415,13 @@ func pruneFragments(dist string, used map[string]map[string]*IndexFragmentUse) e
 }
 
 // needsVerification: a release counts as verified only when the last run
-// tested the current composition with this generator, covered every
-// package with endpoints, and nothing failed. A failed or partial run is
-// not a verification.
-func needsVerification(v *IndexVerification, current string) bool {
-	return v == nil || v.Composition != current || v.Generator != ir.GeneratorVersion || v.Failed > 0 ||
+// tested the current composition with the generator that built it
+// (builtWith), covered every package with endpoints, and nothing failed. A
+// failed or partial run is not a verification. Releases that are rebuilt
+// are built by this generator; a frozen one (ADR 0026) keeps the
+// generator of its last build and stays verified by its last test.
+func needsVerification(v *IndexVerification, current, builtWith string) bool {
+	return v == nil || v.Composition != current || v.Generator != builtWith || v.Failed > 0 ||
 		len(v.Untested) > 0
 }
 
@@ -527,6 +548,9 @@ func (idx *Index) Newest() []string {
 func (idx *Index) newest() []IndexRelease {
 	newest := map[string]IndexRelease{}
 	for _, r := range idx.Releases {
+		if r.Frozen {
+			continue // not tested again (ADR 0026)
+		}
 		if cur, ok := newest[r.Series]; !ok || pkgrepo.CompareVersions(r.Release, cur.Release) > 0 {
 			newest[r.Series] = r
 		}

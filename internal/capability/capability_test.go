@@ -707,4 +707,23 @@ func TestVerificationPerSeries(t *testing.T) {
 	if v := ent[v2.Hash()]; v == nil || v.Write != "ok" || v.Release != "26.1.2" {
 		t.Errorf("both series pass: the newest run: %s", js(v))
 	}
+	// 26.1 failed again, then 27.1 appears: 26.1 is frozen (ADR 0026), its
+	// result is never renewed and no longer hides 26.7's pass; a fragment
+	// tested only on 26.1 keeps its own result
+	report("26.1.2", c2.ID(), "2026-12-04T10:00:00Z", "mismatch")
+	d.compose("27.1.1", "27.1.1", fw2, map[string]*fragment.Fragment{"opnsense": core}, map[string]string{"opnsense": "27.1.1"})
+	cat, docs, err := Build(d.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(cat.FrozenSeries, ","); got != "26.1" {
+		t.Errorf("frozen series %q, want 26.1", got)
+	}
+	ent = docs["os-demo"].Resources["demo/settings#networks.network"].Verify
+	if v := ent[v2.Hash()]; v == nil || v.Write != "ok" || v.Release != "26.7.1" {
+		t.Errorf("26.1 frozen: 26.7's result: %s", js(v))
+	}
+	if v := ent[v1.Hash()]; v == nil || v.Write != "ok" || v.Release != "26.1.1" {
+		t.Errorf("tested only on the frozen series: its own result: %s", js(v))
+	}
 }

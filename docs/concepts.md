@@ -314,7 +314,7 @@ fields. See section 9.
 | OpenAPI validation | every release and fragment document is valid against the official OpenAPI 3.1 schema, and every component schema compiles as JSON Schema 2020-12 (fragments together with their common document) | implemented; stops the build |
 | Client functional test | a provider-style scenario with the generated Go client against the test VM: version detection, settings get/partial set/read back, apply, entry add/get/set/search/delete, select fields, validation errors | implemented (`tools/client-smoke.sh <release> --run`, `test/consumer-go/`); 14/14 on 26.7 |
 | Response schema validation | every response of the contract tests validated against the rendered OpenAPI schema (JSON Schema 2020-12), not only against the model, so that decoding problems of generated clients show up generically | implemented (`schema` checks in `verify`) |
-| Consumer smoke test | a Go client generated with oapi-codegen (pinned v2.8.2) compiles together with the scenario (blocking); openapi-generator for other languages (informational) | Go: in every pipeline run for the newest release of each series (`tools/client-smoke.sh <release>`); openapi-generator: not automated, deferred while all consumers are Go ([ADR 0007](adr/0007-openapi-3-1.md)) |
+| Consumer smoke test | a Go client generated with oapi-codegen (pinned v2.8.2) compiles together with the scenario (blocking); openapi-generator for other languages (informational) | Go: in every pipeline run for the newest release of each tested series (`tools/client-smoke.sh <release>`); openapi-generator: not automated, deferred while all consumers are Go ([ADR 0007](adr/0007-openapi-3-1.md)) |
 | Contract tests | every GET against a real instance; per entry list add -> read back -> update -> read back -> list order -> delete with generated values, write-only fields checked to read back empty; per settings model one field changed, read back, restored; every field of every writable object probed with values the data predicts accepted or rejected ([ADR 0017](adr/0017-field-probes.md)); all plugins with an API installed | implemented (`tools/testvm.sh`, [ADR 0009](adr/0009-generated-write-values.md)); `verify` exits non-zero on any unexplained finding |
 | Golden tests | fragment hashes of final releases (25.7.10, 26.1.10, 26.7.7) checked in; a generator change that alters the derived API of an existing release fails per package | implemented (`internal/assemble`); CI fetches the sources and fails instead of skipping when they are missing (`GOLDEN_REQUIRED=1`) |
 | Determinism | two builds from the same sources give identical IR, OpenAPI and fragment hashes | implemented (`internal/assemble`) |
@@ -426,8 +426,10 @@ the same data:
   generators may ignore `patternProperties` (display values), which is
   harmless. Known tool-specific issue: openapi-generator's TypeScript
   output fails on enum values such as `~*`.
-- Contract tests run daily for the newest release of each series; older
-  releases show `needs_verification` until someone requests a test. Some
+- Contract tests run daily for the newest release of each of the two
+  newest series; older releases show `needs_verification` until someone
+  requests a test. Older series are frozen: not rebuilt, not tested again,
+  published as they were ([ADR 0026](adr/0026-tested-series.md)). Some
   entry lists cannot be written automatically (relations to lists without
   an add endpoint, cross-field rules); each is listed with its reason in
   the contract test results.

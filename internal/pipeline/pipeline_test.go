@@ -627,23 +627,32 @@ func TestVerifyPlan(t *testing.T) {
 func TestNeedsVerification(t *testing.T) {
 	ok := &IndexVerification{Composition: "26.7.9~a", Generator: ir.GeneratorVersion}
 	cases := []struct {
-		name string
-		v    *IndexVerification
-		want bool
+		name      string
+		v         *IndexVerification
+		want      bool
+		builtWith string // default: this generator
 	}{
-		{"never verified", nil, true},
-		{"verified, current", ok, false},
-		{"other composition (hotfix)", &IndexVerification{Composition: "26.7.9~b", Generator: ir.GeneratorVersion}, true},
-		{"older generator", &IndexVerification{Composition: "26.7.9~a", Generator: "0.0.1"}, true},
-		{"failed run", &IndexVerification{Composition: "26.7.9~a", Generator: ir.GeneratorVersion, Failed: 1}, true},
-		{"plugin not tested", &IndexVerification{Composition: "26.7.9~a", Generator: ir.GeneratorVersion, Untested: []string{"os-caddy"}}, true},
+		{"never verified", nil, true, ""},
+		{"verified, current", ok, false, ""},
+		{"other composition (hotfix)", &IndexVerification{Composition: "26.7.9~b", Generator: ir.GeneratorVersion}, true, ""},
+		{"older generator", &IndexVerification{Composition: "26.7.9~a", Generator: "0.0.1"}, true, ""},
+		// a frozen release is not rebuilt: tested by the generator that
+		// built it, it stays verified (ADR 0026)
+		{"frozen, tested by its own generator", &IndexVerification{Composition: "26.7.9~a", Generator: "0.0.1"}, false, "0.0.1"},
+		{"frozen, tested by an older generator", &IndexVerification{Composition: "26.7.9~a", Generator: "0.0.1"}, true, "0.0.2"},
+		{"failed run", &IndexVerification{Composition: "26.7.9~a", Generator: ir.GeneratorVersion, Failed: 1}, true, ""},
+		{"plugin not tested", &IndexVerification{Composition: "26.7.9~a", Generator: ir.GeneratorVersion, Untested: []string{"os-caddy"}}, true, ""},
 		// a plugin the test VM could not install is untested too: the
 		// release is published, but not as verified (ADR 0008)
 		{"plugin not installable", &IndexVerification{Composition: "26.7.9~a", Generator: ir.GeneratorVersion,
-			Untested: []string{"os-caddy"}, NotInstallable: []string{"os-caddy"}}, true},
+			Untested: []string{"os-caddy"}, NotInstallable: []string{"os-caddy"}}, true, ""},
 	}
 	for _, c := range cases {
-		if got := needsVerification(c.v, "26.7.9~a"); got != c.want {
+		built := c.builtWith
+		if built == "" {
+			built = ir.GeneratorVersion
+		}
+		if got := needsVerification(c.v, "26.7.9~a", built); got != c.want {
 			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
 		}
 	}

@@ -16,6 +16,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -436,9 +437,19 @@ func (p *Pipeline) Matrix(series []string, latestOnly, force bool) ([]Outcome, e
 	for _, s := range series {
 		s = strings.TrimSpace(s)
 		if s == "all" {
+			// every series from the floor on, except the frozen ones (ADR
+			// 0026): their last build stays as it is. Naming a frozen series
+			// explicitly still builds it.
+			var onMirror []string
 			for _, r := range all {
 				if pkgrepo.CompareVersions(r.Series, p.floor()) >= 0 {
-					want[r.Series] = true
+					onMirror = append(onMirror, r.Series)
+				}
+			}
+			frozen := pkgrepo.FrozenSeries(onMirror)
+			for _, s := range onMirror {
+				if !slices.Contains(frozen, s) {
+					want[s] = true
 				}
 			}
 			continue

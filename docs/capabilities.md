@@ -21,7 +21,7 @@ without any code from this repository.
 
 | File | Content |
 |---|---|
-| `catalog.json` | core versions with their framework, releases with their catalog states (compositions) and test results, list of packages |
+| `catalog.json` | core versions with their framework, releases with their catalog states (compositions) and test results, list of packages, and `frozen_series`: series that are no longer rebuilt or tested (OPNsense no longer supports them; their data is that of the last build and test, [ADR 0026](adr/0026-tested-series.md)) |
 | `capabilities/<package>.json` | one document per package (`opnsense` is the core) |
 | `capability.schema.json` | JSON Schema (draft 2020-12) for both kinds of file |
 | `version-order.json` | test table of the version order (see Compatibility rules): `ordered` ascending, `equal` pairs; every implementation of the order must pass it. Added 2026-11-18; format 1 readers ignore it |
@@ -365,7 +365,9 @@ be part of several series (the same plugin version on two core
 releases) and is then tested on each; its one result is the worst of
 the series' newest results (write, then read, then probes; as good ones:
 the newest), and `release` names where it came from. A write that fails
-on one series therefore shows, whatever another series did. Two real results from
+on one series therefore shows, whatever another series did. A frozen
+series (`frozen_series`) counts only when no tested series has a result:
+its result is never renewed. Two real results from
 os-frr on 26.7.9:
 
 ```json

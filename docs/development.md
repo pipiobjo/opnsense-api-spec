@@ -54,14 +54,15 @@ go run ./cmd/opnsense-api-spec index
 go run ./cmd/opnsense-api-spec capabilities
 ```
 
-Run `verify` for each supported series (25.7, 26.1, 26.7). It needs QEMU,
+Run `verify` for each tested series (the two newest, today 26.1 and 26.7;
+[ADR 0026](adr/0026-tested-series.md)); frozen series are not tested again. It needs QEMU,
 ideally with KVM. `failures` prints nothing when nothing failed; that is
 the same rule the pipeline uses.
 
-All three series at once, on several fresh VMs ([ADR 0016](adr/0016-parallel-local-runs.md)):
+All tested series at once, on several fresh VMs ([ADR 0016](adr/0016-parallel-local-runs.md)):
 
 ```sh
-tools/parallel.sh            # newest release of every series in dist/index.json
+tools/parallel.sh            # newest release of every tested series in dist/index.json
 ```
 
 It splits each release's plugins into groups (`verify/groups.json`,
@@ -99,7 +100,7 @@ example: model classes that override `init` are marked `custom-save`.
 4. **Raise `GeneratorVersion`** in `internal/ir/ir.go` when the output
    changes. The golden test then fails; check that the hash changes are the
    intended ones and update them (`internal/assemble/golden_test.go`).
-5. **Run all series** on fresh VMs as above. Zero failures, or each
+5. **Run all tested series** on fresh VMs as above. Zero failures, or each
    remaining one explained.
 6. **Document** the rule where consumers read it (`capabilities.md` for
    the data, `concepts.md` for the derivation).

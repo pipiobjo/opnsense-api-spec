@@ -27,6 +27,7 @@
 | [0023](0023-data-for-building-objects.md) | Settings samples, relation filters and the keys a get action adds, so consumers can build objects from the data | implemented |
 | [0024](0024-activation-endpoints.md) | Activation endpoints from the service class, and further service actions (`apply_more`) | implemented |
 | [0025](0025-hand-written-item-actions.md) | Hand-written item actions of older controllers typed; lists no operation writes are reported | implemented |
+| [0026](0026-tested-series.md) | The two newest series are rebuilt and tested; older series are frozen and stay published | implemented |
 
 Format: context, decision, consequences, evidence. A superseded ADR stays
 and links to its successor.

@@ -112,6 +112,17 @@ out=$(pub plan)
 check "not installable: published as a pre-release" "$out" "plan: update opnsense-26.7.9 (pre-release=true"
 check "not installable: the notes name it" "$(cat "$T/root/.cache/ci/upload/26.7.9/notes.md")" "1 packages untested, not installable on the test VM: os-caddy)"
 
+# a frozen release (ADR 0026): the notes say so and name the generator that
+# built it, not the current one
+setup
+jq '.releases[0] += {frozen: true, series: "26.7", generator: "0.9.0"}' \
+  "$T/root/dist/index.json" > "$T/root/dist/index.json.new" && mv "$T/root/dist/index.json.new" "$T/root/dist/index.json"
+out=$(pub plan)
+notes=$(cat "$T/root/.cache/ci/upload/26.7.9/notes.md")
+check "frozen: the notes say so" "$notes" "frozen: OPNsense no longer supports series 26.7"
+check "frozen: the generator that built it" "$notes" "| Generator | 0.9.0,"
+check "frozen: not called provisional" "$notes" "hotfixes may still change" absent
+
 setup
 echo '[]' > "$T/fake/releases.json"
 out=$(pub plan)

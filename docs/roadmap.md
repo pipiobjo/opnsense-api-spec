@@ -114,7 +114,8 @@ generator changes.
 daily:
   discover (all series >= 25.7 from the mirror)
   -> extend the key chain (a new key only through the signed chain)
-  -> matrix (catalog hash -> rebuild only what changed; update status)
+  -> matrix (the two newest series, ADR 0026; catalog hash -> rebuild only
+            what changed; update status)
   -> gates: unit, golden, determinism, invariants, ratchet, fingerprint,
             OpenAPI validation, oapi-codegen + compile + scenario test
   -> per new composition: contract test

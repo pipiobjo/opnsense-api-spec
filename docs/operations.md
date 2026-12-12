@@ -20,6 +20,10 @@ within the time set in requirements.md (F4). The watchdog reports a
 release the mirror lists but the data does not cover after 7 days (table
 below).
 
+A new series also freezes the oldest tested one ([ADR 0026](adr/0026-tested-series.md)):
+from then on only the two newest series are rebuilt and tested; the
+frozen one stays published as it was. Nothing to do.
+
 ## The one issue: `needs-you`
 
 `watchdog.yml` runs daily and keeps at most one open issue labelled
@@ -37,7 +41,7 @@ below).
 | A repository has an open decision its automation cannot take from the data (`WD_DECISIONS`: the provider's fields that may be a released field OPNsense moved) | the decision is recorded (the provider's `internal/names/names.json`) |
 | The Go minor needs a person: the image's (`tools/pins/Dockerfile`) differs from `mise.toml`, or it is no longer supported, about once a year (`tools/ci/pins.sh`) | both files get the new minor on `dev` (the image by digest), promoted |
 | An entry of `verify/accepted.json` covered no failure in the newest contract test of any series (the upstream fault is gone; the entry would only hide a later one) | the entry is removed and the next pipeline run rebuilt the index |
-| The newest contract test of a series refuted an unreviewed code form of a field class (`refuted_forms` in the index, [ADR 0018](adr/0018-field-checks.md)): OPNsense changed what a field takes | the form is reviewed and the release tested again with that generator |
+| The newest contract test of a tested series refuted an unreviewed code form of a field class (`refuted_forms` in the index, [ADR 0018](adr/0018-field-checks.md)): OPNsense changed what a field takes | the form is reviewed and the release tested again with that generator |
 
 A condition that cannot be read (the published state, a release, a watched
 workflow) is not "nothing found": the check prints a warning and fails, so

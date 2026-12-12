@@ -6,9 +6,11 @@ Versioned, language-independent API definitions (OpenAPI 3.1) for OPNsense,
 generated from the official release packages.
 
 Status: pre-1.0 (see [Stability](#stability)). Core and all plugins, every
-release from 25.7 on, rebuilt daily. The newest release of each series is
-contract-tested in a throwaway VM with all API plugins installed before it is
-published. Not an official OPNsense project.
+release from 25.7 on. The two newest series are rebuilt daily, and the newest
+release of each is contract-tested in a throwaway VM with all API plugins
+installed before it is published. Older series, which OPNsense no longer
+supports, are frozen: published as last built and tested, not rebuilt
+([ADR 0026](docs/adr/0026-tested-series.md)). Not an official OPNsense project.
 
 Background, versioning model, verification and limitations:
 [docs/concepts.md](docs/concepts.md). Decisions: [docs/adr/](docs/adr/).
@@ -112,7 +114,7 @@ tools/testvm.sh verify 26.7 --release 26.7.5 --plugins
                                  # update the series image to exactly 26.7.5 first
 tools/testvm.sh start 26.7 --release latest --plugins "os-frr"
                                  # leave a VM running for your own tests (.cache/vm/state.env)
-tools/parallel.sh                # all series at once, plugins split over several fresh VMs
+tools/parallel.sh                # all tested series at once, plugins split over several fresh VMs
 ```
 
 Other repositories get the same VM in GitHub Actions through the action

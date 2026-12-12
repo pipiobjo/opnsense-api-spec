@@ -77,8 +77,10 @@ die() { echo "error: $*" >&2; exit 1; }
 notes() { # notes RELEASE COMMIT -> markdown body
   local rel="$1" commit="$2" e repo_url generator
   repo_url="${GITHUB_SERVER_URL:-https://github.com}/$REPO"
-  generator=$(jq -r .generator "$DIST/index.json")
   e=$(jq -c --arg r "$rel" '.releases[] | select(.release == $r)' "$DIST/index.json")
+  # the generator that built this release: the current one, or for a frozen
+  # release (ADR 0026) the one of its last build
+  generator=$(jq -r --arg g "$(jq -r .generator "$DIST/index.json")" '.generator // $g' <<<"$e")
   cat <<EOF
 API description (OpenAPI 3.1) of **OPNsense $rel**, core and all plugins,
 generated from the signed release packages. Not an official OPNsense project.
@@ -86,7 +88,7 @@ generated from the signed release packages. Not an official OPNsense project.
 | | |
 |---|---|
 | Composition | \`$(jq -r .current <<<"$e")\` |
-| Status | $(jq -r 'if .status == "final" then "final (a newer release exists; this catalog state no longer changes)" else "provisional (newest release of its series; hotfixes may still change the catalog)" end' <<<"$e") |
+| Status | $(jq -r 'if .frozen then "frozen: OPNsense no longer supports series \(.series); this release is neither rebuilt nor tested again, its files and test results are those of its last build" elif .status == "final" then "final (a newer release exists; this catalog state no longer changes)" else "provisional (newest release of its series; hotfixes may still change the catalog)" end' <<<"$e") |
 | Generator | $generator, commit [\`${commit:0:12}\`]($repo_url/commit/$commit) |
 | Source | $(jq -r 'if .source_unavailable then "**packages no longer available on the mirror** (since \(.source_unavailable.since)); these files are from the last build that had them" else "signed release packages, available on the mirror" end' <<<"$e") |
 | Contract test | $(jq -r 'if .needs_verification then "not verified for this composition" + (if .verified then " (last run: test instance \(.verified.instance), \(.verified.date), \(.verified.failed) failed, \(.verified.untested_packages // [] | length) packages untested" + (if (.verified.not_installable // []) != [] then ", not installable on the test VM: \(.verified.not_installable | join(", "))" else "" end) + ")" else "" end) else "verified against test instance \(.verified.instance), \(.verified.date), 0 failed" end' <<<"$e") |

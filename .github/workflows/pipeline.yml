@@ -212,9 +212,9 @@ jobs:
         with:
           path: .cache/pkg
           key: ${{ steps.pkgkey.outputs.key }}
-      - name: Client smoke test (newest release per series)
+      - name: Client smoke test (newest release per tested series)
         run: |
-          for rel in $(jq -r '.releases | group_by(.series) | map(last.release) | .[]' dist/index.json); do
+          for rel in $(jq -r '[.releases[] | select(.frozen | not)] | group_by(.series) | map(last.release) | .[]' dist/index.json); do
             tools/client-smoke.sh "$rel"
           done
       - name: Plan contract tests

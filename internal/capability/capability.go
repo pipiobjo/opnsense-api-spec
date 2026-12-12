@@ -54,6 +54,10 @@ type Catalog struct {
 	Cores    map[string]*Core     `json:"cores"`    // core version (26.7.9_1) -> framework
 	Releases []*Release           `json:"releases"` // in version order
 	Packages map[string]*PkgEntry `json:"packages"` // package -> document file
+	// FrozenSeries: series that are neither rebuilt nor tested again (ADR
+	// 0026 of opnsense-api-spec): their data and results are those of their
+	// last build and test. OPNsense no longer supports them.
+	FrozenSeries []string `json:"frozen_series,omitempty"`
 }
 
 // Core is one core package version.
@@ -337,6 +341,11 @@ func Build(dist string) (*Catalog, map[string]*Doc, error) {
 			selGen[key] = c.Generator
 		}
 	}
+	var allSeries []string
+	for _, s := range seriesOf {
+		allSeries = append(allSeries, s)
+	}
+	cat.FrozenSeries = pkgrepo.FrozenSeries(allSeries)
 	for pkg, d := range docs {
 		order := sortedByFirstSeen(firstSeen[pkg])
 		for i, h := range order {
@@ -359,7 +368,7 @@ func Build(dist string) (*Catalog, map[string]*Doc, error) {
 				}
 			}
 		}
-		d.foldVerification()
+		d.foldVerification(cat.FrozenSeries)
 		d.carryVerification(seriesOf)
 		cat.Packages[pkg] = &PkgEntry{File: "capabilities/" + pkg + ".json", Fragments: order}
 	}
@@ -922,11 +931,19 @@ func (d *Doc) verdicts(ps []verify.Probe) map[string]*Verdicts {
 // core under it is not; review board RB-38). Equal ones: the newest.
 // Release names the series the result came from. carryVerification still
 // needs the results per series and drops them after.
-func (d *Doc) foldVerification() {
+//
+// A frozen series (ADR 0026) counts only when no tested series has a
+// result: its last result is never renewed, so it must not keep a fragment
+// that a tested series passes below that series' result.
+func (d *Doc) foldVerification(frozen []string) {
 	for _, res := range d.Resources {
 		for hash, bySeries := range res.bySeries {
+			series := slices.Sorted(maps.Keys(bySeries))
+			if tested := slices.DeleteFunc(slices.Clone(series), func(s string) bool { return slices.Contains(frozen, s) }); len(tested) > 0 {
+				series = tested
+			}
 			var pick *ResVerify
-			for _, s := range slices.Sorted(maps.Keys(bySeries)) {
+			for _, s := range series {
 				if pickResult(bySeries[s], pick) {
 					pick = bySeries[s]
 				}
