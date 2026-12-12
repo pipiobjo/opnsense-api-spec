@@ -22,7 +22,7 @@ import (
 // v<GeneratorVersion> (tools/ci/publish.sh).
 const (
 	GeneratorName    = "opnsense-api-spec"
-	GeneratorVersion = "0.18.0"
+	GeneratorVersion = "0.19.0"
 )
 
 // Source says how an endpoint description was derived.
@@ -444,7 +444,7 @@ func classify(e *Endpoint, c *controller.Controller, a *controller.Action, mdl *
 		}
 		// a helper used internally by an action of another kind with own
 		// logic (e.g. rawDump calling getBase) says nothing about its I/O
-		nameFits := hasPrefix && bc.Func == prefix+"Base" || a.Name == "get" || a.Name == "set" ||
+		nameFits := hasPrefix && bc.Func == prefix+"Base" || a.Name == "get" || a.Name == "set" || bc.Legacy ||
 			bc.Func == "searchBase" && strings.HasPrefix(a.Name, "search")
 		if !nameFits && a.Lines > thinLines {
 			e.Kind, e.Source = KindCustom, SourceSignature
@@ -499,7 +499,12 @@ func classify(e *Endpoint, c *controller.Controller, a *controller.Action, mdl *
 				e.Gaps = append(e.Gaps, gap.New(gap.ModelPathNotArray, "path %s is not an ArrayField", bc.Path))
 			}
 		}
-		if a.Lines > thinLines {
+		if bc.NoID {
+			e.Gaps = append(e.Gaps, gap.New(gap.IDNotReturned, "action answers without the new entry's uuid; find it by a search"))
+		}
+		if bc.Legacy {
+			e.Gaps = append(e.Gaps, gap.New(gap.CustomLogic, "action does what %s does with its own code; request/response may differ", bc.Func))
+		} else if a.Lines > thinLines {
 			e.Gaps = append(e.Gaps, gap.New(gap.CustomLogic, "action adds custom logic around %s; request/response may differ", bc.Func))
 		} else if bc.NoReturn && e.Kind != KindItemGet && e.Kind != KindItemSearch {
 			// e.g. os-wol delHostAction: "$this->delBase(...);" and no return

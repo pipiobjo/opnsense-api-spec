@@ -86,6 +86,12 @@ func TestSameValue(t *testing.T) {
 // list ("host"): required fields are validated, unknown keys are ignored
 // silently, and list fields are read back as select maps.
 type fakeInstance struct {
+	noID bool // the add answers without the uuid (gap id-not-returned)
+	// pinDel: delete is refused while the entry differs from what was
+	// added (cron: a job whose origin changed counts as another
+	// service's)
+	pinDel    bool
+	added     map[string]string
 	mu        sync.Mutex
 	entries   map[string]map[string]string
 	options   map[string]string // offered interface options; empty = none
@@ -246,6 +252,11 @@ func (f *fakeInstance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.entries["u1"] = e
+		f.added = maps.Clone(e)
+		if f.noID {
+			reply(map[string]any{"result": "saved"})
+			return
+		}
 		reply(map[string]any{"result": "saved", "uuid": "u1"})
 	case strings.HasPrefix(p, "/api/x/settings/getHost/"):
 		reply(map[string]any{"host": f.read(f.entries[strings.TrimPrefix(p, "/api/x/settings/getHost/")])})
@@ -262,6 +273,9 @@ func (f *fakeInstance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(p, "/api/x/settings/delHost/") && f.lockable && f.entries[strings.TrimPrefix(p, "/api/x/settings/delHost/")]["lock"] == "1":
 		w.WriteHeader(500)
 		reply(map[string]any{"errorMessage": "Interface locked, unset lock first before removal", "errorTitle": "locked"})
+	case strings.HasPrefix(p, "/api/x/settings/delHost/") && f.pinDel && f.changed(strings.TrimPrefix(p, "/api/x/settings/delHost/")):
+		w.WriteHeader(500)
+		reply(map[string]any{"errorMessage": "Cannot delete this automatically registered cron job."})
 	case strings.HasPrefix(p, "/api/x/settings/delHost/"):
 		delete(f.entries, strings.TrimPrefix(p, "/api/x/settings/delHost/"))
 		reply(map[string]any{"result": "deleted"})
@@ -297,7 +311,11 @@ func hostCycle(t *testing.T, f *fakeInstance) *Result {
 			&model.Node{Name: "servers", Kind: model.KindField, Type: "NetworkField", BaseType: "BaseSetField", Shape: model.ShapeSelect,
 				List: &model.List{Separator: ",", Ordered: true}})
 	}
-	f2 := &family{get: ep("getHost", ir.KindItemGet), add: ep("addHost", ir.KindItemAdd), set: ep("setHost", ir.KindItemSet), del: ep("delHost", ir.KindItemDel),
+	add := ep("addHost", ir.KindItemAdd)
+	if f.noID {
+		add.Gaps = []gap.Gap{gap.New(gap.IDNotReturned, "test")}
+	}
+	f2 := &family{get: ep("getHost", ir.KindItemGet), add: add, set: ep("setHost", ir.KindItemSet), del: ep("delHost", ir.KindItemDel),
 		search: ep("searchHost", ir.KindItemSearch), entry: entry}
 	zep := func(action string, kind ir.Kind) *ir.Endpoint {
 		return &ir.Endpoint{Path: "/api/x/zones/" + action, Kind: kind, Wrapper: "zone", ModelPath: "zones.zone"}
@@ -852,4 +870,37 @@ func TestSettingsWriteBackRequiredEmpty(t *testing.T) {
 	if r := settingsWriteBack(cl, get, set, m); r.Status != StatusSkipped || !strings.Contains(r.Findings[0], "hosts (required, empty)") {
 		t.Errorf("status %s, findings %q", r.Status, r.Findings)
 	}
+}
+
+// Claim: an add that answers without the new uuid (gap id-not-returned,
+// the hand-written adds of older controllers) still gets its cycle: the
+// new entry is the one the search lists after the add and not before.
+func TestWriteCycleAddWithoutID(t *testing.T) {
+	f := &fakeInstance{noID: true, entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN"}}
+	r := hostCycle(t, f)
+	if r.Status != "ok" || len(f.entries) != 0 {
+		t.Fatalf("status %s, findings %v, entries left %v", r.Status, r.Findings, f.entries)
+	}
+}
+
+// Claim: a delete the firewall refuses after the update step changed a
+// field (cron: a job whose origin changed cannot be deleted) is tried
+// again after writing the field back; the cycle passes with a note that
+// says so, because a client must know it.
+func TestWriteCycleDeleteAfterWriteBack(t *testing.T) {
+	f := &fakeInstance{pinDel: true, entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN"}}
+	r := hostCycle(t, f)
+	if r.Status != "ok" || len(f.entries) != 0 || !slices.ContainsFunc(r.Notes, func(n string) bool { return strings.Contains(n, "delete refused after") }) {
+		t.Fatalf("status %s, findings %v, notes %v, entries %v", r.Status, r.Findings, r.Notes, f.entries)
+	}
+}
+
+// changed: a field the add stored differs now.
+func (f *fakeInstance) changed(id string) bool {
+	for k, v := range f.added {
+		if f.entries[id][k] != v {
+			return true
+		}
+	}
+	return false
 }

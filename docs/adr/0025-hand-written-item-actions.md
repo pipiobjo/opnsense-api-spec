@@ -1,0 +1,94 @@
+# 0025: Hand-written item actions, and lists nothing writes
+
+Status: accepted 2026-12-12, implemented (generator 0.19.0)
+
+## Context
+
+The generator types an operation when its action calls one of the model
+helpers of `ApiMutableModelControllerBase` (`searchBase`, `getBase`,
+`addBase`, `setBase`, `delBase`, `toggleBase`); anything else is a custom
+action with only its signature known. Older controllers predate the
+helpers and do the same with their own code: `getNodeByReference(
+'users.user.' . $uuid)` and `getNodes()` for get, `->users->user->Add()`
+and `setNodes($this->request->getPost('user'))` for add,
+`->users->user->del($uuid)` for delete, `new UIModelGrid(...)` for search.
+
+On 2026-12-08 the provider's generated tests gained an update step and
+failed for cron jobs: their `setJob` is hand-written, so the data had no
+set operation, and every change failed at apply. The cause was wider. In
+26.7.10, 71 operations of 18 controllers had this shape, among them the
+complete entry lists of os-freeradius (users, clients, LDAP groups,
+realms, home servers, pools), os-siproxd, os-zerotier, os-udpbroadcastrelay
+and os-ftp-proxy. Those lists had no resource at all.
+
+It went unseen because the coverage report only counted custom actions
+(710 in 26.7.10) and nothing related them to the model: a list with a
+model but no operation that writes it looked the same as a diagnostics
+page. The contract test, the client and the provider only see what the
+data describes, so none of them could notice a missing list. A missing
+set on a resource that has add and delete was not checked either.
+
+## Decision
+
+1. Hand-written item actions of these exact shapes are read as the
+   helper calls they replace (`internal/controller/legacy.go`), with the
+   gap `custom-logic`. The action's name prefix says which helper (as for
+   helper wrappers). Only an action that answers as the helper does counts:
+   "saved" (or the base class's `save()`) for add and set, "deleted" for
+   delete. os-udpbroadcastrelay's and os-ftp-proxy's adds answer the
+   service reload's `{"result": "OK"}`; they stay custom.
+2. A hand-written add answers `{"result": "saved"}` without the new
+   entry's uuid. Its operation gets the gap `id-not-returned`; the
+   contract test, and a consumer, find the new entry as the one the
+   list's search shows after the add and not before.
+3. The contract test handles what these actions do differently: a
+   delete the firewall refuses after the update step changed a field is
+   tried again after writing the added entry back, with a note (cron
+   refuses to delete a job whose `origin` is no longer `cron`, and its
+   `setJob` then also checks command and parameters); a field probe whose
+   answer is neither "saved" nor standard validations is the known gap on
+   an action marked custom-logic (os-zerotier's `set` answers its messages
+   under `validation`, an upstream slip), a mismatch elsewhere.
+4. The coverage report of every release lists the model lists that no
+   derived add, set or del writes ("Entry lists no operation writes").
+   Each is a candidate for a derivation rule, or a list the system fills
+   (IDS files, OpenVPN export servers). A plugin version or OPNsense
+   release that brings a new one shows it there and in the release's
+   coverage diff, without an alert: nothing worked before that stops
+   working. A list that loses its operations is a typed-to-untyped
+   regression, which the quality report already raises.
+
+## Consequences
+
+- 55 operations of 26.7.10 are typed (base-call 1090 -> 1145,
+  signature-only 751 -> 696); 9 lists (six of os-freeradius, two of
+  os-siproxd, one of os-zerotier) can become resources, and cron jobs get their set. 14 lists
+  remain unwritten, named in the report: os-relayd's generic `$nodeType`
+  actions, two of os-nginx, os-tinc whose set also adds, the two whose add
+  answers the reload, and lists the system fills (IDS files, OpenVPN
+  export servers).
+- A first version of this rule also typed actions named plainly `add` or
+  `del` around their helper (auth users and groups, trust certificates and
+  authorities); the contract test showed they do much more than the
+  helper (`missing CA key`), so they stay "helper used internally".
+- The client finds the id of an add marked `id-not-returned` the same way
+  (opnsense-api-go, `Add`); a client that does not cannot write such a
+  list.
+- Reading the report's list after each release is review work, not an
+  alert; the remaining shapes are rules to add when they matter.
+
+## Evidence
+
+- `TestLegacyItemActions` (real sources of cron, os-freeradius,
+  os-zerotier and os-udpbroadcastrelay), `TestWriteCycleAddWithoutID`,
+  `TestWriteCycleDeleteAfterWriteBack`, `TestProbeOddAnswer`; mutants.
+- IR of 26.7.10 with 0.18.0 and 0.19.0: unwritten lists 23 -> 14.
+- Contract test on throwaway VMs, 25.7.11, 26.1.11, 26.7.10 with every
+  plugin (`tools/parallel.sh`), 2026-12-12: passed. On each release the
+  write cycle (add without uuid, read back, set, read back, del) is ok for
+  cron jobs and the six lists of os-freeradius and two of os-siproxd;
+  os-zerotier's network is a known gap (its delete answers
+  `service_not_enabled` while the service is off). Three earlier runs
+  the same day found what the decision now handles: adds answering the
+  reload, the plain add/del of auth and trust, and cron's coupled fields,
+  which the field probes left behind and the delete then refused.

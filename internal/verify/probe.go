@@ -537,9 +537,15 @@ func probeResult(set *ir.Endpoint, t target, root *model.Node, gaps ...[]gap.Gap
 	if len(r.Probes) == 0 && r.Status == StatusOK {
 		r.Status, r.Findings = StatusSkipped, []string{"no field to probe"}
 	}
+	// an answer that is neither "saved" nor the standard validations
+	// stops the probing; on an action with its own code around the write
+	// (custom-logic: "request/response may differ") that is the gap, not
+	// a contradiction of the data (os-zerotier's hand-written set answers
+	// its messages under "validation"; spec ADR 0025)
+	odd := len(r.Findings) > 0 && !slices.ContainsFunc(r.Findings, func(f string) bool { return !strings.HasPrefix(f, "answers ") })
 	if r.Status == StatusMismatch {
 		for _, gs := range gaps {
-			if g, ok := gap.First(gs, func(c gap.Code) bool { return c == gap.CustomSave }); ok {
+			if g, ok := gap.First(gs, func(c gap.Code) bool { return c == gap.CustomSave || odd && c == gap.CustomLogic }); ok {
 				r.Status = StatusKnownGap
 				r.Findings = append(r.Findings, "expected ("+string(g.Code)+"): "+g.Detail)
 				break
@@ -659,10 +665,8 @@ func probeRun(t target, fields []probeField) (done []Probe, findings, explained,
 	}
 	if len(back) > 0 && stop == "" {
 		if a := t.write(back); !a.saved {
-			for _, p := range slices.Sorted(maps.Keys(back)) {
-				if a := t.write(map[string]string{p: back[p]}); !a.saved {
-					notes = append(notes, fmt.Sprintf("original value of %s not written back (%q)", p, back[p]))
-				}
+			for _, p := range restore(t, back) {
+				notes = append(notes, fmt.Sprintf("original value of %s not written back (%q)", p, back[p]))
 			}
 		}
 	}
@@ -985,4 +989,37 @@ func (s ClaimSummary) Lines() []string {
 		out = append(out, "constraints no probe tries (fields): "+strings.Join(parts, ", "))
 	}
 	return out
+}
+
+// restore writes the values of back one field at a time, each together
+// with the current values of the other fields, in passes until nothing
+// more saves, and returns the fields it could not write back. Hand-written
+// set actions tie fields together: cron's setJob accepts a job whose
+// origin is not "cron" only with its command and parameters unchanged,
+// so origin goes back first, together with the current parameters, and
+// the parameters after it (spec ADR 0025).
+func restore(t target, back map[string]string) []string {
+	left := slices.Sorted(maps.Keys(back))
+	for pass := 0; len(left) > 0 && pass < len(back); pass++ {
+		var still []string
+		for _, p := range left {
+			cur, err := t.read()
+			if err != nil {
+				return left
+			}
+			vals := make(map[string]string, len(back))
+			for q := range back {
+				vals[q] = wireString(lookup(cur, q))
+			}
+			vals[p] = back[p]
+			if a := t.write(vals); !a.saved {
+				still = append(still, p)
+			}
+		}
+		if len(still) == len(left) {
+			return still
+		}
+		left = still
+	}
+	return left
 }

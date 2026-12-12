@@ -35,6 +35,7 @@ const (
 	NoApplyEndpoint       Code = "no-apply-endpoint"        // how changes take effect is unknown
 	MethodUnknown         Code = "http-method-unknown"      // HTTP method not derivable
 	CustomAction          Code = "custom-action"            // request and response not derived
+	IDNotReturned         Code = "id-not-returned"          // an add answers "saved" without the new entry's uuid
 )
 
 // Field-level codes.

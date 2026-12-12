@@ -328,6 +328,36 @@ func TestProbeRunContradictions(t *testing.T) {
 	})
 }
 
+// TestProbeOddAnswer: an answer that is neither "saved" nor standard
+// validations stops the probing and is a mismatch; on a set marked
+// custom-logic (own code, the answer may differ: os-zerotier's
+// hand-written set answers its messages under "validation") it is the
+// known gap (spec ADR 0025).
+func TestProbeOddAnswer(t *testing.T) {
+	for _, c := range []struct {
+		gaps []gap.Gap
+		want Status
+	}{
+		{nil, StatusMismatch},
+		{[]gap.Gap{{Code: gap.PostProcessed, Detail: "wrapped"}}, StatusMismatch},
+		{[]gap.Gap{{Code: gap.CustomLogic, Detail: "hand-written"}}, StatusKnownGap},
+	} {
+		o := honest()
+		tg := o.target()
+		write := tg.write
+		calls := 0
+		tg.write = func(vals map[string]string) answer {
+			if calls++; calls == 1 {
+				return write(vals) // the current values save
+			}
+			return answer{err: `answers {"result":"failed","validation":{}}`}
+		}
+		if r := probeResult(setEP, tg, probeModel(), c.gaps); r.Status != c.want {
+			t.Errorf("gaps %v: status %s, findings %q", c.gaps, r.Status, r.Findings)
+		}
+	}
+}
+
 func TestProbeRunNotProbed(t *testing.T) {
 	// a model the firewall does not take back as it is (a plugin that
 	// needs settings first): nothing is probed, and the result says why
@@ -695,5 +725,33 @@ func TestWriteProbe(t *testing.T) {
 		if p.Claim == ClaimWrite {
 			t.Errorf("a port field without service names converts nothing the probe can pick: %+v", p)
 		}
+	}
+}
+
+// TestRestoreCoupledFields: values are written back one field at a time
+// together with the current values of the others, in passes, so a set
+// that ties fields together (cron: a job not of origin "cron" takes only
+// unchanged parameters) is restored completely; a value nothing accepts
+// is returned.
+func TestRestoreCoupledFields(t *testing.T) {
+	cur := map[string]any{"origin": "probe", "parameters": "x", "description": "d"}
+	tg := target{
+		read: func() (map[string]any, error) { return maps.Clone(cur), nil },
+		write: func(vals map[string]string) answer {
+			if cur["origin"] != "cron" && vals["parameters"] != cur["parameters"] {
+				return answer{own: map[string]bool{"parameters": true}}
+			}
+			if vals["description"] == "never" {
+				return answer{own: map[string]bool{"description": true}}
+			}
+			for k, v := range vals {
+				cur[k] = v
+			}
+			return answer{saved: true}
+		},
+	}
+	left := restore(tg, map[string]string{"origin": "cron", "parameters": "", "description": "never"})
+	if !slices.Equal(left, []string{"description"}) || cur["origin"] != "cron" || cur["parameters"] != "" {
+		t.Errorf("left %v, entry %v", left, cur)
 	}
 }

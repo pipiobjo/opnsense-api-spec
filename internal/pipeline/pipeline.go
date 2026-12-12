@@ -25,6 +25,7 @@ import (
 	"github.com/pipiobjo/opnsense-api-spec/internal/fragment"
 	"github.com/pipiobjo/opnsense-api-spec/internal/ir"
 	"github.com/pipiobjo/opnsense-api-spec/internal/jsonfile"
+	"github.com/pipiobjo/opnsense-api-spec/internal/model"
 	"github.com/pipiobjo/opnsense-api-spec/internal/openapi"
 	"github.com/pipiobjo/opnsense-api-spec/internal/pkgrepo"
 	"github.com/pipiobjo/opnsense-api-spec/internal/quality"
@@ -643,6 +644,12 @@ func CoverageMD(rel *ir.Release, cov openapi.Coverage) string {
 		}
 		fmt.Fprintf(&b, "| %s | %s | %s | %d | %d | %d |\n", p.Name, p.Version, p.Commit, a.ops, a.typed, a.gaps)
 	}
+	if lists := Unwritten(rel); len(lists) > 0 {
+		b.WriteString("\n## Entry lists no operation writes\n\nModel lists (ArrayField) that no derived add, set or del writes: a controller\nwrites them with code the generator does not read yet, or nothing does\n(lists filled by the system). Each is a candidate for a derivation rule;\nthe release diff names new ones.\n\n")
+		for _, l := range lists {
+			fmt.Fprintf(&b, "- %s\n", l)
+		}
+	}
 	if len(rel.Conflicts) > 0 {
 		b.WriteString("\n## File conflicts between packages\n\nThe first package wins (core first, then plugins by name).\n\n")
 		for _, c := range rel.Conflicts {
@@ -660,4 +667,46 @@ func SortedKeys[V any](m map[string]V) []string {
 	}
 	sort.Strings(ks)
 	return ks
+}
+
+// Unwritten lists the entry lists (ArrayField paths, "<model class>
+// <path>") of the release's models that no derived item add, set or del
+// operation writes, sorted. They show where the generator misses a
+// controller's own code (review of 2026-12-12: cron's hand-written setJob
+// and ten plugin controllers went unseen while only counted as custom
+// actions).
+func Unwritten(rel *ir.Release) []string {
+	written := map[string]bool{}
+	for _, e := range rel.Endpoints {
+		switch e.Kind {
+		case ir.KindItemAdd, ir.KindItemSet, ir.KindItemDel:
+			written[e.Model+" "+e.ModelPath] = true
+		}
+	}
+	var out []string
+	for _, m := range rel.Models {
+		if m.Root == nil {
+			continue
+		}
+		var walk func(n *model.Node, path string)
+		walk = func(n *model.Node, path string) {
+			for _, c := range n.Children {
+				p := c.Name
+				if path != "" {
+					p = path + "." + c.Name
+				}
+				switch c.Kind {
+				case model.KindArray:
+					if k := m.Class + " " + p; !written[k] {
+						out = append(out, k)
+					}
+				case model.KindContainer:
+					walk(c, p)
+				}
+			}
+		}
+		walk(m.Root, "")
+	}
+	sort.Strings(out)
+	return out
 }

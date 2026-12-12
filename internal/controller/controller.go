@@ -43,6 +43,11 @@ type BaseCall struct {
 	// Overlay: fields addBase/setBase force regardless of the request, as in
 	// addBase('domain', 'domains.domain', ['type' => 'primary']).
 	Overlay []Overlay `json:"overlay,omitempty"`
+	// Legacy: no helper call, but an action that does the same with its
+	// own code (legacy.go); NoID: such an add answers without the new
+	// entry's uuid.
+	Legacy bool `json:"legacy,omitempty"`
+	NoID   bool `json:"no_id,omitempty"`
 }
 
 // Overlay is one field a helper call forces. Literal values are known;
@@ -263,6 +268,11 @@ func ParseFile(src, relFile string) []*Class {
 					bc.NoReturn = true
 				}
 				a.Calls = append(a.Calls, bc)
+			}
+			if len(a.Calls) == 0 {
+				if bc, ok := legacyCall(name, fbody); ok {
+					a.Calls = append(a.Calls, bc)
+				}
 			}
 			if strings.HasPrefix(name, "get") {
 				a.Adds = getAdds(fbody)

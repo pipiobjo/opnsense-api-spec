@@ -225,6 +225,17 @@ func (w *writer) add(f *family, depth int) *added {
 	}
 	prefix := f.add.Wrapper + "."
 	related := map[string]bool{}
+	// an add that answers without the new uuid (gap id-not-returned, the
+	// hand-written adds of older controllers): the new entry is the one
+	// the search lists after the add and did not before
+	var before map[string]bool
+	if gap.Has(f.add.Gaps, gap.IDNotReturned) {
+		if before = searchIDs(c, f); before == nil {
+			r.Status, r.Findings = StatusSkipped, []string{"the add returns no uuid and the list has no search to find it"}
+			res.err = r
+			return res
+		}
+	}
 	for round := 0; ; round++ {
 		code, v, raw, err = c.do("POST", f.add.Path, map[string]any{f.add.Wrapper: body})
 		if err != nil || code != 200 {
@@ -237,6 +248,21 @@ func (w *writer) add(f *family, depth int) *added {
 		out, _ := v.(map[string]any)
 		if id, _ := out["uuid"].(string); out["result"] == "saved" && id != "" {
 			res.uuid, res.body = id, body
+			return res
+		}
+		if out["result"] == "saved" && before != nil {
+			var fresh []string
+			for id := range searchIDs(c, f) {
+				if !before[id] {
+					fresh = append(fresh, id)
+				}
+			}
+			if len(fresh) != 1 {
+				r.Status, r.Findings = StatusError, []string{fmt.Sprintf("add saved without a uuid; the search shows %d new entries", len(fresh))}
+				res.err = r
+				return res
+			}
+			res.uuid, res.body = fresh[0], body
 			return res
 		}
 		vals, _ := out["validations"].(map[string]any)
@@ -397,12 +423,14 @@ func (w *writer) cycle(f *family) *Result {
 	r.Findings = append(r.Findings, fs...)
 	r.ReturnedBySearch = shown
 
+	var changedField string // the field the update step changed
 	// change one field and read it back
 	if f.set == nil {
 		r.Notes = append(r.Notes, "update not tested (no set endpoint)")
 	} else if fld, val := changeable(f.entry, body, a.chosen); fld == "" {
 		r.Notes = append(r.Notes, "update not tested (no field to change)")
 	} else {
+		changedField = fld
 		code, v, raw, err := c.do("POST", f.set.Path+"/"+uuid, map[string]any{f.set.Wrapper: map[string]any{fld: val}})
 		res, _ := v.(map[string]any)
 		switch {
@@ -451,6 +479,25 @@ func (w *writer) cycle(f *family) *Result {
 			if res2, _ := v2.(map[string]any); res2["result"] == "saved" {
 				r.Notes = append(r.Notes, "delete refused while lock=1 (the default); deleted after setting lock=0")
 				code, v, raw, err = c.do("POST", f.del.Path+"/"+uuid, map[string]any{})
+			}
+		}
+	}
+	if res, _ := v.(map[string]any); (err != nil || code != 200 || res["result"] != "deleted") && changedField != "" && !gap.Has(f.del.Gaps, gap.ResultNotReturned) {
+		// e.g. cron: a job whose origin is no longer "cron" counts as
+		// registered by another service and cannot be deleted. Writing the
+		// entry back as added shows whether the changes (the update step,
+		// the field probes) caused it; a client must know that, but the
+		// endpoints work.
+		back := map[string]string{}
+		for k, x := range body {
+			if s, ok := x.(string); ok {
+				back[k] = s
+			}
+		}
+		if left := restore(entryTarget(c, f.get, f.set, uuid), back); len(left) == 0 {
+			if c3, v3, raw3, err3 := c.do("POST", f.del.Path+"/"+uuid, map[string]any{}); err3 == nil && c3 == 200 && asMap(v3)["result"] == "deleted" {
+				r.Notes = append(r.Notes, fmt.Sprintf("delete refused after the entry was changed (%s; the update step changed %s); deleted after writing it back", trunc(raw), changedField))
+				code, v, raw, err = c3, v3, raw3, err3
 			}
 		}
 	}
@@ -599,4 +646,24 @@ func entryGet(gets []*ir.Endpoint, add *ir.Endpoint) *ir.Endpoint {
 		}
 	}
 	return best
+}
+
+// searchIDs: the uuids the family's search lists, nil without a search or
+// when it fails.
+func searchIDs(c *Client, f *family) map[string]bool {
+	if f.search == nil {
+		return nil
+	}
+	code, v, _, err := c.do("GET", f.search.Path+"?current=1&rowCount=-1", nil)
+	if err != nil || code != 200 {
+		return nil
+	}
+	ids := map[string]bool{}
+	rows, _ := asMap(v)["rows"].([]any)
+	for _, row := range rows {
+		if id, _ := asMap(row)["uuid"].(string); id != "" {
+			ids[id] = true
+		}
+	}
+	return ids
 }
