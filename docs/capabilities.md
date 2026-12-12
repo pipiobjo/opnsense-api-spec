@@ -365,9 +365,9 @@ be part of several series (the same plugin version on two core
 releases) and is then tested on each; its one result is the worst of
 the series' newest results (write, then read, then probes; as good ones:
 the newest), and `release` names where it came from. A write that fails
-on one series therefore shows, whatever another series did. A frozen
-series (`frozen_series`) counts only when no tested series has a result:
-its result is never renewed. Two real results from
+on one series therefore shows, whatever another series did. This includes a
+frozen series (`frozen_series`): its last result is never renewed, but the
+one result applies to its firewalls too. Two real results from
 os-frr on 26.7.9:
 
 ```json

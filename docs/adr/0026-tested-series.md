@@ -42,9 +42,12 @@ person to release it.
     with the current one: a frozen release built and tested by the same
     generator stays verified. For releases that are rebuilt nothing
     changes, they are built by the current generator.
-  - Where a plugin fragment is shared across series, the result of a
-    frozen series counts only when no tested series has one (its result
-    is never renewed). Refuted code forms from a frozen series do not keep
+  - Where a plugin fragment is shared across series, a frozen series'
+    result still counts: format 1 has one result per fragment, which
+    applies to every series, and a frozen series' users must not see
+    another series' pass where their own test failed. The catch: a stale
+    failure on a frozen series keeps such a fragment down until a person
+    tests that release again. Refuted code forms from a frozen series do not keep
     a watchdog alert open, since no test can close it. Accepted entries
     still count as used by a frozen series' last test.
 - The signing key chain still walks from the floor (25.7): the newest core
@@ -74,9 +77,10 @@ and consumers would see verification levels drop each time.
   with this rule differs from the previous one only in `frozen` (12
   releases of 25.7) and `generator`; the full local test run plan goes
   from 25.7.11, 26.1.11, 26.7.10 to 26.1.11, 26.7.10. The capability data
-  differs in `frozen_series` and in two fragments (os-iperf,
-  os-web-proxy-sso) whose equal results now name 26.1.11 instead of
-  25.7.11 as their source; no result changed.
+  differs only in `frozen_series`. A first version left frozen results out
+  of shared fragments; it was dropped before release because it would
+  show 25.7 firewalls a result of 26.1 (two fragments, os-iperf and
+  os-web-proxy-sso, would have changed their source).
 - Tests: `TestFrozenSeries`, `TestFrozenSeriesInIndex`,
   `TestMatrixSkipsFrozenSeries`, `TestNeedsVerification`,
   `TestVerificationPerSeries`, `publish_test.sh` ("frozen: ...").

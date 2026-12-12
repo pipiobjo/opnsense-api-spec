@@ -368,7 +368,7 @@ func Build(dist string) (*Catalog, map[string]*Doc, error) {
 				}
 			}
 		}
-		d.foldVerification(cat.FrozenSeries)
+		d.foldVerification()
 		d.carryVerification(seriesOf)
 		cat.Packages[pkg] = &PkgEntry{File: "capabilities/" + pkg + ".json", Fragments: order}
 	}
@@ -932,18 +932,14 @@ func (d *Doc) verdicts(ps []verify.Probe) map[string]*Verdicts {
 // Release names the series the result came from. carryVerification still
 // needs the results per series and drops them after.
 //
-// A frozen series (ADR 0026) counts only when no tested series has a
-// result: its last result is never renewed, so it must not keep a fragment
-// that a tested series passes below that series' result.
-func (d *Doc) foldVerification(frozen []string) {
+// A frozen series (ADR 0026) counts like any other: the one result applies
+// to every series, so leaving out a frozen series' failure would show its
+// users another series' pass.
+func (d *Doc) foldVerification() {
 	for _, res := range d.Resources {
 		for hash, bySeries := range res.bySeries {
-			series := slices.Sorted(maps.Keys(bySeries))
-			if tested := slices.DeleteFunc(slices.Clone(series), func(s string) bool { return slices.Contains(frozen, s) }); len(tested) > 0 {
-				series = tested
-			}
 			var pick *ResVerify
-			for _, s := range series {
+			for _, s := range slices.Sorted(maps.Keys(bySeries)) {
 				if pickResult(bySeries[s], pick) {
 					pick = bySeries[s]
 				}
