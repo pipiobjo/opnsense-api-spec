@@ -3,12 +3,13 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Tests of the decisions in tools/testvm.sh that need no VM: what one poll
 # of the firmware update status means (update_state), and which paths,
-# ports and names a slot gets (slot_config).
+# ports and names a slot gets (slot_config), and which release the VM
+# runs (vm_version).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # only the function under test, not the script (it would dispatch)
-eval "$(sed -n '/^update_state() {/,/^}/p; /^slot_config() {/,/^}/p; /^die() {/p' "$HERE/../testvm.sh")"
+eval "$(sed -n '/^update_state() {/,/^}/p; /^slot_config() {/,/^}/p; /^die() {/p; /^vm_version() {/,/^}/p' "$HERE/../testvm.sh")"
 fails=0
 
 is() { # is NAME WANT GOT
@@ -47,6 +48,16 @@ for col in 1 2 3 6; do
 done
 is "slot: a slot's port is never a proxy port" 0 \
   "$(comm -12 <(awk '{print $2}' <<<"$all" | sort) <(awk '{print $3}' <<<"$all" | sort) | wc -l)"
+
+# vm_version: TARGET, else the release update recorded (only for its own
+# series), else the base image's release
+VM=$(mktemp -d); BASE=$(mktemp -d); trap 'rm -rf "$VM" "$BASE"' EXIT
+echo 26.7 > "$BASE/base-26.7.version"
+is "release: the base image" 26.7 "$(TARGET= vm_version 26.7)"
+echo 26.7.11 > "$VM/release"
+is "release: what update recorded" 26.7.11 "$(TARGET= vm_version 26.7)"
+is "release: TARGET first" 26.7.5 "$(TARGET=26.7.5 vm_version 26.7)"
+is "release: another series ignores the record" 26.1 "$(TARGET= vm_version 26.1)"
 
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails failed"; exit 1; fi

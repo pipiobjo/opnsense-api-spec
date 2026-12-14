@@ -13,7 +13,8 @@
 #                                  in the IR) through the package proxy
 #   tools/testvm.sh down           stop the VM (and proxy), delete the overlay
 #   tools/testvm.sh update 26.7.5  update the running VM to exactly that
-#                                  release (through the package proxy)
+#                                  release (through the package proxy); later
+#                                  plugins/contract calls use that release
 #   tools/testvm.sh start 26.7 [--release 26.7.5|latest] [--plugins all|"os-a os-b"]
 #                                  up + apikey [+ update] [+ plugins], leaves
 #                                  the VM running and writes .cache/vm/state.env
@@ -32,7 +33,11 @@
 #                                  coverage report of the last contract test,
 #                                  with the floor (tools/ci/coverage.sh)
 #   tools/testvm.sh lockfile       the lock file of this slot (callers hold it
-#                                  with flock from start to down)
+#                                  with flock from start to down; a VM started
+#                                  under flock keeps the lock until down, as
+#                                  QEMU inherits it: later steps of the same
+#                                  caller run without flock, a second flock
+#                                  waits until down)
 #   tools/testvm.sh ir 26.7.5      path of the release's IR (dist/, else
 #                                  downloaded from the published release)
 #
@@ -122,9 +127,12 @@ image_version() {
 }
 
 # release running in the VM built from base-<series>.qcow2, or the release
-# it was updated to (TARGET)
+# it was updated to (TARGET, else what update recorded in $VM/release, so
+# that plugins after a separate update call take that release's packages)
 vm_version() {
   if [ -n "${TARGET:-}" ]; then echo "$TARGET"; return; fi
+  local r; r=$(cat "$VM/release" 2>/dev/null)
+  case "$r" in "$1".*) echo "$r"; return ;; esac
   cat "$BASE/base-$1.version" 2>/dev/null || echo "$1"
 }
 
@@ -187,7 +195,7 @@ up() {
     [ -r /dev/kvm ] && [ -w /dev/kvm ] || die "/dev/kvm not accessible (TESTVM_ACCEL=tcg allows software emulation)"
   fi
   mkdir -p "$VM"
-  rm -f "$VM/run.qcow2" "$VM/console.log" "$VM/apikey.json" "$VM/cookies.txt" "$VM"/install-*.log
+  rm -f "$VM/run.qcow2" "$VM/release" "$VM/console.log" "$VM/apikey.json" "$VM/cookies.txt" "$VM"/install-*.log
   # the backing file relative to the overlay where both share .cache/vm,
   # absolute for a slot
   local backing="base-$series.qcow2"
@@ -259,7 +267,7 @@ down() {
   if [ -f "$VM/proxy.pid" ] && kill -0 "$(cat "$VM/proxy.pid")" 2>/dev/null; then
     kill "$(cat "$VM/proxy.pid")"; echo "proxy stopped"
   fi
-  rm -f "$VM/qemu.pid" "$VM/proxy.pid" "$VM/proxy.release" "$VM/run.qcow2" "$VM/apikey.json" "$VM/cookies.txt" \
+  rm -f "$VM/qemu.pid" "$VM/proxy.pid" "$VM/proxy.release" "$VM/release" "$VM/run.qcow2" "$VM/apikey.json" "$VM/cookies.txt" \
     "$VM/plugins-installed.txt" "$VM/plugins-failed.txt" "$VM/state.env"
 }
 
@@ -422,7 +430,7 @@ update() {
   case "$now" in
     # the release or a hotfix of it: a suffix that starts with neither a
     # digit nor a dot (pkgrepo.ReleaseOf: _1, p1, p1_2, ...)
-    "$target"|"$target"[!0-9.]*) echo "VM runs $now" ;;
+    "$target"|"$target"[!0-9.]*) echo "VM runs $now"; echo "$target" > "$VM/release" ;;
     *) die "update ended at $now, expected $target (log: $(jq -r '.log // ""' <<<"${st:-}" | tail -3))" ;;
   esac
 }
