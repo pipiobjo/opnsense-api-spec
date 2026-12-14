@@ -755,3 +755,22 @@ func TestRestoreCoupledFields(t *testing.T) {
 		t.Errorf("left %v, entry %v", left, cur)
 	}
 }
+
+// TestHostnameListVectors: a list of host names gets a probe that only
+// each_element refuses (a later element no branch accepts).
+func TestHostnameListVectors(t *testing.T) {
+	verdict := func(each bool) (bool, bool) {
+		for _, v := range formatVectors(&model.Format{Kind: model.FormatHostname, EachElement: each}, &model.List{Separator: ","}) {
+			if v.value == host1+",ct..example.com" {
+				return v.accept, true
+			}
+		}
+		return false, false
+	}
+	if a, ok := verdict(false); !ok || !a {
+		t.Errorf("up to 26.7.10 the result carries over: accepted %v, probed %v", a, ok)
+	}
+	if a, ok := verdict(true); !ok || a {
+		t.Errorf("each_element: refused %v, probed %v", !a, ok)
+	}
+}

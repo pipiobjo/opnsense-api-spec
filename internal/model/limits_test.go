@@ -281,3 +281,25 @@ func TestGoSearch(t *testing.T) {
 		t.Error("the converted filter does not select as preg_match")
 	}
 }
+
+// TestHostnameEachElement: HostnameField resets its result per list
+// element from 26.7.11 (each_element); the loops of 26.7.10 and 26.7.11 as
+// written upstream.
+func TestHostnameEachElement(t *testing.T) {
+	before := `$result = false;
+                $response = [];
+
+                foreach ($sender->iterateInput($data) as $value) {
+                    $orig = $value;`
+	after := `$response = [];
+
+                foreach ($sender->iterateInput($data) as $value) {
+                    $result = false;
+                    $orig = $value;`
+	if eachElement(before) {
+		t.Error("26.7.10: the result carries over to the next element")
+	}
+	if !eachElement(after) {
+		t.Error("26.7.11: every element is checked on its own")
+	}
+}

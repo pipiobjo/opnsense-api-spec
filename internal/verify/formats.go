@@ -97,6 +97,9 @@ func formatVectors(f *model.Format, list *model.List) []vector {
 		if list != nil {
 			add(ClaimFormat, host1+list.Separator+host2, true)
 			add(ClaimFormat, "ct 1"+list.Separator+host2, false)
+			// no branch sets the result for "ct..example.com": refused
+			// only when each element is checked on its own
+			add(ClaimFormat, host1+list.Separator+"ct..example.com", !f.EachElement)
 		}
 	case model.FormatMAC:
 		add(ClaimFormat, "02:00:00:00:00:01", true)

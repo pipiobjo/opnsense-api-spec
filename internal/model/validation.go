@@ -40,6 +40,7 @@ type Format struct {
 	DomainWildcard bool   `json:"domain_wildcard,omitempty"` // hostname: "*." before a name is accepted
 	ZoneRoot       bool   `json:"zone_root,omitempty"`       // hostname: "@", and "@." before a name, are accepted
 	DNSName        bool   `json:"dns_name,omitempty"`        // hostname: labels of any characters (a DNS name), not only host names
+	EachElement    bool   `json:"each_element,omitempty"`    // hostname: every list element is checked on its own
 	PortOptional   bool   `json:"port_optional,omitempty"`   // ip-port: the address alone is accepted
 	Hostname       bool   `json:"hostname,omitempty"`        // ip-port: a host name instead of an IPv4 address
 	// port: Any (with Services) is "any"; Services the service names
@@ -128,7 +129,8 @@ var checkers = map[string]*checker{
 		"fde8364893b9d1be", "25.7, 26.1", "745ef3e1267a4c3f", "26.7"),
 		apply: networkFormat},
 	baseNS + "hostnamefield": {deps: []string{baseNS + "basesetfield::iterateinput"}, forms: forms(
-		"df6a44ded55114a0", "25.7-26.1.5", "e565b72a3ace9c6f", "26.1.6-26.7"),
+		"df6a44ded55114a0", "25.7-26.1.5", "e565b72a3ace9c6f", "26.1.6-26.7.10",
+		"ad7b8fecf7ce8069", "26.7.11 (the result is reset per list element)"),
 		apply: hostnameFormat},
 	baseNS + "macaddressfield": {deps: []string{baseNS + "basesetfield::iterateinput"}, forms: forms("659dabc5d8f851a5", "25.7-26.7"),
 		apply: func(_ settings, l *Limits) error { l.Format = &Format{Kind: FormatMAC}; return nil }},
@@ -394,9 +396,18 @@ func hostnameFormat(s settings, l *Limits) error {
 		HostWildcard:   s.flag("HostWildcardAllowed", "internalHostWildcardAllowed", false),
 		DomainWildcard: s.flag("FqdnWildcardAllowed", "internalFqdnWildcardAllowed", false),
 		ZoneRoot:       s.flag("ZoneRootAllowed", "internalZoneRootAllowed", false),
-		DNSName:        s.flag("IsDNSName", "internalIsDNSName", false)}
+		DNSName:        s.flag("IsDNSName", "internalIsDNSName", false),
+		EachElement:    eachElement(s.t.code[s.class])}
 	return nil
 }
+
+// resetPerElementRe: the loop over the elements starts by setting
+// $result = false (from 26.7.11); before, $result is set once before the
+// loop, and after a valid element a later one is refused only where a
+// branch sets $result again.
+var resetPerElementRe = regexp.MustCompile(`foreach\s*\(\s*\$sender->iterateInput\(\$data\)\s*as\s*\$value\s*\)\s*\{\s*\$result\s*=\s*false\s*;`)
+
+func eachElement(code string) bool { return resetPerElementRe.MatchString(code) }
 
 func ipPortFormat(s settings, l *Limits) error {
 	f := &Format{Kind: FormatIPPort,

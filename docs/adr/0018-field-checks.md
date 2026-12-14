@@ -154,3 +154,14 @@ each series (`tools/parallel.sh`, 12 VMs, 594 s wall time, 2026-11-28):
   affected port field variants without limits and with
   `validation-unknown`, and the client replayed all 36,318 published
   probes in agreement.
+- 26.7.11 (issue #22, 2026-12-13): `HostnameField` resets its result per
+  list element (form `ad7b8fecf7ce8069`). The decision 8 run refuted the
+  assumed earlier form on the setup wizard (`/api/core/initial_setup/set`
+  accepts `domain` and does not store it, so the probe read back another
+  value). Reviewed and added to the table; the new behaviour is published
+  as `each_element`, read from the loop as `range_spaces` is, so the data
+  of earlier releases is unchanged. A list probe (a valid name, then
+  `ct..example.com`, which no branch accepts) tells the two forms apart.
+  Throwaway VM, core, 2026-12-14: on 26.7.11p1 the probe was refused on 5
+  endpoints (6 probes), all as predicted, no form refuted, no mismatch. On 26.1.11 (form `e565b72a3ace9c6f`) the
+  same 6 probes were accepted, as predicted, no mismatch.
