@@ -77,9 +77,11 @@ const (
 	// (model-validation) and no context of other values was found in
 	// which its own values decide: no verdict about the field
 	OutcomeExplained Outcome = "explained"
-	// judged otherwise, on a field whose limits assume a code form nobody
-	// reviewed (Probe.Forms): the assumption is wrong, not the run; the
-	// form is refuted (ADR 0018) and the field's limits are not published
+	// accepted where the data predicts refused or the reverse, on a field
+	// whose limits assume a code form nobody reviewed (Probe.Forms): the
+	// assumption is wrong, not the run; the form is refuted (ADR 0018) and
+	// the field's limits are not published. A value read back otherwise
+	// does not refute: it says nothing about what the class accepts
 	OutcomeRefutes Outcome = "refutes"
 )
 
@@ -681,9 +683,12 @@ func probeRun(t target, fields []probeField) (done []Probe, findings, explained,
 				reasons["expected ("+string(g.Code)+"): "+g.Detail] = true
 				done[i].Outcome = OutcomeExplained
 			}
-		} else if len(p.Forms) > 0 && (p.Outcome == OutcomeContradicted || p.Outcome == OutcomeNotReadBack) {
+		} else if len(p.Forms) > 0 && p.Outcome == OutcomeContradicted {
 			// the data assumed what an unreviewed form checks; the
-			// firewall shows the assumption wrong
+			// firewall shows the assumption wrong. A value accepted as
+			// predicted but read back otherwise is no verdict on what the
+			// class accepts (an endpoint that does not store, ADR 0018):
+			// it is judged as on a reviewed form
 			to = &explained
 			reasons["unreviewed form refuted (ADR 0018): "+strings.Join(p.Forms, ", ")] = true
 			done[i].Outcome = OutcomeRefutes

@@ -102,10 +102,10 @@ the form (`unreviewed`), and the contract test decides:
 | The probes | Published | Issue |
 |---|---|---|
 | confirm the form (every claim judged as predicted at least once, none otherwise) | the limits, with `unreviewed` naming the form | none |
-| never judge some claim (all its probes explained or rejected for other fields) | no limits, gap `validation-unknown` | none |
-| refute it (one value judged otherwise) | no limits, gap `validation-unknown` | `needs-you`, naming form, release and the value |
+| never judge some claim (all its probes explained, rejected for other fields, or accepted and read back otherwise) | no limits, gap `validation-unknown` | none |
+| refute it (one value accepted where the form predicts refused, or the reverse) | no limits, gap `validation-unknown` | `needs-you`, naming form, release and the value |
 
-Nothing fails in any case. The index lists each tested release's forms and
+Nothing fails because of the form. The index lists each tested release's forms and
 their state (`unreviewed_forms`). A refuted form is the one to review
 first; a confirmed one when a session is held anyway. To review:
 

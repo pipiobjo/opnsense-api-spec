@@ -652,6 +652,40 @@ func TestProbeRunRefutesUnreviewedForm(t *testing.T) {
 	}
 }
 
+// A value accepted as predicted but read back otherwise says nothing about
+// what a field class accepts (the setup wizard does not store what it
+// accepts): it neither refutes nor confirms an unreviewed form, and the run
+// judges it as on a reviewed form.
+func TestProbeRunNotReadBackDoesNotRefuteForm(t *testing.T) {
+	const form = "IntegerField 0123456789abcdef"
+	unreviewed := probeModel()
+	unreviewed.Children[0].Children[1].Rules.Unreviewed = []string{form}
+	o := honest()
+	o.readAs = map[string]string{"general.port": "7"}
+	r := run(t, o, unreviewed)
+	notRead := 0
+	for _, p := range r.Probes {
+		if p.Outcome == OutcomeRefutes {
+			t.Errorf("%+v: not read back must not refute the form", p)
+		}
+		if p.Field == "general.port" && p.Outcome == OutcomeNotReadBack {
+			notRead++
+		}
+	}
+	if notRead == 0 {
+		t.Fatalf("no probe of general.port read back otherwise: %+v", r.Probes)
+	}
+	if e := Forms(nil, []*Result{r})[form]; len(e.Refuted) != 0 {
+		t.Errorf("evidence: %+v", e)
+	}
+	o = honest()
+	o.readAs = map[string]string{"general.port": "7"}
+	reviewed := run(t, o, probeModel())
+	if r.Status != reviewed.Status || strings.Contains(strings.Join(r.Findings, " "), "unreviewed form refuted") {
+		t.Errorf("status %s (reviewed form: %s), findings %q", r.Status, reviewed.Status, r.Findings)
+	}
+}
+
 func TestFormEvidenceConfirmed(t *testing.T) {
 	probe := func(c Claim, o Outcome) Probe { return Probe{Field: "f", Claim: c, Outcome: o, Forms: []string{"X 1"}} }
 	for name, c := range map[string]struct {

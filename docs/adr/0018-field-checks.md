@@ -82,8 +82,13 @@ releases, silently.
    (decided by the user 2026-11-28). The generator describes it as the
    reviewed forms (the same reading of the code) and marks the limits
    with the form (`unreviewed`). The contract test's probes of those
-   fields carry the form; a contradiction refutes the form (outcome
-   `refutes`) instead of failing the run. The capability data keeps the
+   fields carry the form; a contradiction (a value accepted where the
+   form predicts refused, or the reverse) refutes the form (outcome
+   `refutes`) instead of failing the run. A value accepted as predicted
+   but read back otherwise is no verdict on the form: an endpoint that
+   does not store what it accepts says nothing about the field class. It
+   is judged as on a reviewed form, and a claim tried only that way
+   leaves the form unconfirmed. The capability data keeps the
    limits only for a form confirmed by every contract test that met it
    (each claim judged as predicted at least once, none otherwise); for
    any other form the fields carry `validation-unknown` and their probes
@@ -165,3 +170,11 @@ each series (`tools/parallel.sh`, 12 VMs, 594 s wall time, 2026-11-28):
   Throwaway VM, core, 2026-12-14: on 26.7.11p1 the probe was refused on 5
   endpoints (6 probes), all as predicted, no form refuted, no mismatch. On 26.1.11 (form `e565b72a3ace9c6f`) the
   same 6 probes were accepted, as predicted, no mismatch.
+- From 2026-12-14 (user decision, after issue #22) a value accepted as
+  predicted but read back otherwise no longer refutes a form. In the core
+  run on 26.7.11 all 41 such probes came from two endpoints that do not
+  store what they accept (`/api/core/initial_setup/set` 19,
+  `/api/interfaces/assignment/setItem` 22). Throwaway VM, 26.7.11p1, with
+  the HostnameField form taken out of the table for the test: 261 probes
+  agreed, 3 not read back (the wizard), no form refuted, no mismatch, the
+  wizard's field probes a known gap as with the reviewed form.
