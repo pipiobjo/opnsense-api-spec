@@ -279,6 +279,9 @@ func (r *renderer) operation(e *ir.Endpoint, v variant, method string) M {
 	if e.Source == ir.SourceSignature {
 		kind = ir.KindCustom // only the signature is known: never type it
 	}
+	if e.Creates && len(v.params) == 0 {
+		kind = ir.KindItemAdd // without the uuid this set adds an entry
+	}
 	switch kind {
 	case ir.KindModelGet:
 		op["summary"] = "Get all settings of the model"
@@ -736,7 +739,7 @@ func (r *renderer) runtimeRequired(rel *ir.Release) {
 		return
 	}
 	for _, e := range rel.Endpoints {
-		if e.Kind != ir.KindItemAdd || e.Model == "" {
+		if e.Kind != ir.KindItemAdd && !e.Creates || e.Model == "" {
 			continue
 		}
 		for _, res := range r.verByPath[e.Path] {

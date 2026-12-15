@@ -106,11 +106,11 @@ func listOrder(c *Client, f *family, uuid string) (bool, []string, []string) {
 		tried++
 		for _, pair := range pairs(candidates(ch, nil), ch.List.Separator) {
 			val := strings.Join(pair, ch.List.Separator)
-			code, v, raw, err := c.do("POST", f.set.Path+"/"+uuid, map[string]any{f.set.Wrapper: map[string]any{ch.Name: val}})
+			code, v, raw, err := c.do("POST", f.set.Path+"/"+uuid, map[string]any{f.set.Wrapper: setBody(f.set, map[string]string{ch.Name: val})})
 			if err != nil || code != 200 {
 				return false, []string{fmt.Sprintf("set %s for the list order: HTTP %d %s", ch.Name, code, trunc(raw))}, nil
 			}
-			if asMap(v)["result"] != "saved" {
+			if !stored(f.set, asMap(v)) {
 				continue // value rejected; next pair
 			}
 			code, _, raw, err = c.do("GET", f.get.Path+"/"+uuid, nil)

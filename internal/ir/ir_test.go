@@ -279,3 +279,36 @@ func TestApplyFromServiceClass(t *testing.T) {
 		t.Errorf("named after the model: %v", m)
 	}
 }
+
+// A set that adds without its uuid serves as its list's add, unless the
+// list has one; the fields its action fills are marked on the model, and
+// what an overridden save() assigns is computed for the settings set only.
+func TestSetThatAdds(t *testing.T) {
+	m := &model.Model{Class: `OPNsense\Demo\Demo`, Root: &model.Node{Kind: model.KindContainer, Children: []*model.Node{
+		{Name: "hosts", Kind: model.KindContainer, Children: []*model.Node{{Name: "host", Kind: model.KindArray, Children: []*model.Node{
+			{Name: "key", Kind: model.KindField, Type: "TextField", Required: true}, {Name: "name", Kind: model.KindField, Type: "TextField"}}}}}}}}
+	const ctl = `OPNsense\Demo\Api\SettingsController`
+	set := &controller.Action{Name: "setHost", DeclaredIn: ctl, Lines: 9, Params: []controller.Param{{Name: "uuid", Optional: true}},
+		Calls: []controller.BaseCall{{Func: "setBase", Key: "host", Path: "hosts.host", Legacy: true, Creates: true, Fills: []string{"key"}}}}
+	eps := Build([]*model.Model{m}, []*controller.Controller{{Class: ctl, Module: "demo", Name: "settings", ModelClass: m.Class, ModelName: "demo",
+		Hooks: []string{"save"}, SaveSets: []string{"general.enabled"},
+		Actions: []*controller.Action{set, {Name: "set", DeclaredIn: baseModelCtl}}}})
+	for _, e := range eps {
+		if want := map[Kind][]string{KindModelSet: {"general.enabled"}}[e.Kind]; !slices.Equal(e.Computed, want) {
+			t.Errorf("%s computed %v, want %v", e.Path, e.Computed, want)
+		}
+	}
+	if n := m.Find("hosts.host"); !n.Children[0].EmptyFilled || n.Children[1].EmptyFilled {
+		t.Error("only the filled field is marked")
+	}
+	all := WithAdds(eps)
+	if len(all) != len(eps)+1 {
+		t.Fatalf("%d endpoints, want one more than %d", len(all), len(eps))
+	}
+	if add := all[len(all)-1]; add.Kind != KindItemAdd || add.Path != "/api/demo/settings/setHost" || len(add.Params) != 0 || add.Action != "addHost" {
+		t.Errorf("add: %+v", add)
+	}
+	if again := WithAdds(all); len(again) != len(all) {
+		t.Error("a list with an add gets no second one")
+	}
+}

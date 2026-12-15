@@ -109,7 +109,7 @@ func cycleFamilies(rel *ir.Release, models map[string]*model.Model, packages map
 	groups := map[string][]*ir.Endpoint{}
 	gets := map[string][]*ir.Endpoint{}
 	searches := map[string][]*ir.Endpoint{}
-	for _, e := range rel.Endpoints {
+	for _, e := range ir.WithAdds(rel.Endpoints) {
 		if e.ModelPath == "" || e.Source != ir.SourceBaseCall || !packages[e.Package] {
 			continue
 		}
@@ -260,11 +260,12 @@ func (w *writer) add(f *family, extra *need, depth int) *added {
 			c.schema(f.add, "POST", f.add.Path, v)
 		}
 		out, _ := v.(map[string]any)
-		if id, _ := out["uuid"].(string); out["result"] == "saved" && id != "" {
+		saved, _ := f.add.Answer.Judge(out)
+		if id, _ := out["uuid"].(string); saved && id != "" {
 			res.uuid, res.body = id, body
 			return res
 		}
-		if out["result"] == "saved" && before != nil {
+		if saved && before != nil {
 			var fresh []string
 			for id := range searchIDs(c, f) {
 				if !before[id] {
@@ -444,37 +445,8 @@ func (w *writer) cycle(f *family) *Result {
 	r.Findings = append(r.Findings, fs...)
 	r.ReturnedBySearch = shown
 
-	setRefused := false     // the set's own code refused the change with a message
-	var changedField string // the field the update step changed
 	// change one field and read it back
-	if f.set == nil {
-		r.Notes = append(r.Notes, "update not tested (no set endpoint)")
-	} else if fld, val := changeable(f.entry, body, a.chosen); fld == "" {
-		r.Notes = append(r.Notes, "update not tested (no field to change)")
-	} else {
-		changedField = fld
-		code, v, raw, err := c.do("POST", f.set.Path+"/"+uuid, map[string]any{f.set.Wrapper: map[string]any{fld: val}})
-		res, _ := v.(map[string]any)
-		switch {
-		case err != nil || code != 200:
-			r.Findings = append(r.Findings, fmt.Sprintf("set: HTTP %d %s", code, trunc(raw)))
-			setRefused = err == nil && asMap(v)["errorMessage"] != nil
-		case res["result"] != "saved" && res["validations"] != nil:
-			// the changed value broke a rule involving other fields; this
-			// says nothing about the endpoint, but update is not verified
-			r.Notes = append(r.Notes, fmt.Sprintf("update not tested (%s=%q rejected: %s)", fld, val, trunc(raw)))
-		case res["result"] != "saved":
-			r.Findings = append(r.Findings, "set "+fld+": "+trunc(raw))
-		default:
-			c.schema(f.set, "POST", f.set.Path+"/{uuid}", v)
-			r.Steps = append(r.Steps, "set")
-			if fs := readBack(c, f.get, uuid, map[string]any{fld: val}, "set"); len(fs) > 0 {
-				r.Findings = append(r.Findings, fs...)
-			} else {
-				r.Steps = append(r.Steps, "read-back-set")
-			}
-		}
-	}
+	changedField, setRefused := updateStep(c, f, uuid, a, r)
 
 	// a list field written out of sorted order reads back in that order
 	if f.set != nil {
@@ -499,13 +471,13 @@ func (w *writer) cycle(f *family) *Result {
 		// e.g. interface assignments: "Interface locked, unset lock first
 		// before removal"; lock defaults to 1. Clients must unlock first.
 		if c2, v2, _, _ := c.do("POST", f.set.Path+"/"+uuid, map[string]any{f.set.Wrapper: map[string]any{"lock": "0"}}); c2 == 200 {
-			if res2, _ := v2.(map[string]any); res2["result"] == "saved" {
+			if res2, _ := v2.(map[string]any); stored(f.set, res2) {
 				r.Notes = append(r.Notes, "delete refused while lock=1 (the default); deleted after setting lock=0")
 				code, v, raw, err = c.do("POST", f.del.Path+"/"+uuid, map[string]any{})
 			}
 		}
 	}
-	if res, _ := v.(map[string]any); (err != nil || code != 200 || res["result"] != "deleted") && changedField != "" && !gap.Has(f.del.Gaps, gap.ResultNotReturned) {
+	if (err != nil || code != 200 || !deleted(f.del, asMap(v))) && changedField != "" && !gap.Has(f.del.Gaps, gap.ResultNotReturned) {
 		// e.g. cron: a job whose origin is no longer "cron" counts as
 		// registered by another service and cannot be deleted. Writing the
 		// entry back as added shows whether the changes (the update step,
@@ -518,7 +490,7 @@ func (w *writer) cycle(f *family) *Result {
 			}
 		}
 		if left := restore(entryTarget(c, f.get, f.set, uuid), back); len(left) == 0 {
-			if c3, v3, raw3, err3 := c.do("POST", f.del.Path+"/"+uuid, map[string]any{}); err3 == nil && c3 == 200 && asMap(v3)["result"] == "deleted" {
+			if c3, v3, raw3, err3 := c.do("POST", f.del.Path+"/"+uuid, map[string]any{}); err3 == nil && c3 == 200 && deleted(f.del, asMap(v3)) {
 				r.Notes = append(r.Notes, fmt.Sprintf("delete refused after the entry was changed (%s; the update step changed %s); deleted after writing it back", trunc(raw), changedField))
 				code, v, raw, err = c3, v3, raw3, err3
 			}
@@ -530,7 +502,7 @@ func (w *writer) cycle(f *family) *Result {
 		r.Findings = append(r.Findings, fmt.Sprintf("del: HTTP %d %s", code, trunc(raw)))
 	case gap.Has(f.del.Gaps, gap.ResultNotReturned) && len(raw) == 0:
 		r.Steps = append(r.Steps, "del") // empty answer, as the spec says
-	case res["result"] != "deleted":
+	case !deleted(f.del, res):
 		r.Findings = append(r.Findings, "del: "+trunc(raw))
 	default:
 		c.schema(f.del, "POST", f.del.Path+"/{uuid}", v)
@@ -554,6 +526,75 @@ func (w *writer) cycle(f *family) *Result {
 		r = knownGap(r, f.get)
 	}
 	return r
+}
+
+// updateStep changes one field of the entry and reads it back, and notes
+// the outcome in r. It returns the field changed, and whether the set's own
+// code refused the change with a message (an error page, not validations).
+func updateStep(c *Client, f *family, uuid string, a *added, r *Result) (field string, refused bool) {
+	if f.set == nil {
+		r.Notes = append(r.Notes, "update not tested (no set endpoint)")
+		return "", false
+	}
+	changes := changeable(f.entry, a.body, a.chosen, f.set)
+	if len(changes) == 0 {
+		r.Notes = append(r.Notes, "update not tested (no field to change)")
+		return "", false
+	}
+	var rejected string
+	for _, ch := range changes {
+		code, v, raw, err := c.do("POST", f.set.Path+"/"+uuid, map[string]any{f.set.Wrapper: setBody(f.set, map[string]string{ch.field: ch.value})})
+		res := asMap(v)
+		switch {
+		case err != nil || code != 200:
+			r.Findings = append(r.Findings, fmt.Sprintf("set: HTTP %d %s", code, trunc(raw)))
+			return ch.field, err == nil && res["errorMessage"] != nil
+		case !stored(f.set, res) && res["validations"] != nil:
+			// the changed value broke a rule involving other fields; this
+			// says nothing about the endpoint: try the next field
+			rejected = fmt.Sprintf("%s=%q rejected: %s", ch.field, ch.value, trunc(raw))
+			continue
+		case !stored(f.set, res):
+			r.Findings = append(r.Findings, "set "+ch.field+": "+trunc(raw))
+			return ch.field, false
+		}
+		c.schema(f.set, "POST", f.set.Path+"/{uuid}", v)
+		r.Steps = append(r.Steps, "set")
+		if fs := readBack(c, f.get, uuid, map[string]any{ch.field: ch.value}, "set"); len(fs) > 0 {
+			r.Findings = append(r.Findings, fs...)
+		} else {
+			r.Steps = append(r.Steps, "read-back-set")
+		}
+		return ch.field, false
+	}
+	r.Notes = append(r.Notes, "update not tested ("+rejected+")")
+	return "", false
+}
+
+// setBody is the object a set sends: the values, and what the resource's
+// sample says every change needs.
+func setBody(set *ir.Endpoint, vals map[string]string) map[string]any {
+	body := map[string]any{}
+	if s := samples[resourceID(set)]; s != nil {
+		for p, v := range s.Set {
+			assign(body, p, v)
+		}
+	}
+	for p, v := range vals {
+		assign(body, p, v)
+	}
+	return body
+}
+
+// stored and deleted: what a write's answer says (controller.Answer).
+func stored(e *ir.Endpoint, resp map[string]any) bool {
+	saved, _ := e.Answer.Judge(resp)
+	return saved
+}
+
+func deleted(e *ir.Endpoint, resp map[string]any) bool {
+	gone, _ := e.Answer.JudgeDelete(resp)
+	return gone
 }
 
 // readBack gets the entry and compares every sent field (write form).
@@ -621,35 +662,64 @@ func sameValue(a, b string) bool {
 	return strings.Join(as, ",") == strings.Join(bs, ",")
 }
 
-// changeable picks a field for the set step and a new value that satisfies
-// the field's mask: the description first, else another field we chose.
-func changeable(entry *model.Node, body map[string]any, chosen map[string]bool) (string, string) {
-	var order []string
+// change is one field and a new value for the set step.
+type change struct{ field, value string }
+
+// maxChanges bounds the changes the set step tries: a value may break a
+// rule involving other fields (a page's content is required without a
+// redirect), then the next field shows whether the list can be changed.
+const maxChanges = 6
+
+// changeable lists fields for the set step, each with a new value that
+// satisfies the field's mask: the description first, then the other fields
+// we chose, then any other field of the entry that stores what it is sent
+// (switches first: both of their values are valid).
+func changeable(entry *model.Node, body map[string]any, chosen map[string]bool, set *ir.Endpoint) []change {
+	var order, rest, switches, others []string
 	for _, name := range []string{"description", "descr"} {
 		if chosen[name] {
 			order = append(order, name)
 		}
 	}
-	var rest []string
 	for f := range chosen {
-		if f != "description" && f != "descr" && !strings.Contains(f, ".") {
+		if !slices.Contains(order, f) && !strings.Contains(f, ".") {
 			rest = append(rest, f)
 		}
 	}
+	if entry != nil {
+		for _, ch := range entry.Children {
+			if ch.Kind != model.KindField || chosen[ch.Name] || ch.Volatile || ch.ServerSet() || len(ch.Gaps) > 0 {
+				continue
+			}
+			if ch.BaseType == "BooleanField" {
+				switches = append(switches, ch.Name)
+			} else {
+				others = append(others, ch.Name)
+			}
+		}
+	}
 	sort.Strings(rest)
-	for _, f := range append(order, rest...) {
+	sort.Strings(switches)
+	sort.Strings(others)
+	var out []change
+	for _, f := range slices.Concat(order, rest, switches, others) {
+		_, forced := set.Forced[f]
 		n := node(entry, f)
-		if n.WriteOnly() {
+		if n.WriteOnly() || forced || slices.Contains(set.Computed, f) || slices.Contains(set.Transformed, f) {
 			continue
 		}
 		cur, _ := lookup(body, f).(string)
 		for _, cand := range candidates(n, nil) {
 			if cand != cur {
-				return f, cand
+				out = append(out, change{f, cand})
+				break
 			}
 		}
+		if len(out) == maxChanges {
+			break
+		}
 	}
-	return "", ""
+	return out
 }
 
 func notRequiredInModel(entry *model.Node, fields []string) []string {

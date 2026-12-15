@@ -265,3 +265,28 @@ func TestFilledFieldNotRequired(t *testing.T) {
 		t.Errorf("required on add: %v", w["required"])
 	}
 }
+
+// TestSetWithoutUUIDAdds: where a set adds an entry when it is called
+// without the uuid, that path is described as the add it is.
+func TestSetWithoutUUIDAdds(t *testing.T) {
+	rel, _ := build(t)
+	for _, e := range rel.Endpoints {
+		if e.Path == "/api/demo/settings/setHost" {
+			e.Creates, e.Params = true, []controller.Param{{Name: "uuid", Optional: true}}
+		}
+	}
+	doc, _ := Render(rel)
+	b, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{"/api/demo/settings/setHost": "Add an entry", "/api/demo/settings/setHost/{uuid}": "Update an entry"} {
+		if s, _ := dig(t, out, "paths", path, "post", "summary").(string); !strings.HasPrefix(s, want) {
+			t.Errorf("%s: %q", path, s)
+		}
+	}
+}

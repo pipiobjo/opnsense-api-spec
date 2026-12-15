@@ -91,7 +91,25 @@ set on a resource that has add and delete was not checked either.
   and set get the gap `custom-logic` also when the action itself is thin.
   A set such code refuses with a message is a known gap in the write cycle.
 - os-tinc (its set also adds, without an own address) and the adds that
-  answer the service reload stay custom.
+  answer the service reload stay custom (typed since
+  0.24.0, below).
+
+## Update 2026-12-15 (generator 0.24.0)
+
+- A set that adds an entry when it is called without the uuid (os-tinc) is
+  the list's add as well: the IR marks it `creates`, the capability data
+  lists `add` with the same path and no parameter.
+- Adds, sets and deletes that answer with the output of their service's
+  reload (os-udpbroadcastrelay, os-ftp-proxy), and deletes that answer
+  "saved" (os-tinc), are typed with `answer`
+  ([ADR 0028](0028-write-answers.md)).
+- A controller without `$internalModelClass` (os-ftp-proxy) takes the one
+  model class its hand-written actions instantiate.
+- Fields such an action fills when they are stored empty (os-tinc's key
+  pair) are `empty_filled`, as if the field type did it.
+- Unwritten lists of 26.7.11: 14 -> 10. Left are five of os-relayd (the
+  list is a path parameter), two of os-nginx (written inside another
+  entry), and three the system fills.
 
 ## Evidence
 

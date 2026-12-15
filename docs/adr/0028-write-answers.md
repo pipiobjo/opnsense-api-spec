@@ -1,4 +1,4 @@
-# 0028: How an own set action reports success
+# 0028: How a write with its own code reports success
 
 Status: implemented (2026-12-15)
 
@@ -27,6 +27,13 @@ unknown outcome:
   the values back, as for every other write. The answer alone confirms
   nothing.
 
+
+Since generator 0.24.0 hand-written item actions carry it too
+([ADR 0025](0025-hand-written-item-actions.md)): those that store the entry
+and answer with the output of the service reload (no `saved`), and deletes
+that answer "saved". Without `answer` an add or set answers "saved", a
+delete "deleted". "not found" never means stored or deleted.
+
 ## Consequences
 
 - A consumer that ignores `answer` takes a successful write for an unknown
@@ -36,5 +43,5 @@ unknown outcome:
 
 ## Evidence
 
-The rule matches these two actions and no other in 25.7.11, 26.1.11 and
+The rule for settings matches these two actions and no other in 25.7.11, 26.1.11 and
 26.7.11 (core and all plugins).

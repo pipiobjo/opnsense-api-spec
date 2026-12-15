@@ -503,7 +503,7 @@ func (d *Doc) add(hash string, f *fragment.Fragment) {
 	groups := map[string][]cand{}
 	kinds := map[string]string{}
 	var loose []*ir.Endpoint
-	for _, e := range f.Endpoints {
+	for _, e := range ir.WithAdds(f.Endpoints) {
 		id, kind, op := ResourceID(e)
 		if id == "" || kind == "settings" && e.Wrapper == "" {
 			// a settings operation whose root key is not derived is an

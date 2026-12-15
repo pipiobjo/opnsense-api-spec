@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pipiobjo/opnsense-api-spec/internal/ir"
 	"github.com/pipiobjo/opnsense-api-spec/internal/model"
 )
 
@@ -33,6 +34,7 @@ func TestSamples(t *testing.T) {
 		"monit/settings": `OPNsense\Monit\Monit`, "openvpn/instances": `OPNsense\OpenVPN\OpenVPN`, "caddy/reverse_proxy": `OPNsense\Caddy\Caddy`,
 		"nginx/settings": `OPNsense\Nginx\Nginx`, "radsecproxy/tls": `OPNsense\RadSecProxy\RadSecProxy`, "beats/settings": `OPNsense\Beats\Filebeat`,
 		"cloudflared/settings": `OPNsense\Cloudflared\Cloudflared`, "helloworld/settings": `OPNsense\HelloWorld\HelloWorld`,
+		"trust/cert": `OPNsense\Trust\Cert`, "zerotier/network": `OPNsense\Zerotier\Zerotier`,
 		"tor/general": `OPNsense\Tor\General`, "wazuhagent/settings": `OPNsense\WazuhAgent\WazuhAgent`,
 	}
 	models := map[string]*model.Model{}
@@ -50,8 +52,8 @@ func TestSamples(t *testing.T) {
 	address := regexp.MustCompile(`\d+\.\d+\.\d+\.\d+|[0-9a-f]+:[0-9a-f:]*::[0-9a-f]*`)
 	for _, id := range slices.Sorted(maps.Keys(samples)) {
 		s := samples[id]
-		if s.Why == "" || len(s.Values) == 0 && len(s.Needs) == 0 {
-			t.Errorf("%s: no reason or no values", id)
+		if s.Why == "" || len(s.Values)+len(s.Set)+len(s.Needs)+len(s.Settings) == 0 {
+			t.Errorf("%s: no reason or nothing to write", id)
 		}
 		for k, v := range s.Values {
 			for _, a := range address.FindAllString(v, -1) {
@@ -96,5 +98,45 @@ func TestApplySample(t *testing.T) {
 	}
 	if _, sent := r.Sample["iface"]; sent {
 		t.Errorf("omitted field sent: %v", r.Sample)
+	}
+}
+
+// A change the firewall refuses for other fields says nothing about the
+// set: the next field is tried, also one the add did not choose.
+func TestUpdateTriesNextField(t *testing.T) {
+	f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN"}, rejectOnly: "description"}
+	if r := hostCycle(t, f); r.Status != StatusOK || !slices.Contains(r.Steps, "read-back-set") {
+		t.Errorf("status %s, steps %v, notes %v", r.Status, r.Steps, r.Notes)
+	}
+	entry := &model.Node{Kind: model.KindArray, Children: []*model.Node{
+		{Name: "port", Kind: model.KindField, Type: "IntegerField", BaseType: "IntegerField"},
+		{Name: "state", Kind: model.KindField, Type: "BooleanField", BaseType: "BooleanField", Volatile: true},
+		{Name: "enabled", Kind: model.KindField, Type: "BooleanField", BaseType: "BooleanField"},
+		{Name: "forced", Kind: model.KindField, Type: "BooleanField", BaseType: "BooleanField"}}}
+	got := changeable(entry, map[string]any{"enabled": "1"}, nil, &ir.Endpoint{Computed: []string{"forced"}})
+	if len(got) != 2 || got[0] != (change{"enabled", "0"}) || got[1].field != "port" {
+		t.Errorf("changes %v", got)
+	}
+}
+
+// What a sample says every change needs goes with every set.
+func TestSampleSet(t *testing.T) {
+	const id = "x/settings#hosts.host"
+	newF := func() *fakeInstance {
+		return &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN"}, needOnSet: "action"}
+	}
+	if r := hostCycle(t, newF()); slices.Contains(r.Steps, "set") {
+		t.Fatalf("the instance must refuse a set without the field: %v", r.Steps)
+	}
+	samples[id] = &sample{Set: map[string]string{"action": "manual"}}
+	defer delete(samples, id)
+	f := newF()
+	if r := hostCycle(t, f); r.Status != StatusOK || !slices.Contains(r.Steps, "read-back-set") {
+		t.Errorf("status %s, steps %v, findings %v", r.Status, r.Steps, r.Findings)
+	}
+	for _, s := range f.setSent {
+		if s["action"] != "manual" {
+			t.Errorf("set sent without it: %v", s)
+		}
 	}
 }

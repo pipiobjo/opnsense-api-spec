@@ -27,6 +27,7 @@ type sample struct {
 	Resource string            `json:"resource"`
 	Values   map[string]string `json:"values"`
 	Omit     []string          `json:"omit"`
+	Set      map[string]string `json:"set"` // sent with every change of an entry
 	Needs    []need            `json:"needs"`
 	Settings []struct {
 		Resource string            `json:"resource"`
@@ -195,7 +196,7 @@ func (w *writer) setSettings(id string, vals map[string]string) (func() []string
 // (root: the entry, or the whole model of settings).
 func (s *sample) unknownFields(root *model.Node) []string {
 	var out []string
-	for _, k := range append(slices.Sorted(maps.Keys(s.Values)), s.Omit...) {
+	for _, k := range slices.Concat(slices.Sorted(maps.Keys(s.Values)), slices.Sorted(maps.Keys(s.Set)), s.Omit) {
 		if node(root, k) == nil {
 			out = append(out, k)
 		}

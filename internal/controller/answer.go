@@ -36,10 +36,23 @@ func (a *Answer) Judge(resp map[string]any) (saved, refused bool) {
 		return false, false
 	case v == a.Failed:
 		return false, true
+	case v == NotFound:
+		return false, false
 	case a.Saved == "":
 		return true, false
 	}
 	return v == a.Saved, false
+}
+
+// NotFound is what an item action answers for an entry that does not exist.
+const NotFound = "not found"
+
+// JudgeDelete is Judge for a delete: the base class answers "deleted".
+func (a *Answer) JudgeDelete(resp map[string]any) (deleted, refused bool) {
+	if a == nil {
+		a = &Answer{Key: "result", Saved: "deleted", Failed: "failed"}
+	}
+	return a.Judge(resp)
 }
 
 var (

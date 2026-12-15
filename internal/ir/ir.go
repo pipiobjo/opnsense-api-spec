@@ -22,7 +22,7 @@ import (
 // v<GeneratorVersion> (tools/ci/publish.sh).
 const (
 	GeneratorName    = "opnsense-api-spec"
-	GeneratorVersion = "0.23.0"
+	GeneratorVersion = "0.24.0"
 )
 
 // Source says how an endpoint description was derived.
@@ -93,6 +93,9 @@ type Endpoint struct {
 	// connections: uuid, org_uuid); read only, not stored. A field the
 	// action overwrites (a copy's sequence) is a field, not an add.
 	Adds []string `json:"adds,omitempty"`
+	// Creates: called without the uuid, this item set adds a new entry and
+	// serves as the list's add (WithAdds)
+	Creates bool `json:"creates,omitempty"`
 	// Answer: how a write says that it stored when it does not answer
 	// {"result": "saved"}
 	Answer     *controller.Answer `json:"answer,omitempty"`
@@ -222,6 +225,9 @@ func Build(models []*model.Model, ctls []*controller.Controller) []*Endpoint {
 				// e.g. os-stunnel: save() sets general.enabled from the
 				// services, whatever the request said
 				e.Gaps = append(e.Gaps, gap.New(gap.CustomSave, "%s overrides save; values may be changed or computed before they are stored", c.Class))
+				if e.Kind == KindModelSet {
+					e.Computed = append(e.Computed, c.SaveSets...)
+				}
 			}
 			if e.Model != "" && isMutation(e.Kind) {
 				e.Apply = ownApply[c.Class]
@@ -266,6 +272,22 @@ func ownKey(a *controller.Action, c *controller.Controller) string {
 		k = c.ModelName
 	}
 	return k
+}
+
+// markFilled notes on the entry fields of the list at path that the
+// firewall stores a value of its own for "": the controller does it, not
+// the field type, but for whoever writes the list it is the same.
+func markFilled(mdl *model.Model, path string, fields []string) {
+	if mdl == nil || len(fields) == 0 {
+		return
+	}
+	if n := mdl.Find(path); n != nil {
+		for _, c := range n.Children {
+			if slices.Contains(fields, c.Name) {
+				c.EmptyFilled = true
+			}
+		}
+	}
 }
 
 func isMutation(k Kind) bool {
@@ -458,6 +480,8 @@ func classify(e *Endpoint, c *controller.Controller, a *controller.Action, mdl *
 		}
 		e.Kind, e.Source = itemKinds[bc.Func], SourceBaseCall
 		e.ModelPath, e.Wrapper, e.Outer = bc.Path, bc.Key, bc.Outer
+		e.Answer, e.Creates = bc.Answer, bc.Creates
+		markFilled(mdl, bc.Path, bc.Fills)
 		if e.Kind == KindItemGet {
 			e.Adds = notFields(mdl, bc.Path, a.Adds)
 		}

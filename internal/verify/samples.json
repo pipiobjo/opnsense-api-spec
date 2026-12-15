@@ -1,5 +1,5 @@
 {
- "about": "Test values for objects whose valid combination no rule of the data gives (docs/testing.md). The write test uses them first; a field the firewall still refuses gets generated values. resource: as in the capability data. values: by field. omit: fields left out of the request. needs: an entry of another list created first; field gets its uuid, or the field named in use. settings: settings written before and restored after. '@offered' is the first option the firewall offers. Documentation addresses only.",
+ "about": "Test values for objects whose valid combination no rule of the data gives (docs/testing.md). The write test uses them first; a field the firewall still refuses gets generated values. resource: as in the capability data. values: by field. omit: fields left out of the request. set: sent with every change of an entry. needs: an entry of another list created first; field gets its uuid, or the field named in use. settings: settings written before and restored after. '@offered' is the first option the firewall offers. Documentation addresses only.",
  "samples": [
   {"resource": "firewall/one_to_one#onetoone.rule", "values": {"source_net": "192.0.2.0/24", "external": "198.51.100.0/24"},
    "why": "the firewall offers aliases for source_net, but type binat takes addresses only"},
@@ -7,7 +7,7 @@
    "why": "local-addr is stored in if or ipaddr; sending those too, empty, clears it"},
   {"resource": "interfaces/gre_settings#gre", "values": {"local-addr": "192.0.2.10", "remote-addr": "198.51.100.10", "tunnel-local-addr": "203.0.113.1", "tunnel-remote-addr": "203.0.113.2"}, "omit": ["if", "ipaddr"],
    "why": "as for gif"},
-  {"resource": "interfaces/vip_settings#vip", "values": {"interface": "lan", "mode": "ipalias", "network": "192.0.2.10/24"}, "omit": ["subnet", "subnet_bits"],
+  {"resource": "interfaces/vip_settings#vip", "values": {"interface": "lan", "mode": "ipalias", "network": "192.0.2.10/24"}, "omit": ["subnet", "subnet_bits"], "set": {"network": "192.0.2.10/24"},
    "why": "the controller splits network into subnet and subnet_bits, and get returns network only"},
   {"resource": "interfaces/vlan_settings#vlan", "values": {"if": "@offered", "tag": "100", "vlanif": "vlan0.100"},
    "why": "performValidation wants a device name that starts with vlan0"},
@@ -36,6 +36,8 @@
    "why": "a subdomain belongs to a wildcard domain"},
   {"resource": "nginx/settings#cache_path", "values": {"path": "/var/tmp/contracttest1"},
    "why": "the path must lie below /srv, /var, /tmp or /mnt"},
+  {"resource": "nginx/settings#errorpage", "set": {"pagecontent": "contracttest1"},
+   "why": "every change is checked for page content or a redirect in the request itself"},
   {"resource": "nginx/settings#naxsi_rule", "values": {"description": "contracttest1", "ruletype": "main", "identifier": "10000", "message": "contracttest1", "match_value": "contracttest1", "match_type": "id", "score": "8"},
    "why": "identifiers below 1000 are reserved; match_type id needs message, value and score"},
   {"resource": "nginx/settings#custom_policy", "values": {"name": "contracttest1", "value": "8"},
@@ -50,6 +52,10 @@
    "why": "required, empty by default"},
   {"resource": "tor/general", "values": {"logfilelevel": "notice", "sysloglevel": "notice"},
    "why": "the default notifications is none of the options (upstream)"},
-  {"resource": "wazuhagent/settings", "values": {"general.server_address": "192.0.2.10"}, "why": "required, empty by default"}
+  {"resource": "wazuhagent/settings", "values": {"general.server_address": "192.0.2.10"}, "why": "required, empty by default"},
+  {"resource": "trust/cert#cert", "set": {"action": "manual"},
+   "why": "without it every change issues the certificate again"},
+  {"resource": "zerotier/network#networks.network", "settings": [{"resource": "zerotier/settings", "values": {"enabled": "1"}}],
+   "why": "the delete is refused while the service is disabled"}
  ]
 }

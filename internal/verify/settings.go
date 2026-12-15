@@ -156,6 +156,8 @@ func settingsWriteBack(c *Client, get, set *ir.Endpoint, m *model.Model) *Result
 	if len(fields) == 0 {
 		fields = selectFields(m.Root, cur, "")
 	}
+	// what the controller sets itself is not the test's to write
+	fields = slices.DeleteFunc(fields, func(f plainValue) bool { return slices.Contains(set.Computed, f.path) })
 	if len(fields) == 0 {
 		r.Status, r.Findings = StatusSkipped, []string{"no plain field to write back (the model holds only entry lists or option fields)"}
 		return r

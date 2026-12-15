@@ -90,18 +90,21 @@ type fakeInstance struct {
 	// pinDel: delete is refused while the entry differs from what was
 	// added (cron: a job whose origin changed counts as another
 	// service's)
-	pinDel    bool
-	added     map[string]string
-	mu        sync.Mutex
-	entries   map[string]map[string]string
-	options   map[string]string // offered interface options; empty = none
-	dropOnSet string            // field the server silently ignores on set
-	setError  bool              // every set is refused by own code, HTTP 500 with a message
-	setGaps   []gap.Gap         // gaps of the set endpoint
-	rejectSet bool              // every set fails with a cross-field validation
-	needZone  bool              // hosts must refer to an existing zone
-	lockable  bool              // entries have lock=1 by default and refuse deletion while locked
-	zones     map[string]string // uuid -> name
+	pinDel     bool
+	added      map[string]string
+	mu         sync.Mutex
+	entries    map[string]map[string]string
+	options    map[string]string // offered interface options; empty = none
+	dropOnSet  string            // field the server silently ignores on set
+	setError   bool              // every set is refused by own code, HTTP 500 with a message
+	setGaps    []gap.Gap         // gaps of the set endpoint
+	rejectSet  bool              // every set fails with a cross-field validation
+	rejectOnly string            // a set of this field fails with a cross-field validation
+	needOnSet  string            // a set without this field is refused
+	setSent    []map[string]string
+	needZone   bool              // hosts must refer to an existing zone
+	lockable   bool              // entries have lock=1 by default and refuse deletion while locked
+	zones      map[string]string // uuid -> name
 	// props: the entries also have a write-only "secret" and an ordered
 	// list "servers" (separator ","); the flags break what the data says
 	props       bool
@@ -269,7 +272,14 @@ func (f *fakeInstance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(map[string]any{"result": "failed", "validations": map[string]any{"host.server": "does not match the other field"}})
 	case strings.HasPrefix(p, "/api/x/settings/setHost/"):
 		e := f.entries[strings.TrimPrefix(p, "/api/x/settings/setHost/")]
-		for k, v := range body() {
+		in := body()
+		f.setSent = append(f.setSent, in)
+		_, bad := in[f.rejectOnly]
+		if _, ok := in[f.needOnSet]; bad || f.needOnSet != "" && !ok {
+			reply(map[string]any{"result": "failed", "validations": map[string]any{"host.server": "does not match the other field"}})
+			return
+		}
+		for k, v := range in {
 			if k != f.dropOnSet {
 				e[k] = v
 			}

@@ -48,6 +48,13 @@ type BaseCall struct {
 	// entry's uuid.
 	Legacy bool `json:"legacy,omitempty"`
 	NoID   bool `json:"no_id,omitempty"`
+	// Creates: called without its uuid, this set adds a new entry (os-tinc)
+	Creates bool `json:"creates,omitempty"`
+	// Answer: how a hand-written action says that it stored, when that is
+	// not the helper's answer
+	Answer *Answer `json:"answer,omitempty"`
+	// Fills: fields the action fills itself when they are stored empty
+	Fills []string `json:"fills,omitempty"`
 }
 
 // Overlay is one field a helper call forces. Literal values are known;
@@ -112,6 +119,9 @@ type Class struct {
 	// HookSets: fields its setBaseHook assigns ($node->updated->time = ...),
 	// as dotted paths below the entry
 	HookSets []string `json:"hook_sets,omitempty"`
+	// SaveSets: fields its own save() assigns on every write
+	// ($this->getModel()->general->enabled = ...), as paths of the model
+	SaveSets []string `json:"save_sets,omitempty"`
 }
 
 // Controller is a routable API controller with its effective actions.
@@ -130,6 +140,7 @@ type Controller struct {
 	ServiceClass string    `json:"service_class,omitempty"`
 	Hooks        []string  `json:"hooks,omitempty"`     // overridden hooks (getModelNodes, ...)
 	HookSets     []string  `json:"hook_sets,omitempty"` // fields setBaseHook assigns (Class.HookSets)
+	SaveSets     []string  `json:"save_sets,omitempty"` // fields save() assigns (Class.SaveSets)
 	Actions      []*Action `json:"actions"`
 	Gaps         []gap.Gap `json:"gaps,omitempty"`
 }
@@ -177,10 +188,15 @@ func getAdds(body string) []string {
 	return out
 }
 
+// saveAssignRe: the same on the model, in an overridden save()
+var saveAssignRe = regexp.MustCompile(`\$this->getModel\(\s*\)((?:\s*->\s*\w+)+)\s*=[^=>]`)
+
 // hookSets: the fields a setBaseHook body assigns, sorted, unique.
-func hookSets(body string) []string {
+func hookSets(body string) []string { return assigned(hookAssignRe, body) }
+
+func assigned(re *regexp.Regexp, body string) []string {
 	var out []string
-	for _, m := range hookAssignRe.FindAllStringSubmatch(body, -1) {
+	for _, m := range re.FindAllStringSubmatch(body, -1) {
 		var parts []string
 		for _, p := range strings.Split(m[1], "->") {
 			p = strings.Trim(strings.TrimSpace(p), "{}'\" ")
@@ -200,13 +216,14 @@ func hookSets(body string) []string {
 func ParseFile(src, relFile string) []*Class {
 	code := php.StripComments(src)
 	var out []*Class
-	for _, pc := range php.Classes(code, php.ParseHeader(code)) {
+	header := php.ParseHeader(code)
+	for _, pc := range php.Classes(code, header) {
 		cl := &Class{Name: pc.Name, Extends: pc.Extends, File: relFile, Abstract: pc.Abstract, Actions: map[string]*Action{}}
 		body := pc.Body
 		for _, m := range hookRe.FindAllStringSubmatchIndex(body, -1) {
 			name := body[m[2]:m[3]]
 			cl.Hooks = append(cl.Hooks, name)
-			if name != "setBaseHook" {
+			if name != "setBaseHook" && name != "save" {
 				continue
 			}
 			open := strings.IndexByte(body[m[1]:], '{')
@@ -217,7 +234,11 @@ func ParseFile(src, relFile string) []*Class {
 			if end < 0 {
 				continue
 			}
-			cl.HookSets = hookSets(body[m[1]+open : end+1])
+			if name == "save" {
+				cl.SaveSets = assigned(saveAssignRe, body[m[1]+open:end+1])
+			} else {
+				cl.HookSets = hookSets(body[m[1]+open : end+1])
+			}
 		}
 		for _, m := range propRe.FindAllStringSubmatch(body, -1) {
 			// PHP string literal: "\\" is one backslash
@@ -280,7 +301,10 @@ func ParseFile(src, relFile string) []*Class {
 				a.Calls = append(a.Calls, bc)
 			}
 			if len(a.Calls) == 0 {
-				if bc, ok := legacyCall(name, fbody); ok {
+				if bc, ok := legacyCall(name, a.Params, fbody); ok {
+					if bc.Func == "addBase" || bc.Func == "setBase" {
+						bc.Fills = emptyFills(fbody)
+					}
 					a.Calls = append(a.Calls, bc)
 				}
 			}
@@ -302,9 +326,22 @@ func ParseFile(src, relFile string) []*Class {
 		for add, set := range addsBySet {
 			delegateAdd(cl.Actions[strings.ToLower(add)], cl.Actions[strings.ToLower(set)])
 		}
+		if cl.ModelClass == "" && hasLegacy(cl) {
+			// a controller without $internalModelClass (os-ftp-proxy)
+			cl.ModelClass = header.Qualify(instantiatedModel(body))
+		}
 		out = append(out, cl)
 	}
 	return out
+}
+
+func hasLegacy(cl *Class) bool {
+	for _, a := range cl.Actions {
+		if len(a.Calls) == 1 && a.Calls[0].Legacy {
+			return true
+		}
+	}
+	return false
 }
 
 // addsBySetRe: an action that only calls the set action without a uuid
@@ -580,6 +617,9 @@ func Resolve(classes map[string]*Class) []*Controller {
 				ctl.Hooks = append(ctl.Hooks, cl.Hooks...)
 				if slices.Contains(cl.Hooks, "setBaseHook") {
 					ctl.HookSets = cl.HookSets // the most specific override counts
+				}
+				if slices.Contains(cl.Hooks, "save") {
+					ctl.SaveSets = cl.SaveSets
 				}
 			}
 			for k, a := range cl.Actions {

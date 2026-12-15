@@ -61,9 +61,23 @@ func TestJudge(t *testing.T) {
 		{open, map[string]any{}, false, false},
 		{nil, map[string]any{"result": "saved"}, true, false},
 		{nil, map[string]any{"status": "ok"}, false, false},
+		{open, map[string]any{"result": "not found"}, false, false},
 	} {
 		if s, r := tc.a.Judge(tc.resp); s != tc.saved || r != tc.refused {
 			t.Errorf("%+v %v: saved %v refused %v", tc.a, tc.resp, s, r)
+		}
+	}
+}
+
+func TestJudgeDelete(t *testing.T) {
+	saves := &Answer{Key: "result", Saved: "saved", Failed: "failed"}
+	for _, tc := range []struct {
+		a      *Answer
+		result string
+		want   bool
+	}{{nil, "deleted", true}, {nil, "saved", false}, {nil, "not found", false}, {saves, "saved", true}, {saves, "failed", false}} {
+		if got, _ := tc.a.JudgeDelete(map[string]any{"result": tc.result}); got != tc.want {
+			t.Errorf("%+v %s: %v", tc.a, tc.result, got)
 		}
 	}
 }

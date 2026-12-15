@@ -162,3 +162,27 @@ func familyName(name, base string) string {
 	}
 	return strings.ToLower(name)
 }
+
+// WithAdds returns the endpoints with one more item add for every list whose
+// set action also adds (Endpoint.Creates) and that has no add of its own:
+// the same path without the uuid.
+func WithAdds(eps []*Endpoint) []*Endpoint {
+	list := func(e *Endpoint) string { return e.Module + "/" + e.Controller + "#" + e.ModelPath }
+	has := map[string]bool{}
+	for _, e := range eps {
+		if e.Kind == KindItemAdd {
+			has[list(e)] = true
+		}
+	}
+	out := eps[:len(eps):len(eps)]
+	for _, e := range eps {
+		if !e.Creates || has[list(e)] {
+			continue
+		}
+		add := *e
+		add.Kind, add.Params, add.Creates = KindItemAdd, nil, false
+		add.Action = "add" + strings.TrimPrefix(e.Action, "set") // its name among the list's operations (stem)
+		out = append(out, &add)
+	}
+	return out
+}

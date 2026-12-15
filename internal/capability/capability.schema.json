@@ -191,7 +191,7 @@
         "adds": {"type": "array", "items": {"type": "string"}, "description": "keys an item get answers with in addition to the model's fields, set by the action itself; read only, not stored"},
         "answer": {
           "type": "object",
-          "description": "how the endpoint says whether it stored the values, when it does not answer {\"result\": \"saved\"}",
+          "description": "how the endpoint says whether it stored (or deleted) the entry, when it does not answer {\"result\": \"saved\"} (delete: \"deleted\")",
           "additionalProperties": false,
           "required": ["key", "failed"],
           "properties": {
