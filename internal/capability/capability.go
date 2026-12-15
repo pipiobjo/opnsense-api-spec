@@ -141,7 +141,8 @@ type Resource struct {
 	// same model data (same model class and model path in some fragment).
 	SharedWith []string `json:"shared_with,omitempty"`
 	// bySeries collects the results while Build reads the reports
-	// (fragment -> series -> result); foldVerification turns it into Verify.
+	// (fragment -> series -> result); foldVerification turns it into Verify,
+	// and the overview shows a release its own series' result.
 	bySeries map[string]map[string]*ResVerify
 }
 
@@ -929,8 +930,8 @@ func (d *Doc) verdicts(ps []verify.Probe) map[string]*Verdicts {
 // fails on one series is not hidden by a pass on another (a plugin
 // fragment is the same on every series that ships its version, but the
 // core under it is not; review board RB-38). Equal ones: the newest.
-// Release names the series the result came from. carryVerification still
-// needs the results per series and drops them after.
+// Release names the series the result came from. carryVerification and
+// Overview still need the results per series.
 //
 // A frozen series (ADR 0026) counts like any other: the one result applies
 // to every series, so leaving out a frozen series' failure would show its
@@ -1013,7 +1014,6 @@ func (d *Doc) carryVerification(seriesOf map[string]string) {
 				res.Verify[h] = &v
 			}
 		}
-		res.bySeries = nil
 	}
 }
 
@@ -1039,18 +1039,23 @@ func newerResult(a, b *ResVerify) bool {
 	return pkgrepo.CompareVersions(a.Release, b.Release) > 0
 }
 
+// applies: whether a variant with this "in" value is the one of fragment h.
+func applies(in any, h string) bool {
+	l, ok := in.([]string)
+	return in == All || ok && contains(l, h)
+}
+
 // definition is the content hash of what the resource is in fragment h:
 // its kind, family, the API variant and every field variant that applies
 // there (without "in").
 func (r *Resource) definition(h string) string {
-	applies := func(in any) bool { l, ok := in.([]string); return in == All || ok && contains(l, h) }
 	def := struct {
 		Kind, Family string
 		API          *API
 		Fields       map[string]*Field
 	}{Kind: r.Kind, Family: r.Family, Fields: map[string]*Field{}}
 	for _, a := range r.API {
-		if applies(a.In) {
+		if applies(a.In, h) {
 			c := *a
 			c.In = nil
 			def.API = &c
@@ -1058,7 +1063,7 @@ func (r *Resource) definition(h string) string {
 	}
 	for name, vs := range r.Fields {
 		for _, f := range vs {
-			if applies(f.In) {
+			if applies(f.In, h) {
 				c := *f
 				c.In = nil
 				def.Fields[name] = &c

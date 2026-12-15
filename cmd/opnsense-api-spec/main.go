@@ -71,6 +71,10 @@ commands:
   capabilities [-out DIR]  build the capability data (catalog.json and one
                            document per package) from dist/ into DIR
                            (default dist/capabilities)
+  overview [-out DIR]      write the test overview of every release in dist/ (the
+                           part of its release notes that lists the resources
+                           and their test results, ADR 0027) to
+                           DIR/<release>.md (default .cache/ci/overview)
   plan [-verify A,B] [-only-requested] [-matrix] [-newest]
                            print the releases to contract-test as a JSON list
                            (newest release per series, current composition
@@ -240,6 +244,12 @@ func main() {
 			dir = filepath.Join(pl.Dist, "capabilities")
 		}
 		err = cmdCapabilities(pl.Dist, dir)
+	case "overview":
+		dir := o.out
+		if dir == "" {
+			dir = filepath.Join(".cache", "ci", "overview")
+		}
+		err = cmdOverview(pl.Dist, dir)
 	case "failures":
 		err = cmdFailures(fs.Args())
 	case "data-id":
@@ -641,5 +651,27 @@ func cmdCapabilities(dist, dir string) error {
 		n += len(d.Resources)
 	}
 	fmt.Fprintf(os.Stderr, "%d packages, %d resources, %d core versions -> %s\n", len(docs), n, len(cat.Cores), dir)
+	return nil
+}
+
+// cmdOverview writes the test overview of every release.
+func cmdOverview(dist, dir string) error {
+	cat, docs, err := capability.Build(dist)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	for _, r := range cat.Releases {
+		md, err := capability.Overview(cat, docs, r.Release)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(dir, r.Release+".md"), []byte(md), 0o644); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintf(os.Stderr, "%d overviews -> %s\n", len(cat.Releases), dir)
 	return nil
 }

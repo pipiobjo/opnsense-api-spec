@@ -250,7 +250,9 @@ the generic actions, or the key an own settings action uses in its code,
 `override-not-derived` included) and published as such; where it cannot be
 derived the operation has none, and the contract test does not compare
 its shape. The document also carries `x-opnsense-coverage` (gaps counted
-by code), and each release has a `coverage.md`.
+by code), and each release has a `coverage.md`. Which resources a release
+has and how far each was tested is in its release notes
+([ADR 0027](adr/0027-test-overview.md)).
 
 Further extensions: `x-opnsense-relation` (on relation fields: the model and entry list whose UUIDs are valid values), `x-opnsense-package` (which package provides an
 operation, with alternatives), `x-opnsense-apply` (the call that activates

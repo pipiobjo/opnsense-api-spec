@@ -53,6 +53,7 @@ setup() {
 JSON
   cp "$T/root/dist/index.json" "$T/root/.cache/ci/index.prev.json"
   echo v0.9.3 > "$T/fake/tags"
+  mkdir -p "$T/root/.cache/ci/overview"; overview "26 resources" > "$T/root/.cache/ci/overview/26.7.9.md"
   # what is published: exactly this dist, under GitHub's names
   local sums
   sums=$(cd "$T/root/dist/26.7.9" && printf '%s  %s\n' "$(sha256sum < 26.7.8..26.7.9.json | cut -d' ' -f1)" 26.7.8.26.7.9.json \
@@ -60,7 +61,12 @@ JSON
   echo "$sums" > "$T/fake/opnsense-26.7.9.SHA256SUMS"
   published '"26.7.8.26.7.9.json","opnsense-26.7.9.openapi.json","SHA256SUMS"'
 }
-published() { echo "[{\"tag_name\":\"opnsense-26.7.9\",\"assets\":[$(sed -E 's/"([^"]+)"/{"name":"\1"}/g' <<<"$1")]}]" > "$T/fake/releases.json"; }
+overview() { printf "%s\n" "<!-- test-overview -->" "$1" "<!-- /test-overview -->"; }
+# published ASSETS [OVERVIEW]: the notes carry this overview ("": none)
+published() {
+  local body; body=$(echo "Commit aaaa."; echo; echo "Licence."; o="${2-26 resources}"; [ -z "$o" ] || { echo; overview "$o"; })
+  echo "[{\"tag_name\":\"opnsense-26.7.9\",\"assets\":[$(sed -E 's/"([^"]+)"/{"name":"\1"}/g' <<<"$1")]}]" | jq --arg b "$body" '.[0].body = $b' > "$T/fake/releases.json"
+}
 pub() { (cd "$T/root" && env PATH="$T/bin:$PATH" FAKE="$T/fake" GITHUB_REPOSITORY=example/spec GITHUB_SHA=$SHA tools/ci/publish.sh "$@" 2>&1) || echo "publish.sh exited $?"; }
 
 setup
@@ -102,6 +108,38 @@ setup
 sed -i 's/"current":"c1"/"current":"c2"/' "$T/root/dist/index.json"
 out=$(pub plan)
 check "changed index entry: updated" "$out" "plan: update opnsense-26.7.9"
+
+# the test overview (ADR 0027): only the notes are edited when only it
+# changed; the rest of the published notes stays
+A='"26.7.8.26.7.9.json","opnsense-26.7.9.openapi.json","SHA256SUMS"'
+for old in "" "25 resources"; do
+  setup; published "$A" "$old"
+  out=$(pub plan)
+  check "overview '$old' published: notes planned, no files" "$out" "plan: 0 release(s) to publish, 1 with only new notes"
+  n=$(cat "$T/root/.cache/ci/upload/notes/26.7.9.md")
+  check "overview '$old' published: the new one is in the notes" "$n" "26 resources"
+  check "overview '$old' published: the old one is gone" "$n" "25 resources" absent
+  check "overview '$old' published: the other text stays" "$n" "Commit aaaa."
+  check "overview '$old' published: once" "$(grep -c "test-overview" <<<"$n")" "2"
+  out=$(pub upload --dry-run)
+  check "overview '$old' published: notes edited" "$out" "dry-run: gh release edit opnsense-26.7.9 -R example/spec --notes-file"
+  check "overview '$old' published: no files uploaded" "$out" "release upload" absent
+  # what was edited is what the next run finds: nothing to do
+  jq --rawfile b "$T/root/.cache/ci/upload/notes/26.7.9.md" '.[0].body = ($b | gsub("\n"; "\r\n"))' "$T/fake/releases.json" > "$T/r" && mv "$T/r" "$T/fake/releases.json"
+  out=$(pub plan)
+  check "overview '$old' published: settled after the edit" "$out" "plan: 0 release(s) to publish, 0 with only new notes"
+done
+setup; published "$A" ""; pub plan >/dev/null
+echo "../x" > "$T/root/.cache/ci/upload/notes.tsv"
+out=$(pub upload --dry-run)
+check "overview: a release name that is not one is refused" "$out" "error: plan: bad release"
+setup; rm "$T/root/.cache/ci/overview/26.7.9.md"
+out=$(pub plan)
+check "overview: a missing one fails the plan" "$out" "overview/26.7.9.md missing"
+setup
+sed -i 's/"current":"c1"/"current":"c2"/' "$T/root/dist/index.json"
+pub plan >/dev/null
+check "overview: in the notes of a published release" "$(cat "$T/root/.cache/ci/upload/26.7.9/notes.md")" "26 resources"
 
 # a plugin the test VM could not install (ADR 0008): published as a
 # pre-release that names it

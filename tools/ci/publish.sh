@@ -42,6 +42,12 @@
 # existed is not republished for it. The list of published releases goes to
 # .cache/ci/published.txt for tools/ci/check-published.sh.
 #
+# The notes contain the test overview of the release (ADR 0027), from
+# .cache/ci/overview/<release>.md (the command overview). When only the
+# overview changed, plan lists the release in notes.tsv and upload edits its
+# notes: the published text with the overview replaced, so that the files,
+# the named commit and the attestation stay as they are.
+#
 # Also creates the tag v<generator version> if it does not exist yet. With
 # SBOM=1 (repository variable SBOM_PUBLISH) the new tag also gets a GitHub
 # release with the generator's SBOM (tools/ci/sbom.sh) and SHA256SUMS,
@@ -62,6 +68,10 @@ PREV="$CI/index.prev.json"
 UP="$CI/upload"
 SUMS="$CI/sums"
 GEN="$CI/generator"
+OVERVIEW="$CI/overview"
+# the lines that enclose the overview (internal/capability/overview.go)
+OV_BEGIN="<!-- test-overview -->"
+OV_END="<!-- /test-overview -->"
 REPO="${GITHUB_REPOSITORY:-pipiobjo/opnsense-api-spec}"
 # the only shapes upload accepts from the plan
 TAG_RE='^opnsense-[0-9]+\.[0-9]+(\.[0-9]+)?(_[0-9]+)?$'
@@ -73,6 +83,18 @@ SHA_RE='^[0-9a-f]{40}$'
 . "$(dirname "${BASH_SOURCE[0]}")/assets.sh"
 
 die() { echo "error: $*" >&2; exit 1; }
+
+# The overview is the last part of the notes, enclosed in two lines.
+overview_of() { # overview_of < NOTES -> the overview in them
+  tr -d "\r" | awk -v b="$OV_BEGIN" -v e="$OV_END" '$0 == b {on = 1} on {print} $0 == e {on = 0}'
+}
+
+with_overview() { # with_overview RELEASE < NOTES -> the notes with the current overview
+  local rest
+  rest=$(tr -d "\r" | awk -v b="$OV_BEGIN" -v e="$OV_END" '$0 == b {on = 1} !on {print} $0 == e {on = 0}')
+  printf "%s\n\n" "$rest"
+  cat "$OVERVIEW/$1.md"
+}
 
 notes() { # notes RELEASE COMMIT -> markdown body
   local rel="$1" commit="$2" e repo_url generator
@@ -112,20 +134,22 @@ EOF
 plan() {
   [ -f "$DIST/index.json" ] || die "dist/index.json missing"
   [ -f "$PREV" ] || die "$PREV missing (run tools/ci/state.sh restore first)"
-  local commit newest generator published existing rel tag now before stage pre latest action listed have
+  local commit newest generator published edited body existing rel tag now before stage pre latest action listed have
   commit="${GITHUB_SHA:-$(git -C "$ROOT" rev-parse HEAD)}"
   newest=$(jq -r '.releases[-1].release' "$DIST/index.json")
   generator=$(jq -r .generator "$DIST/index.json")
   # every release with its asset names, in one paginated read
-  existing=$(gh api --paginate "repos/$REPO/releases?per_page=100" \
-    --jq '.[] | {tag: .tag_name, assets: [.assets[].name] | sort}' | jq -sc 'map({(.tag): .assets}) | add // {}')
+  gh api --paginate "repos/$REPO/releases?per_page=100" \
+    --jq '.[] | {tag: .tag_name, body: (.body // ""), assets: [.assets[].name] | sort}' > "$CI/existing.json"
+  existing=$(jq -sc 'map({(.tag): .assets}) | add // {}' "$CI/existing.json")
 
   rm -rf "$UP" "$SUMS" "$GEN"; mkdir -p "$UP" "$SUMS"
-  : > "$CI/published.txt"; : > "$UP/releases.tsv"
+  : > "$CI/published.txt"; : > "$UP/releases.tsv"; : > "$UP/notes.tsv"; mkdir -p "$UP/notes"
   echo "$commit" > "$UP/commit"
-  published=0
+  published=0 edited=0
   for rel in $(jq -r '.releases[].release' "$DIST/index.json"); do
     tag="opnsense-$rel"
+    [ -s "$OVERVIEW/$rel.md" ] || die "$OVERVIEW/$rel.md missing (run: opnsense-api-spec overview)"
     now=$(jq -S -c --arg r "$rel" '.releases[] | select(.release == $r)' "$DIST/index.json")
     before=$(jq -S -c --arg r "$rel" '.releases[] | select(.release == $r)' "$PREV")
     stage="$UP/$rel/assets"
@@ -142,6 +166,12 @@ plan() {
         listed=$(find "$stage" -maxdepth 1 -type f -printf '%f\n' | jq -Rsc 'split("\n") | map(select(. != "")) | sort')
         if [ "$have" = "$listed" ] && [ "$(gh release download "$tag" -R "$REPO" -p SHA256SUMS -O - 2>/dev/null)" = "$(cat "$SUMS/$rel/SHA256SUMS")" ]; then
           rm -rf "${SUMS:?}/$rel" "${UP:?}/$rel"
+          body=$(jq -r --arg t "$tag" 'select(.tag == $t).body' "$CI/existing.json")
+          if [ "$(overview_of <<<"$body")" != "$(cat "$OVERVIEW/$rel.md")" ]; then
+            with_overview "$rel" <<<"$body" > "$UP/notes/$rel.md"
+            echo "$rel" >> "$UP/notes.tsv"
+            edited=$((edited + 1))
+          fi
           continue
         fi
         echo "$tag: published files differ from dist, republishing"
@@ -149,13 +179,13 @@ plan() {
     fi
     pre=$(jq -r .needs_verification <<<"$now")
     latest=false; [ "$rel" = "$newest" ] && [ "$pre" = false ] && latest=true
-    notes "$rel" "$commit" > "$UP/$rel/notes.md"
+    notes "$rel" "$commit" | with_overview "$rel" > "$UP/$rel/notes.md"
     printf '%s\t%s\t%s\t%s\n' "$rel" "$action" "$pre" "$latest" >> "$UP/releases.tsv"
     echo "$rel" >> "$CI/published.txt"
     echo "plan: $action $tag (pre-release=$pre, $(find "$stage" -maxdepth 1 -type f | wc -l) assets)"
     published=$((published + 1))
   done
-  echo "plan: $published release(s) to publish"
+  echo "plan: $published release(s) to publish, $edited with only new notes"
 
   # The generator version named in the outputs must exist as a tag: upload
   # creates v<version> on this commit if it does not exist. Never moved.
@@ -197,7 +227,7 @@ plan() {
 upload() {
   local dry="${1:-}" commit rel action pre latest tag stage f n vtag new_tag sbom_release
   run() { if [ -n "$dry" ]; then echo "dry-run: $*"; else "$@"; fi; }
-  [ -f "$UP/releases.tsv" ] && [ -f "$UP/commit" ] && [ -f "$UP/generator.env" ] || die "no plan in $UP (run: $0 plan)"
+  [ -f "$UP/releases.tsv" ] && [ -f "$UP/notes.tsv" ] && [ -f "$UP/commit" ] && [ -f "$UP/generator.env" ] || die "no plan in $UP (run: $0 plan)"
   commit=$(cat "$UP/commit")
   [[ "$commit" =~ $SHA_RE ]] || die "plan: bad commit '$commit'"
   [ -z "${GITHUB_SHA:-}" ] || [ "$commit" = "$GITHUB_SHA" ] || die "plan is for $commit, this run is $GITHUB_SHA"
@@ -255,6 +285,15 @@ upload() {
     published=$((published + 1))
   done < "$UP/releases.tsv"
   echo "published $published release(s)"
+
+  # only the test overview changed: the notes, nothing else
+  while IFS= read -r rel; do
+    tag="opnsense-$rel" f="$UP/notes/$rel.md"
+    [[ "$tag" =~ $TAG_RE ]] || die "plan: bad release '$rel'"
+    [ -s "$f" ] && [ ! -L "$f" ] || die "plan: $rel has no notes"
+    echo "edit the notes of $tag"
+    run gh release edit "$tag" -R "$REPO" --notes-file "$f"
+  done < "$UP/notes.tsv"
 
   if [ "$sbom_release" = 1 ]; then
     local repo_url="${GITHUB_SERVER_URL:-https://github.com}/$REPO" sbom="$GEN/opnsense-api-spec-$vtag.cdx.json" gen_bundle

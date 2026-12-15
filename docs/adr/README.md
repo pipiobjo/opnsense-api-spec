@@ -28,6 +28,7 @@
 | [0024](0024-activation-endpoints.md) | Activation endpoints from the service class, and further service actions (`apply_more`) | implemented |
 | [0025](0025-hand-written-item-actions.md) | Hand-written item actions of older controllers typed; lists no operation writes are reported | implemented |
 | [0026](0026-tested-series.md) | The two newest series are rebuilt and tested; older series are frozen and stay published | implemented |
+| [0027](0027-test-overview.md) | The release notes list every resource and how far it was tested | implemented |
 
 Format: context, decision, consequences, evidence. A superseded ADR stays
 and links to its successor.

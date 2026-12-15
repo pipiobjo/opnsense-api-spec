@@ -20,6 +20,11 @@ Changing the generator or running your own copy:
 [docs/requirements.md](docs/requirements.md); what is tested and how:
 [docs/testing.md](docs/testing.md).
 
+**Is my plugin covered, and was it tested?** The notes of the
+[newest tested release](https://github.com/pipiobjo/opnsense-api-spec/releases/latest)
+list every resource of the core and all plugins with its test result. Every
+other release has the same list.
+
 ## What it does
 
 ```
@@ -188,9 +193,9 @@ The document also contains `x-opnsense-coverage` and the release gets a
 - Contract tests: the daily pipeline tests the newest release of each
   series with all API plugins; older releases are tested on request. Read
   paths are checked for every GET. Every entry list is added, read back,
-  updated, read back and deleted with generated values (26.7.9: 162 of 188
-  pass; the others are listed with the reason, mostly relations the test
-  cannot satisfy). The accepted entry is the request example of each add
+  updated, read back and deleted with generated values. Where that is not
+  possible (mostly relations the test cannot satisfy), the release notes
+  name the resource and the reason. The accepted entry is the request example of each add
   operation.
 - Large responses can arrive with broken chunked encoding over HTTP/1.1
   (OPNsense web server, intermittent); the test client uses HTTP/1.1 on

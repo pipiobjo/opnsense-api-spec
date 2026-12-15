@@ -448,6 +448,10 @@ jobs:
                 | "- \(.release): \(.verified.failed // "no" ) failed, untested \(.verified.untested_packages // [] | join(", ")), not installable \(.verified.not_installable // [] | join(", "))"' dist/index.json
             } >> "$GITHUB_STEP_SUMMARY"
           fi
+      # the part of the release notes that lists every resource and how far
+      # it was tested (ADR 0027)
+      - name: Test overview per release
+        run: go run ./cmd/opnsense-api-spec overview
       # Reads GitHub (which releases exist, their checksums and asset
       # names; read-only token) and stages what upload will publish. The
       # generator SBOM inside runs in an isolated container without the
@@ -463,6 +467,7 @@ jobs:
             echo '### Publishing plan'
             echo '```'
             awk -F'\t' '{print $2, "opnsense-" $1, "pre-release=" $3}' .cache/ci/upload/releases.tsv
+            sed 's/^/notes opnsense-/' .cache/ci/upload/notes.tsv
             cat .cache/ci/upload/generator.env
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
