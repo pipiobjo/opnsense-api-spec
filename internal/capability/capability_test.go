@@ -514,6 +514,7 @@ func TestWriteSideGapsInData(t *testing.T) {
 func TestServerSetWriteOnlyInData(t *testing.T) {
 	uid := &model.Node{Name: "uid", Kind: model.KindField, Type: "UniqueIdField", BaseType: "UniqueIdField"}
 	pw := &model.Node{Name: "pw", Kind: model.KindField, Type: "UpdateOnlyTextField", BaseType: "TextField", GetEmpty: true, EmptyIgnored: true}
+	num := &model.Node{Name: "n", Kind: model.KindField, Type: ".\\VPNIdField", BaseType: "IntegerField", Required: true, EmptyFilled: true}
 	link := &model.Node{Name: "l", Kind: model.KindField, Type: "LegacyLinkField", BaseType: "LegacyLinkField", Discards: true}
 	list := &model.Node{Name: "c", Kind: model.KindField, Type: "AliasContentField", BaseType: "BaseField", List: &model.List{Separator: "\n", Ordered: true}}
 	plain := &model.Node{Name: "x", Kind: model.KindField, Type: "TextField", BaseType: "TextField"}
@@ -523,13 +524,16 @@ func TestServerSetWriteOnlyInData(t *testing.T) {
 	if f := (&Doc{}).field(pw); f.ServerSet || !f.WriteOnly || !f.EmptyIgnored {
 		t.Errorf("pw: %+v", f)
 	}
+	if f := (&Doc{}).field(num); !f.EmptyFilled || !f.Required || f.EmptyIgnored {
+		t.Errorf("num: %+v", f)
+	}
 	if f := (&Doc{}).field(link); !f.ServerSet {
 		t.Errorf("link: %+v", f)
 	}
 	if f := (&Doc{}).field(list); f.List == nil || f.List.Separator != "\n" || !f.List.Ordered {
 		t.Errorf("list: %+v", f)
 	}
-	if f := (&Doc{}).field(plain); f.ServerSet || f.WriteOnly || f.EmptyIgnored || f.List != nil {
+	if f := (&Doc{}).field(plain); f.ServerSet || f.WriteOnly || f.EmptyIgnored || f.EmptyFilled || f.List != nil {
 		t.Errorf("plain: %+v", f)
 	}
 }

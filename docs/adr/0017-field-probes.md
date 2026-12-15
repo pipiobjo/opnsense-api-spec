@@ -1,3 +1,6 @@
+| the empty value (unless `empty_ignored` or `empty_filled`) |
+   | `empty_filled` | the empty value; a value must be read back | |
+   | text or number without limits (`plain`) | an ordinary value | |
 # 0017: Field probes: every claim about a field is tried on the firewall
 
 Status: accepted 2026-11-27, implemented (generator 0.12.0)

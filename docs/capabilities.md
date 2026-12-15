@@ -1,3 +1,4 @@
+| `empty_filled` | for the empty value the firewall stores a value of its own (the type's `setValue` makes one up: OpenVPN's `vpnid` gets the next free number). Such a field may be left out or empty even when it is `required`. Reading it returns the value the firewall chose; writing the empty value again can choose another one, so a consumer sends the value it read |
 # Capability data (format 1)
 
 Status: accepted (2026-11-15). The format is the contract between this
@@ -499,7 +500,7 @@ rather than guess:
   `offered` in `limits` and in `probes` (generator 0.14.0); `case` in
   `limits` (generator 0.15.0); `write` in `limits` (generator 0.16.0);
   `filters` in `relations`, a `sample` for settings, `adds` of get
-  operations (generator 0.17.0); `apply_more` (generator 0.18.0); from
+  operations (generator 0.17.0); `apply_more` (generator 0.18.0); `empty_filled` (generator 0.22.0); from
   0.13.0 on, `constraints` lists only settings that reach the field's class. With 0.10.0 settings `write` changed from writing back the
   current value to writing a different one; older results of settings
   have `steps` [set, read-back] only.

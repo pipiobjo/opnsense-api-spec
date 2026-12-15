@@ -241,3 +241,27 @@ func TestRenderVerifiedSample(t *testing.T) {
 		t.Error("only accepted entries may become examples")
 	}
 }
+
+// TestFilledFieldNotRequired: a field the firewall fills when it is left
+// empty is not required when an entry is added, whatever the model says.
+func TestFilledFieldNotRequired(t *testing.T) {
+	rel, _ := build(t)
+	for _, m := range rel.Models {
+		if n := m.Find("hosts.host.hostname"); n != nil {
+			n.EmptyFilled = true
+		}
+	}
+	doc, _ := Render(rel)
+	b, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatal(err)
+	}
+	w := dig(t, out, "components", "schemas", "Demo.Demo.hosts.host.Write").(map[string]any)
+	if w["required"] != nil {
+		t.Errorf("required on add: %v", w["required"])
+	}
+}

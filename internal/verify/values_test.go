@@ -299,7 +299,7 @@ func hostCycle(t *testing.T, f *fakeInstance) *Result {
 	}
 	c.HTTP = srv.Client()
 	ep := func(action string, kind ir.Kind) *ir.Endpoint {
-		return &ir.Endpoint{Path: "/api/x/settings/" + action, Kind: kind, Wrapper: "host", ModelPath: "hosts.host"}
+		return &ir.Endpoint{Path: "/api/x/settings/" + action, Module: "x", Controller: "settings", Kind: kind, Wrapper: "host", ModelPath: "hosts.host"}
 	}
 	entry := &model.Node{Kind: model.KindArray, Children: []*model.Node{
 		{Name: "enabled", Kind: model.KindField, Type: "BooleanField", BaseType: "BooleanField"},

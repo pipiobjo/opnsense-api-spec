@@ -27,19 +27,20 @@ import (
 type Claim string
 
 const (
-	ClaimOption     Claim = "option"     // a listed option is accepted
-	ClaimComplete   Claim = "complete"   // a key outside a complete option list is rejected
-	ClaimMultiple   Claim = "multiple"   // two options together are accepted
-	ClaimSingle     Claim = "single"     // two options together are rejected
-	ClaimRequired   Claim = "required"   // the empty value is rejected
-	ClaimOptional   Claim = "optional"   // the empty value is accepted
-	ClaimKeepsEmpty Claim = "empty-kept" // the empty value is accepted and leaves the value unchanged (empty_ignored)
-	ClaimBoolean    Claim = "boolean"    // 0 and 1 accepted, anything else rejected
-	ClaimInteger    Claim = "integer"    // a non-number is rejected
-	ClaimMinimum    Claim = "minimum"    // MinimumValue accepted, one below rejected
-	ClaimMaximum    Claim = "maximum"    // MaximumValue accepted, one above rejected
-	ClaimMask       Claim = "mask"       // a matching value accepted, a non-matching one rejected
-	ClaimForbidden  Claim = "forbidden"  // a value with a character the field forbids is rejected, one with an allowed character accepted
+	ClaimOption     Claim = "option"       // a listed option is accepted
+	ClaimComplete   Claim = "complete"     // a key outside a complete option list is rejected
+	ClaimMultiple   Claim = "multiple"     // two options together are accepted
+	ClaimSingle     Claim = "single"       // two options together are rejected
+	ClaimRequired   Claim = "required"     // the empty value is rejected
+	ClaimOptional   Claim = "optional"     // the empty value is accepted
+	ClaimKeepsEmpty Claim = "empty-kept"   // the empty value is accepted and leaves the value unchanged (empty_ignored)
+	ClaimFillsEmpty Claim = "empty-filled" // the empty value is accepted and the firewall stores one of its own (empty_filled)
+	ClaimBoolean    Claim = "boolean"      // 0 and 1 accepted, anything else rejected
+	ClaimInteger    Claim = "integer"      // a non-number is rejected
+	ClaimMinimum    Claim = "minimum"      // MinimumValue accepted, one below rejected
+	ClaimMaximum    Claim = "maximum"      // MaximumValue accepted, one above rejected
+	ClaimMask       Claim = "mask"         // a matching value accepted, a non-matching one rejected
+	ClaimForbidden  Claim = "forbidden"    // a value with a character the field forbids is rejected, one with an allowed character accepted
 	// formats (model.Format)
 	ClaimFormat         Claim = "format"          // a well-formed value accepted, a malformed one rejected
 	ClaimFamily         Claim = "family"          // addresses of the field's families accepted, others rejected
@@ -138,6 +139,8 @@ func probes(path string, n *model.Node, offered []string) ([]Probe, []string) {
 		out = append(out, Probe{Field: path, Value: v, Claim: c, Accept: accept})
 	}
 	switch {
+	case n.EmptyFilled:
+		add(ClaimFillsEmpty, "", true)
 	case n.Required && !n.EmptyIgnored:
 		add(ClaimRequired, "", false)
 	case n.EmptyIgnored:
@@ -939,17 +942,17 @@ func (t target) readBack(p Probe, n *model.Node, got map[string]any) Probe {
 // the data says it is stored (limits.write, then limits.case). Fields
 // whose class converts values in a way the data does not describe
 // (custom-write), or that read back empty, are not compared; an empty_ignored
-// field must keep its value (which the probe cannot know, so only "not
-// emptied" is checked).
+// field must keep its value and an empty_filled one get one (which value, the
+// probe cannot know, so only "not empty" is checked).
 func readBackProbe(p Probe, n *model.Node, got map[string]any) Probe {
 	p.Outcome = OutcomeAgreed
-	if !p.Accept || n == nil || n.WriteOnly() || defaultConverted(n) {
+	if !p.Accept || n == nil || n.WriteOnly() || defaultConverted(n) && p.Claim != ClaimFillsEmpty {
 		p.Unread = p.Accept
 		return p
 	}
 	s := fieldWire(n, lookup(got, p.Field))
 	switch {
-	case p.Claim == ClaimKeepsEmpty:
+	case p.Claim == ClaimKeepsEmpty, p.Claim == ClaimFillsEmpty:
 		if s == "" {
 			p.Outcome, p.Read = OutcomeNotReadBack, &s
 		}

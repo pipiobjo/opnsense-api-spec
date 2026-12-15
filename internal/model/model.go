@@ -59,12 +59,14 @@ type Node struct {
 	// What the field class does with a value (fieldclass.go): get shows
 	// it empty (__toString returns ""), a write is discarded (setValue
 	// stores nothing), a write of "" is ignored.
-	GetEmpty     bool              `json:"get_empty,omitempty"`
-	Discards     bool              `json:"discards_writes,omitempty"`
-	EmptyIgnored bool              `json:"empty_ignored,omitempty"`
-	Default      *string           `json:"default,omitempty"`
-	Options      []Option          `json:"options,omitempty"`
-	Props        map[string]string `json:"props,omitempty"` // other scalar settings (Mask, MinimumValue, Separator, ...) that reach the class
+	GetEmpty     bool `json:"get_empty,omitempty"`
+	Discards     bool `json:"discards_writes,omitempty"`
+	EmptyIgnored bool `json:"empty_ignored,omitempty"`
+	// EmptyFilled: for "" the class stores a value of its own
+	EmptyFilled bool              `json:"empty_filled,omitempty"`
+	Default     *string           `json:"default,omitempty"`
+	Options     []Option          `json:"options,omitempty"`
+	Props       map[string]string `json:"props,omitempty"` // other scalar settings (Mask, MinimumValue, Separator, ...) that reach the class
 	// Rules: what the field's classes check on a non-empty value
 	// (validation.go); Checked: the settings these rules account for
 	Rules   *Limits  `json:"limits,omitempty"`
@@ -613,9 +615,9 @@ func (t *TypeIndex) list(chain []string, n *Node) *List {
 	return nil
 }
 
-// readWrite derives get_empty, discards and empty_ignored: the most
-// specific class of the chain (below BaseField) that declares the method
-// decides.
+// readWrite derives get_empty, discards, empty_ignored and empty_filled:
+// the most specific class of the chain (below BaseField) that declares the
+// method decides.
 func (t *TypeIndex) readWrite(chain []string, n *Node) {
 	for _, c := range chain {
 		if c == baseNS+"basefield" || t.nodeData[c] {
@@ -633,6 +635,7 @@ func (t *TypeIndex) readWrite(chain []string, n *Node) {
 		if k, ok := t.setKind[c]; ok {
 			n.Discards = k == setDiscard
 			n.EmptyIgnored = k == setEmptyIgnored
+			n.EmptyFilled = k == setEmptyFilled
 			break
 		}
 	}

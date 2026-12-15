@@ -567,7 +567,7 @@ func (r *renderer) itemSchemas(m *model.Model, n *model.Node, base, path string)
 	var required []string
 	rowProps := M{"uuid": M{"type": "string"}}
 	for _, c := range n.Children {
-		if c.Kind == model.KindField && c.Required && c.Default == nil {
+		if c.Kind == model.KindField && c.Required && c.Default == nil && !c.EmptyFilled {
 			required = append(required, c.Name)
 		}
 		if c.Kind == model.KindField {

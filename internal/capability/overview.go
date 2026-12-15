@@ -46,7 +46,7 @@ var levels = []struct {
 }{
 	{LevelWritten, "**written**", "entries: added, read back, changed, read back and deleted again; settings: one field changed, read back and restored"},
 	{LevelContainer, "nothing to write", "no fields of its own: its lists are resources of their own and have their own row"},
-	{LevelNoConfig, "no configuration", "nothing to manage: a form OPNsense keeps in memory only (diagnostics, the setup assistant), or entries OPNsense creates itself"},
+	{LevelNoConfig, "nothing to manage", "no stored configuration: a form OPNsense keeps in memory only (diagnostics, the setup assistant), or entries OPNsense creates itself"},
 	{LevelNotWritten, "**write not confirmed**", "read only: a write was tried, but the test could not build an object the firewall accepts or stores"},
 	{LevelNoWrite, "**write not tested**", "read only: an operation the test needs to write and clean up is missing or not described"},
 	{LevelDiffers, "**differs**", "written or read, but the firewall answered otherwise than described; see the note"},

@@ -21,6 +21,7 @@ const (
 	setOther        = ""              // stores (possibly converted) values
 	setDiscard      = "discard"       // stores nothing: `{ return; }` or empty
 	setEmptyIgnored = "empty-ignored" // stores only non-empty values
+	setEmptyFilled  = "empty-filled"  // stores a value of its own for the empty one
 )
 
 var (
@@ -34,8 +35,13 @@ var (
 	writeRe       = regexp.MustCompile(`parent::setValue\s*\(|\$this->serialize\s*\(|\$this->internalValue\s*=[^=]`)
 	// conditions under which a write is skipped for "" (and PHP's other
 	// empty values), or that only hold for values loaded from config.xml
-	guardRe      = regexp.MustCompile(`^(?:\$value\s*!==?\s*(?:""|'')|!\s*empty\s*\(\s*\$value\s*\)|is_a\s*\(\s*\$value\s*,\s*['"]SimpleXMLElement['"]\s*\))$`)
-	ifRe         = regexp.MustCompile(`(?:^|[^\w$])(?:else\s*if|elseif|if)\s*$`)
+	guardRe = regexp.MustCompile(`^(?:\$value\s*!==?\s*(?:""|'')|!\s*empty\s*\(\s*\$value\s*\)|is_a\s*\(\s*\$value\s*,\s*['"]SimpleXMLElement['"]\s*\))$`)
+	ifRe    = regexp.MustCompile(`(?:^|[^\w$])(?:else\s*if|elseif|if)\s*$`)
+	// the whole body: if ($value == '') { <fills> } else { parent::setValue($value); }
+	fillIfRe   = regexp.MustCompile(`^\{\s*if\s*\(\s*\$value\s*===?\s*(?:""|'')\s*\)\s*\{`)
+	fillElseRe = regexp.MustCompile(`^\s*else\s*\{\s*(?:return\s+)?parent::setValue\s*\(\s*\$value\s*\)\s*;\s*\}\s*\}$`)
+	// a value made up in the fill block: $this->internalValue = (string)$i;
+	fillRe       = regexp.MustCompile(`\$this->internalValue\s*=\s*\(string\)\s*\$(\w+)\s*;`)
 	explodeVarRe = regexp.MustCompile(`\$(\w+)\s*=\s*(explode\s*\([^;]*\))\s*;\s*`)
 	// getNodeData that splits the value into {element: {value, selected: 1}}
 	splitListRe = regexp.MustCompile(`^\{\s*\$result\s*=\s*(?:\[\s*\]|array\s*\(\s*\))\s*;\s*` +
@@ -119,6 +125,9 @@ func setValueKind(body string) string {
 	if discardRe.MatchString(body) {
 		return setDiscard
 	}
+	if fillsEmpty(body) {
+		return setEmptyFilled
+	}
 	writes := writeRe.FindAllStringIndex(body, -1)
 	if len(writes) == 0 {
 		return setOther // stores through another method: not recognised
@@ -129,6 +138,27 @@ func setValueKind(body string) string {
 		}
 	}
 	return setEmptyIgnored
+}
+
+// fillsEmpty: the empty value is replaced by one the class makes up (the
+// next free number of VPNIdField), every other value is stored as sent.
+func fillsEmpty(body string) bool {
+	m := fillIfRe.FindStringIndex(body)
+	if m == nil {
+		return false
+	}
+	end := php.Match(body, m[1]-1, '{', '}')
+	if end < 0 || !fillElseRe.MatchString(body[end+1:]) {
+		return false
+	}
+	block := body[m[1]:end]
+	fills := fillRe.FindAllStringSubmatch(block, -1)
+	for _, f := range fills {
+		if f[1] == "value" {
+			return false
+		}
+	}
+	return len(fills) > 0 && len(fills) == len(writeRe.FindAllString(block, -1))
 }
 
 // guarded: the position lies in a block (at any depth) opened by an if or

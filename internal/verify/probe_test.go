@@ -90,6 +90,9 @@ func TestProbesFromClaims(t *testing.T) {
 		{"empty value ignored",
 			&model.Node{Type: ".\\SecretField", BaseType: "TextField", Required: true, EmptyIgnored: true},
 			nil, []string{`empty-kept "" true`, `plain "contracttest1" true`}, nil},
+		{"empty value filled by the firewall",
+			&model.Node{Type: ".\\VPNIdField", BaseType: "IntegerField", Required: true, EmptyFilled: true, Gaps: []gap.Gap{{Code: gap.CustomWrite}}},
+			nil, []string{`empty-filled "" true`}, nil},
 		{"text without limits: an ordinary value",
 			&model.Node{Type: "TextField", BaseType: "TextField", Required: true, Props: map[string]string{"Constraints": "(structured)"}},
 			nil, []string{`required "" false`, `plain "contracttest1" true`}, []string{"Constraints"}},
@@ -818,5 +821,19 @@ func TestHostnameListVectors(t *testing.T) {
 	}
 	if a, ok := verdict(true); !ok || a {
 		t.Errorf("each_element: refused %v, probed %v", !a, ok)
+	}
+}
+
+// TestEmptyFilledProbe: a field the firewall fills when it is left empty
+// must read back with a value, although its own conversion is not described.
+func TestEmptyFilledProbe(t *testing.T) {
+	n := &model.Node{Kind: model.KindField, Type: ".\\VPNIdField", BaseType: "IntegerField", Shape: model.ShapeString,
+		Required: true, EmptyFilled: true, Gaps: []gap.Gap{{Code: gap.CustomWrite}}}
+	p := Probe{Field: "f", Claim: ClaimFillsEmpty, Accept: true}
+	if got := readBackProbe(p, n, map[string]any{"f": "3"}); got.Outcome != OutcomeAgreed || got.Unread {
+		t.Errorf("filled: %+v", got)
+	}
+	if got := readBackProbe(p, n, map[string]any{"f": ""}); got.Outcome != OutcomeNotReadBack {
+		t.Errorf("left empty: %+v", got)
 	}
 }

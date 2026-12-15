@@ -134,7 +134,28 @@ func settingsWriteBack(c *Client, get, set *ir.Endpoint, m *model.Model) *Result
 	if bad != nil {
 		return bad
 	}
+	// a model that is not valid as delivered gets its sample first; it
+	// stays (the state before cannot be written back)
+	var given map[string]string
+	if s := samples[resourceID(set)]; s != nil {
+		given = s.Values
+		if a := postFields(c, set.Path, set.Wrapper, given); !a.saved {
+			r.HTTP, r.Status, r.Findings = a.code, StatusSkipped, []string{"sample not accepted: " + trunc(a.raw)}
+			return r
+		}
+		if cur, bad = read(); bad != nil {
+			return bad
+		}
+		for _, k := range slices.Sorted(maps.Keys(given)) {
+			if got := wireString(leaf(cur, k)); !node(m.Root, k).WriteOnly() && got != given[k] {
+				r.Findings = append(r.Findings, fmt.Sprintf("read-back after set: %s sent %q, read %q", k, given[k], got))
+			}
+		}
+	}
 	fields := plainFields(m.Root, cur, "")
+	if len(fields) == 0 {
+		fields = selectFields(m.Root, cur, "")
+	}
 	if len(fields) == 0 {
 		r.Status, r.Findings = StatusSkipped, []string{"no plain field to write back (the model holds only entry lists or option fields)"}
 		return r
@@ -208,7 +229,7 @@ search:
 	if bad != nil {
 		return bad
 	}
-	if got := leaf(after, path); fmt.Sprint(got) != val {
+	if got := wireString(leaf(after, path)); got != val {
 		r.Findings = append(r.Findings, fmt.Sprintf("read-back after set: %s sent %q, read %v", path, val, got))
 	} else {
 		r.Steps = append(r.Steps, "read-back")
@@ -226,7 +247,7 @@ search:
 		if bad != nil {
 			return bad
 		}
-		if got := leaf(final, path); fmt.Sprint(got) != orig {
+		if got := wireString(leaf(final, path)); got != orig {
 			r.Findings = append(r.Findings, fmt.Sprintf("read-back after restore: %s sent %q, read %v", path, orig, got))
 		} else {
 			r.Steps = append(r.Steps, "read-back-restore")
@@ -237,6 +258,9 @@ search:
 		// the change a consumer can repeat: this field to this value, and
 		// back (the provider's generated tests write it)
 		r.Sample = map[string]any{}
+		for k, v := range given {
+			assign(r.Sample, k, v)
+		}
 		assign(r.Sample, path, val)
 	}
 	if r.Status == StatusMismatch {
@@ -317,6 +341,29 @@ func pickFields(n *model.Node, obj map[string]any, prefix string, numeric bool) 
 			if s, ok := obj[ch.Name].(string); ok {
 				out = append(out, plainValue{p, s, ch})
 			}
+		}
+	}
+	return out
+}
+
+// selectFields: single selects whose options the data lists, for settings
+// that have no plain field (the firewall rules' source NAT mode).
+func selectFields(n *model.Node, obj map[string]any, prefix string) []plainValue {
+	var out []plainValue
+	for _, ch := range n.Children {
+		p := strings.TrimPrefix(prefix+"."+ch.Name, ".")
+		if ch.Kind == model.KindContainer {
+			if sub, ok := obj[ch.Name].(map[string]any); ok {
+				out = append(out, selectFields(ch, sub, p)...)
+			}
+			continue
+		}
+		if ch.Kind != model.KindField || ch.Shape != model.ShapeSelect || ch.Multiple || len(ch.Options) < 2 ||
+			ch.ServerSet() || ch.WriteOnly() || gap.Has(ch.Gaps, gap.OptionsDynamic) {
+			continue
+		}
+		if v := obj[ch.Name]; isSelect(v) {
+			out = append(out, plainValue{p, wireString(v), ch})
 		}
 	}
 	return out

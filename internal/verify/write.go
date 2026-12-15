@@ -66,7 +66,7 @@ func writeValue(v any) any {
 // "skipped" with the reason. Nothing is applied (no reconfigure), so the
 // running test instance is not changed beyond its stored configuration.
 func writeCycles(c *Client, rel *ir.Release, models map[string]*model.Model, packages map[string]bool) []*Result {
-	w := &writer{c: c, byList: map[string]*family{}, models: models}
+	w := &writer{c: c, byList: map[string]*family{}, byID: map[string]*family{}, settings: settingsPairs(rel), models: models}
 	fams, keys := cycleFamilies(rel, models, packages)
 	// prerequisites: the first family of a list (in key order) serves. The
 	// core is on every instance, so its lists serve also when the run does
@@ -80,6 +80,9 @@ func writeCycles(c *Client, rel *ir.Release, models map[string]*model.Model, pac
 		f := prereq[k]
 		if lk := listKey(f.add.Model, f.add.ModelPath); w.byList[lk] == nil {
 			w.byList[lk] = f
+		}
+		if id := resourceID(f.add); w.byID[id] == nil {
+			w.byID[id] = f
 		}
 	}
 	var out []*Result
@@ -165,10 +168,12 @@ type family struct {
 }
 
 type writer struct {
-	c      *Client
-	byList map[string]*family // model class + "#" + entry list path
-	probes []*Result          // field-probe results of the cycles
-	models map[string]*model.Model
+	c        *Client
+	byList   map[string]*family // model class + "#" + entry list path
+	byID     map[string]*family // resource id -> list
+	settings map[string]settingsPair
+	probes   []*Result // field-probe results of the cycles
+	models   map[string]*model.Model
 }
 
 // modelGaps: the gaps of the model class (nil if unknown).
@@ -199,7 +204,8 @@ type added struct {
 	err      *Result           // set when the add failed or was skipped
 }
 
-func (w *writer) add(f *family, depth int) *added {
+// add creates one entry; extra: values a dependent entry wants it to have.
+func (w *writer) add(f *family, extra *need, depth int) *added {
 	c := w.c
 	res := &added{chosen: map[string]bool{}, tried: map[string]int{}, injected: map[string]bool{}}
 	r := &Result{Path: f.add.Path, Method: "POST", Check: CheckWriteCycle}
@@ -230,6 +236,7 @@ func (w *writer) add(f *family, depth int) *added {
 	if depth == 0 {
 		writeOnlyValues(f.entry, body, res)
 	}
+	w.applySample(f, tmpl, body, extra, depth, res)
 	prefix := f.add.Wrapper + "."
 	related := map[string]bool{}
 	// an add that answers without the new uuid (gap id-not-returned, the
@@ -358,31 +365,38 @@ func (w *writer) prerequisite(n *model.Node, depth int) (string, string, func() 
 		if f == nil {
 			continue
 		}
-		a := w.add(f, depth)
-		if a.uuid == "" {
-			for _, cl := range a.cleanups {
-				cl()
-			}
-			continue
+		if id, note, cleanup := w.create(f, nil, depth); id != "" {
+			return id, note, cleanup
 		}
-		cleanup := func() []string {
-			var fs []string
-			if code, _, raw, err := w.c.do("POST", f.del.Path+"/"+a.uuid, map[string]any{}); err != nil || code != 200 {
-				fs = append(fs, fmt.Sprintf("deleting prerequisite %s/%s: HTTP %d %s", f.del.Path, a.uuid, code, trunc(raw)))
-			}
-			for _, cl := range a.cleanups {
-				fs = append(fs, cl()...)
-			}
-			return fs
-		}
-		return a.uuid, "prerequisite entry created via " + f.add.Path, cleanup
 	}
 	return "", "", nil
 }
 
+// create adds an entry another one needs; results as prerequisite.
+func (w *writer) create(f *family, extra *need, depth int) (string, string, func() []string) {
+	a := w.add(f, extra, depth)
+	if a.uuid == "" {
+		for _, cl := range a.cleanups {
+			cl()
+		}
+		return "", "", nil
+	}
+	cleanup := func() []string {
+		var fs []string
+		if code, _, raw, err := w.c.do("POST", f.del.Path+"/"+a.uuid, map[string]any{}); err != nil || code != 200 {
+			fs = append(fs, fmt.Sprintf("deleting prerequisite %s/%s: HTTP %d %s", f.del.Path, a.uuid, code, trunc(raw)))
+		}
+		for _, cl := range a.cleanups {
+			fs = append(fs, cl()...)
+		}
+		return fs
+	}
+	return a.uuid, "prerequisite entry created via " + f.add.Path, cleanup
+}
+
 func (w *writer) cycle(f *family) *Result {
 	c := w.c
-	a := w.add(f, 0)
+	a := w.add(f, nil, 0)
 	defer func() {
 		for _, cl := range a.cleanups {
 			cl()
