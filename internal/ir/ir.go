@@ -22,7 +22,7 @@ import (
 // v<GeneratorVersion> (tools/ci/publish.sh).
 const (
 	GeneratorName    = "opnsense-api-spec"
-	GeneratorVersion = "0.22.0"
+	GeneratorVersion = "0.23.0"
 )
 
 // Source says how an endpoint description was derived.
@@ -92,9 +92,12 @@ type Endpoint struct {
 	// fields, which the action writes into the result itself (IPsec
 	// connections: uuid, org_uuid); read only, not stored. A field the
 	// action overwrites (a copy's sequence) is a field, not an add.
-	Adds       []string  `json:"adds,omitempty"`
-	DeclaredIn string    `json:"declared_in"`
-	Gaps       []gap.Gap `json:"gaps,omitempty"`
+	Adds []string `json:"adds,omitempty"`
+	// Answer: how a write says that it stored when it does not answer
+	// {"result": "saved"}
+	Answer     *controller.Answer `json:"answer,omitempty"`
+	DeclaredIn string             `json:"declared_in"`
+	Gaps       []gap.Gap          `json:"gaps,omitempty"`
 }
 
 // CorePackage is the package name of the OPNsense core, which every
@@ -393,6 +396,7 @@ func classify(e *Endpoint, c *controller.Controller, a *controller.Action, mdl *
 				if a.Name == "set" {
 					// e.g. os-tor: an empty control port password is
 					// replaced by a generated one before it is stored
+					e.Answer = a.Answer
 					e.Gaps = append(e.Gaps, gap.New(gap.CustomSave, "overrides setAction without calling the parent; its own code stores the values, which may differ from the request"))
 				}
 			}

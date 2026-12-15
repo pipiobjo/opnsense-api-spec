@@ -24,6 +24,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/pipiobjo/opnsense-api-spec/internal/controller"
 	"github.com/pipiobjo/opnsense-api-spec/internal/fragment"
 	"github.com/pipiobjo/opnsense-api-spec/internal/gap"
 	"github.com/pipiobjo/opnsense-api-spec/internal/ir"
@@ -181,8 +182,11 @@ type Operation struct {
 	Computed    []string          `json:"computed,omitempty"`
 	Transformed []string          `json:"transformed,omitempty"` // writable, stored in another form
 	Adds        []string          `json:"adds,omitempty"`        // an item get answers with these keys too, not stored
-	Source      string            `json:"source"`
-	Gaps        []string          `json:"gaps,omitempty"`
+	// Answer: how the endpoint says that it stored the values, when it is
+	// not {"result": "saved"}
+	Answer *controller.Answer `json:"answer,omitempty"`
+	Source string             `json:"source"`
+	Gaps   []string           `json:"gaps,omitempty"`
 }
 
 // Field is one variant of a field.
@@ -661,7 +665,7 @@ func better(a, b *ir.Endpoint) bool {
 
 func operation(e *ir.Endpoint) *Operation {
 	return &Operation{Path: e.Path, Methods: e.Methods, Params: params(e), Wrapper: e.Wrapper, Outer: e.Outer,
-		Forced: e.Forced, Computed: e.Computed, Transformed: e.Transformed, Adds: e.Adds,
+		Forced: e.Forced, Computed: e.Computed, Transformed: e.Transformed, Adds: e.Adds, Answer: e.Answer,
 		Source: string(e.Source), Gaps: gapCodes(e.Gaps)}
 }
 

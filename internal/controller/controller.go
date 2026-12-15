@@ -88,6 +88,9 @@ type Action struct {
 	// wrapper ($result['connection']['uuid'] = ...) (getAdds); the IR
 	// keeps those that are not fields of the model (ir.Endpoint.Adds)
 	Adds []string `json:"adds,omitempty"`
+	// Answer: how a set action with its own code says that it stored
+	// (answer.go); nil when that is the base class's or not recognised
+	Answer *Answer `json:"answer,omitempty"`
 	// setsUUID: the action's own code puts a uuid into its answer
 	setsUUID bool
 }
@@ -289,6 +292,7 @@ func ParseFile(src, relFile string) []*Class {
 				a.RespKey = responseKey(fbody)
 			case "set":
 				a.ReqKey, a.ReqNew = requestKey(fbody)
+				a.Answer = setAnswer(fbody)
 			}
 			if m := addsBySetRe.FindStringSubmatch(fbody); m != nil {
 				addsBySet[name] = m[1]

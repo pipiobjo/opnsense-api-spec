@@ -449,13 +449,14 @@ type answer struct {
 	httpErr error
 }
 
-// postFields writes fields (dotted paths below the wrapper) to path.
-func postFields(c *Client, path, wrapper string, vals map[string]string) answer {
+// postFields writes fields (dotted paths below the wrapper) to path,
+// the set endpoint's (with an id for an entry).
+func postFields(c *Client, path string, set *ir.Endpoint, vals map[string]string) answer {
 	body := map[string]any{}
 	for p, v := range vals {
 		assign(body, p, v)
 	}
-	code, v, raw, err := c.do("POST", path, map[string]any{wrapper: body})
+	code, v, raw, err := c.do("POST", path, map[string]any{set.Wrapper: body})
 	a := answer{code: code, raw: raw}
 	if errors.As(err, &a.nonJSON) {
 		a.err = "answers with " + err.Error()
@@ -466,7 +467,7 @@ func postFields(c *Client, path, wrapper string, vals map[string]string) answer 
 		return a
 	}
 	out, _ := v.(map[string]any)
-	if res, _ := out["result"].(string); res == "saved" {
+	if saved, _ := set.Answer.Judge(out); saved {
 		a.saved = true
 		return a
 	}
@@ -477,7 +478,7 @@ func postFields(c *Client, path, wrapper string, vals map[string]string) answer 
 	}
 	a.own = map[string]bool{}
 	for k := range msgs {
-		f := strings.TrimPrefix(k, wrapper+".")
+		f := strings.TrimPrefix(k, set.Wrapper+".")
 		if _, written := vals[f]; written {
 			a.own[f] = true
 		} else {
@@ -501,7 +502,7 @@ type target struct {
 func settingsTarget(c *Client, get, set *ir.Endpoint) target {
 	return target{
 		opaqueRead: gap.Has(get.Gaps, gap.OverrideNotDerived),
-		write:      func(vals map[string]string) answer { return postFields(c, set.Path, set.Wrapper, vals) },
+		write:      func(vals map[string]string) answer { return postFields(c, set.Path, set, vals) },
 		read: func() (map[string]any, error) {
 			code, v, raw, err := c.do("GET", get.Path, nil)
 			if err != nil || code != 200 {
@@ -519,7 +520,7 @@ func settingsTarget(c *Client, get, set *ir.Endpoint) target {
 func entryTarget(c *Client, get, set *ir.Endpoint, uuid string) target {
 	return target{
 		opaqueRead: gap.Has(get.Gaps, gap.OverrideNotDerived),
-		write:      func(vals map[string]string) answer { return postFields(c, set.Path+"/"+uuid, set.Wrapper, vals) },
+		write:      func(vals map[string]string) answer { return postFields(c, set.Path+"/"+uuid, set, vals) },
 		read:       func() (map[string]any, error) { return getEntry(c, get, uuid) },
 	}
 }

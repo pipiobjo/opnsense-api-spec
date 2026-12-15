@@ -291,7 +291,13 @@ get are keys the action writes into its answer itself, in addition to the
 model's fields (IPsec's `getConnection` adds `uuid` and `org_uuid`); they
 are read only and not stored, and the contract test does not count them
 as a difference. A field the action overwrites in its answer (a copied
-traffic shaper rule's `sequence`) is a field, not an add. An overlay kept in
+traffic shaper rule's `sequence`) is a field, not an add. `answer` of a
+set says how the endpoint reports success when it is not
+`{"result": "saved"}`: `key` holds the verdict, `saved` means stored,
+`failed` refused. Without `saved`, every value other than `failed` means
+stored (ZeroTier's settings answer with the output of the service they
+start). Any other answer is unknown: the values may or may not be stored
+([ADR 0028](adr/0028-write-answers.md)). An overlay kept in
 a variable counts when every use of the variable before the call is an
 assignment with a literal key (the interface controllers' `laggif`,
 `bridgeif`, `gifif`, `greif`). Where the fields cannot be derived (built by
@@ -500,7 +506,8 @@ rather than guess:
   `offered` in `limits` and in `probes` (generator 0.14.0); `case` in
   `limits` (generator 0.15.0); `write` in `limits` (generator 0.16.0);
   `filters` in `relations`, a `sample` for settings, `adds` of get
-  operations (generator 0.17.0); `apply_more` (generator 0.18.0); `empty_filled` (generator 0.22.0); from
+  operations (generator 0.17.0); `apply_more` (generator 0.18.0); `empty_filled` (generator 0.22.0); `answer` of set
+  operations (generator 0.23.0); from
   0.13.0 on, `constraints` lists only settings that reach the field's class. With 0.10.0 settings `write` changed from writing back the
   current value to writing a different one; older results of settings
   have `steps` [set, read-back] only.
