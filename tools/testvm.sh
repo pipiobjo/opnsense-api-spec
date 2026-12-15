@@ -373,7 +373,16 @@ proxy_for() {
   (cd "$ROOT" && exec "$BIN/opnsense-api-spec" proxy -release "$rel" -listen "127.0.0.1:$PROXY_PORT" >>"$VM/proxy.log" 2>&1) &
   echo $! > "$VM/proxy.pid"
   echo "$rel" > "$VM/proxy.release"
-  for _ in $(seq 1 50); do ss -ltn | grep -q ":$PROXY_PORT " && break; sleep 0.2; done
+  # it listens once the mirror told it the release; with twelve VMs starting
+  # at once that took more than 10 s, and an update without the proxy ends in
+  # "Partial update failure" or "Nothing to do"
+  local up=0
+  for _ in $(seq 1 600); do
+    if ss -ltn | grep -q ":$PROXY_PORT "; then up=1; break; fi
+    kill -0 "$(cat "$VM/proxy.pid")" 2>/dev/null || break
+    sleep 0.2
+  done
+  [ "$up" = 1 ] || die "the package proxy does not listen on port $PROXY_PORT (log: $(tail -2 "$VM/proxy.log"))"
   api POST /api/core/firmware/set "{\"firmware\":{\"mirror\":\"http://$PROXY_IP\",\"flavour\":\"\",\"type\":\"\",\"subscription\":\"\"}}" \
     | grep -q '"ok"' || die "could not set firmware mirror"
 }

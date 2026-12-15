@@ -88,6 +88,8 @@ type Action struct {
 	// wrapper ($result['connection']['uuid'] = ...) (getAdds); the IR
 	// keeps those that are not fields of the model (ir.Endpoint.Adds)
 	Adds []string `json:"adds,omitempty"`
+	// setsUUID: the action's own code puts a uuid into its answer
+	setsUUID bool
 }
 
 // Class is one parsed PHP class.
@@ -140,6 +142,9 @@ var (
 	parentRe = regexp.MustCompile(`parent::\w+Action\s*\(`)
 	litRe    = regexp.MustCompile(`^\s*(['"])([^'"]*)['"]\s*$`)
 )
+
+// answerUUIDRe: $result['uuid'] = ...
+var answerUUIDRe = regexp.MustCompile(`\$\w+\[\s*['"]uuid['"]\s*\]\s*=[^=>]`)
 
 var paramNameRe = regexp.MustCompile(`\$(\w+)`)
 
@@ -223,6 +228,7 @@ func ParseFile(src, relFile string) []*Class {
 				cl.ServiceClass = class
 			}
 		}
+		addsBySet := map[string]string{} // add action -> the set action it only calls
 		for _, fm := range funcRe.FindAllStringSubmatchIndex(body, -1) {
 			name := body[fm[2]:fm[3]]
 			pOpen := fm[1] - 1
@@ -250,6 +256,7 @@ func ParseFile(src, relFile string) []*Class {
 			}
 			fbody := body[fOpen : fClose+1]
 			a.Lines = strings.Count(fbody, "\n") + 1
+			a.setsUUID = answerUUIDRe.MatchString(fbody)
 			a.CallsParent = parentRe.MatchString(fbody)
 			a.ChecksPost = strings.Contains(fbody, "->isPost()")
 			a.ChecksGet = strings.Contains(fbody, "->isGet()")
@@ -283,11 +290,35 @@ func ParseFile(src, relFile string) []*Class {
 			case "set":
 				a.ReqKey, a.ReqNew = requestKey(fbody)
 			}
+			if m := addsBySetRe.FindStringSubmatch(fbody); m != nil {
+				addsBySet[name] = m[1]
+			}
 			cl.Actions[strings.ToLower(name)] = a
+		}
+		for add, set := range addsBySet {
+			delegateAdd(cl.Actions[strings.ToLower(add)], cl.Actions[strings.ToLower(set)])
 		}
 		out = append(out, cl)
 	}
 	return out
+}
+
+// addsBySetRe: an action that only calls the set action without a uuid
+// (os-wireguard's addClientAction).
+var addsBySetRe = regexp.MustCompile(`^\{\s*return\s+\$this->(set\w*)Action\(\s*null\s*\)\s*;\s*\}$`)
+
+// delegateAdd reads an add action that only calls its set action without a
+// uuid: the same helper call on the same list, as an add. Only a set that
+// calls one setBase counts, and only for the add of the same name.
+func delegateAdd(add, set *Action) {
+	if add == nil || set == nil || len(set.Calls) != 1 || set.Calls[0].Func != "setBase" ||
+		!strings.HasPrefix(add.Name, "add") || strings.TrimPrefix(add.Name, "add") != strings.TrimPrefix(set.Name, "set") {
+		return
+	}
+	bc := set.Calls[0]
+	bc.Func, bc.Direct = "addBase", false
+	add.Calls, add.Lines, add.ChecksPost = []BaseCall{bc}, set.Lines, set.ChecksPost
+	add.Calls[0].NoID = !set.setsUUID
 }
 
 func lit(s string) (string, bool) {

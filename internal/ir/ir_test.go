@@ -51,6 +51,13 @@ func TestClassify(t *testing.T) {
 			Calls: []controller.BaseCall{call("addBase", "hosts.host", true)}}, KindItemAdd, SourceBaseCall, nil},
 		{"add with custom logic", controller.Action{Name: "addHost", DeclaredIn: own, Lines: 20,
 			Calls: []controller.BaseCall{call("addBase", "hosts.host", true)}}, KindItemAdd, SourceBaseCall, []gap.Code{gap.CustomLogic}},
+		// auth/user, trust/ca: the action is named as the helper alone
+		{"plain add with custom logic", controller.Action{Name: "add", DeclaredIn: own, Lines: 20,
+			Calls: []controller.BaseCall{call("addBase", "hosts.host", false)}}, KindItemAdd, SourceBaseCall, []gap.Code{gap.CustomLogic}},
+		{"plain del with custom logic", controller.Action{Name: "del", DeclaredIn: own, Lines: 20,
+			Calls: []controller.BaseCall{call("delBase", "hosts.host", false)}}, KindItemDel, SourceBaseCall, []gap.Code{gap.CustomLogic}},
+		{"another action that uses a helper", controller.Action{Name: "rawDump", DeclaredIn: own, Lines: 20,
+			Calls: []controller.BaseCall{call("getBase", "hosts.host", false)}}, KindCustom, SourceSignature, []gap.Code{gap.HelperUsedInternally}},
 		{"delete without return", controller.Action{Name: "delHost", DeclaredIn: own, Lines: 3,
 			Calls: []controller.BaseCall{{Func: "delBase", Path: "hosts.host", NoReturn: true}}}, KindItemDel, SourceBaseCall, []gap.Code{gap.ResultNotReturned}},
 		{"get whose result is wrapped", controller.Action{Name: "getHost", DeclaredIn: own, Lines: 3,
@@ -150,6 +157,26 @@ func TestControllerSaveIsCustomSave(t *testing.T) {
 			want := e.Kind == KindModelSet && hooks != nil
 			if got := gap.Has(e.Gaps, gap.CustomSave); got != want {
 				t.Errorf("hooks %v, %s: custom-save %v, want %v", hooks, e.Kind, got, want)
+			}
+		}
+	}
+}
+
+// A thin add or set whose controller overrides setBaseHook runs own code all
+// the same (trust/cert issues a certificate there); a del does not.
+func TestSetBaseHookIsCustomLogic(t *testing.T) {
+	m := &model.Model{Class: `OPNsense\Demo\Demo`, Root: &model.Node{Kind: model.KindContainer, Children: []*model.Node{{Name: "host", Kind: model.KindArray}}}}
+	for hook, want := range map[string]bool{"setBaseHook": true, "getModelNodes": false} {
+		var acts []*controller.Action
+		for _, n := range []string{"add", "set", "del"} {
+			acts = append(acts, &controller.Action{Name: n, DeclaredIn: `OPNsense\Demo\Api\HostController`, Lines: 3,
+				Calls: []controller.BaseCall{{Func: n + "Base", Key: "host", Path: "host", Direct: true}}})
+		}
+		eps := Build([]*model.Model{m}, []*controller.Controller{{Class: `OPNsense\Demo\Api\HostController`, Module: "demo", Name: "host",
+			ModelClass: m.Class, Hooks: []string{hook}, Actions: acts}})
+		for _, e := range eps {
+			if got := gap.Has(e.Gaps, gap.CustomLogic); got != (want && e.Action != "del") {
+				t.Errorf("%s %s: custom-logic %v", hook, e.Action, got)
 			}
 		}
 	}

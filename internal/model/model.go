@@ -115,12 +115,16 @@ func ClassKey(class string) string {
 	return strings.ToLower(strings.ReplaceAll(class, ".", `\`))
 }
 
+// MountMemory: the mount of a model OPNsense keeps in memory only: the input
+// of a tool or an assistant, not configuration.
+const MountMemory = ":memory:"
+
 // Model is one parsed model XML.
 type Model struct {
 	Class       string `json:"class"` // e.g. "OPNsense\\Kea\\KeaDhcpv4"
 	File        string `json:"file"`  // relative to the mvc app dir
 	Package     string `json:"package,omitempty"`
-	Mount       string `json:"mount"`
+	Mount       string `json:"mount"` // where it is stored; MountMemory: nowhere
 	Version     string `json:"version,omitempty"`
 	Description string `json:"description,omitempty"`
 	Root        *Node  `json:"root"`

@@ -93,6 +93,10 @@ type Probe struct {
 	Accept  bool    `json:"accept"`         // the data's prediction
 	Outcome Outcome `json:"outcome"`        // what the firewall did with it
 	Read    *string `json:"read,omitempty"` // the value read back, when it differed
+	// Unread: accepted as predicted, but not compared on read: the field is
+	// never returned, converted in a way the data does not describe, or
+	// the get is the controller's own code
+	Unread bool `json:"unread,omitempty"`
 	// Context: values of other fields written with it, found because a
 	// rule over several fields refused the field's values alone
 	Context map[string]string `json:"context,omitempty"`
@@ -186,7 +190,9 @@ func probes(path string, n *model.Node, offered []string) ([]Probe, []string) {
 		add(ClaimBoolean, "1", true)
 		add(ClaimBoolean, "2", false)
 	}
-	if n.BaseType == "IntegerField" {
+	if n.BaseType == "IntegerField" && !gap.Has(n.Gaps, gap.CustomWrite) {
+		// a class with its own setValue may drop the value before it is
+		// checked (Auth's GidField keeps the id an entry has)
 		add(ClaimInteger, "contract-test", false)
 	}
 	// the limits the data publishes (model.Limits), and only those
@@ -895,7 +901,7 @@ func (t target) judge(round []Probe, nodes map[string]*model.Node) ([]Probe, str
 // readBack: readBackProbe, unless the get does not show stored values.
 func (t target) readBack(p Probe, n *model.Node, got map[string]any) Probe {
 	if t.opaqueRead {
-		p.Outcome = OutcomeAgreed
+		p.Outcome, p.Unread = OutcomeAgreed, true
 		return p
 	}
 	return readBackProbe(p, n, got)
@@ -910,6 +916,7 @@ func (t target) readBack(p Probe, n *model.Node, got map[string]any) Probe {
 func readBackProbe(p Probe, n *model.Node, got map[string]any) Probe {
 	p.Outcome = OutcomeAgreed
 	if !p.Accept || n == nil || n.WriteOnly() || defaultConverted(n) {
+		p.Unread = p.Accept
 		return p
 	}
 	s := fieldWire(n, lookup(got, p.Field))

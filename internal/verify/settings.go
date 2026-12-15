@@ -104,6 +104,7 @@ func settingsWriteBack(c *Client, get, set *ir.Endpoint, m *model.Model) *Result
 		}
 		return inner, nil
 	}
+	var answer string // the last answer that is neither a save nor a refusal
 	// write sends one field; others are the fields of the validation
 	// messages that are not the written one
 	write := func(path, val string) (setAnswer, []string) {
@@ -126,6 +127,7 @@ func settingsWriteBack(c *Client, get, set *ir.Endpoint, m *model.Model) *Result
 			return setOthers, a.others
 		}
 		r.Status, r.Findings = StatusSkipped, []string{"set does not save configuration, it answers " + trunc(a.raw)}
+		answer = trunc(a.raw)
 		return setNoSave, nil
 	}
 	cur, bad := read()
@@ -153,6 +155,12 @@ func settingsWriteBack(c *Client, get, set *ir.Endpoint, m *model.Model) *Result
 	case setOthers:
 		sort.Strings(oth)
 		r.Status, r.Findings = StatusSkipped, []string{"model not valid in its default state, set rejected for: " + strings.Join(oth, ", ")}
+		return r
+	case setNoSave:
+		if answer != "" && storesAnyway(read, write, fields) {
+			r.HTTP, r.Status = 200, StatusSkipped
+			r.Findings = []string{`set stores the values but does not answer "saved", it answers ` + answer}
+		}
 		return r
 	default:
 		return r
@@ -242,6 +250,36 @@ search:
 		}
 	}
 	return r
+}
+
+// storesAnyway: a set whose answer is not the base class's "saved" may still
+// store (os-zerotier's settings answer {"result": "OK"}, core/firmware
+// {"status": "ok"}): another value for one field shows on read. The field
+// is written back; a value that does not come back counts as not stored,
+// so that nothing is claimed about it.
+func storesAnyway(read func() (map[string]any, *Result), write func(path, val string) (setAnswer, []string), fields []plainValue) bool {
+	tries := 0
+	for _, f := range fields {
+		for _, v := range otherValues(f.node, f.value) {
+			if tries++; tries > maxSettingsTries {
+				return false
+			}
+			if a, _ := write(f.path, v); a != setNoSave {
+				continue
+			}
+			got, bad := read()
+			if bad != nil {
+				return false
+			}
+			if fmt.Sprint(leaf(got, f.path)) != v {
+				continue
+			}
+			write(f.path, f.value)
+			back, bad := read()
+			return bad == nil && fmt.Sprint(leaf(back, f.path)) == f.value
+		}
+	}
+	return false
 }
 
 // plainValue is a field the object carries as a plain string.

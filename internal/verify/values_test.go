@@ -96,6 +96,8 @@ type fakeInstance struct {
 	entries   map[string]map[string]string
 	options   map[string]string // offered interface options; empty = none
 	dropOnSet string            // field the server silently ignores on set
+	setError  bool              // every set is refused by own code, HTTP 500 with a message
+	setGaps   []gap.Gap         // gaps of the set endpoint
 	rejectSet bool              // every set fails with a cross-field validation
 	needZone  bool              // hosts must refer to an existing zone
 	lockable  bool              // entries have lock=1 by default and refuse deletion while locked
@@ -260,6 +262,9 @@ func (f *fakeInstance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(map[string]any{"result": "saved", "uuid": "u1"})
 	case strings.HasPrefix(p, "/api/x/settings/getHost/"):
 		reply(map[string]any{"host": f.read(f.entries[strings.TrimPrefix(p, "/api/x/settings/getHost/")])})
+	case strings.HasPrefix(p, "/api/x/settings/setHost/") && f.setError:
+		w.WriteHeader(http.StatusInternalServerError)
+		reply(map[string]any{"errorMessage": "missing CA key", "errorTitle": "Certificate error"})
 	case strings.HasPrefix(p, "/api/x/settings/setHost/") && f.rejectSet:
 		reply(map[string]any{"result": "failed", "validations": map[string]any{"host.server": "does not match the other field"}})
 	case strings.HasPrefix(p, "/api/x/settings/setHost/"):
@@ -315,7 +320,9 @@ func hostCycle(t *testing.T, f *fakeInstance) *Result {
 	if f.noID {
 		add.Gaps = []gap.Gap{gap.New(gap.IDNotReturned, "test")}
 	}
-	f2 := &family{get: ep("getHost", ir.KindItemGet), add: add, set: ep("setHost", ir.KindItemSet), del: ep("delHost", ir.KindItemDel),
+	set := ep("setHost", ir.KindItemSet)
+	set.Gaps = f.setGaps
+	f2 := &family{get: ep("getHost", ir.KindItemGet), add: add, set: set, del: ep("delHost", ir.KindItemDel),
 		search: ep("searchHost", ir.KindItemSearch), entry: entry}
 	zep := func(action string, kind ir.Kind) *ir.Endpoint {
 		return &ir.Endpoint{Path: "/api/x/zones/" + action, Kind: kind, Wrapper: "zone", ModelPath: "zones.zone"}
@@ -577,6 +584,10 @@ func TestSettingsWriteBack(t *testing.T) {
 			return nil
 		}, "skipped", "not valid in its default state, set rejected for: general.name", 0},
 		{"not a configuration save", func(st, sent store) map[string]any { return map[string]any{"status": "ok"} }, "skipped", "does not save configuration", 0},
+		{"stores, but answers something else", func(st, sent store) map[string]any {
+			maps.Copy(st, sent)
+			return map[string]any{"result": "OK"}
+		}, "skipped", "set stores the values but does not answer", 0},
 		{"answers a file", func(st, sent store) map[string]any { return map[string]any{"file": true} }, "skipped", "does not save configuration", 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -880,6 +891,23 @@ func TestWriteCycleAddWithoutID(t *testing.T) {
 	r := hostCycle(t, f)
 	if r.Status != "ok" || len(f.entries) != 0 {
 		t.Fatalf("status %s, findings %v, entries left %v", r.Status, r.Findings, f.entries)
+	}
+}
+
+// Claim: a set whose own code refuses the change with a message (trust/cert)
+// is a known gap where the data names own code, and a failure elsewhere.
+func TestWriteCycleSetRefusedByOwnCode(t *testing.T) {
+	for _, c := range []struct {
+		gaps []gap.Gap
+		want Status
+	}{
+		{[]gap.Gap{gap.New(gap.CustomLogic, "setBaseHook")}, StatusKnownGap},
+		{[]gap.Gap{gap.New(gap.NoApplyEndpoint, "none")}, StatusMismatch},
+	} {
+		f := &fakeInstance{setError: true, setGaps: c.gaps, entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN"}}
+		if r := hostCycle(t, f); r.Status != c.want || len(f.entries) != 0 || !strings.Contains(r.Findings[0], "missing CA key") {
+			t.Errorf("%v: status %s, findings %v, entries %v", c.gaps, r.Status, r.Findings, f.entries)
+		}
 	}
 }
 

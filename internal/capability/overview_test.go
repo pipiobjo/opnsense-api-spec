@@ -10,6 +10,7 @@ import (
 
 	"github.com/pipiobjo/opnsense-api-spec/internal/fragment"
 	"github.com/pipiobjo/opnsense-api-spec/internal/ir"
+	"github.com/pipiobjo/opnsense-api-spec/internal/model"
 	"github.com/pipiobjo/opnsense-api-spec/internal/verify"
 )
 
@@ -42,8 +43,75 @@ func TestOverviewLevels(t *testing.T) {
 		{"settings with fields, skipped", settings, &ResVerify{Read: ok, Write: skipped}, 1, LevelNotWritten},
 		{"settings without fields, read failed", settings, &ResVerify{Read: mismatch, Write: skipped}, 0, LevelDiffers},
 	} {
-		if got := levelOf(c.res, c.v, c.fields); got != c.want {
+		if got := levelOf(c.res, c.v, c.fields, false); got != c.want {
 			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
+	}
+	// no configuration: whatever the write test said, but never over a
+	// failure or a missing result
+	for _, c := range []struct {
+		v    *ResVerify
+		want Level
+	}{
+		{&ResVerify{Read: ok, Write: ok}, LevelNoConfig},
+		{&ResVerify{Read: ok, Write: skipped}, LevelNoConfig},
+		{&ResVerify{Read: ok}, LevelNoConfig},
+		{&ResVerify{Read: mismatch}, LevelDiffers},
+		{nil, LevelUntested},
+	} {
+		if got := levelOf(settings, c.v, 3, true); got != c.want {
+			t.Errorf("no configuration, %+v: %s, want %s", c.v, got, c.want)
+		}
+	}
+}
+
+// A model in memory is a form, unless it has entries: those are kept
+// elsewhere by its own code (interface assignments).
+func TestFormOnly(t *testing.T) {
+	root := func(k model.Kind) *model.Node {
+		return &model.Node{Kind: model.KindContainer, Children: []*model.Node{{Kind: model.KindContainer, Children: []*model.Node{{Kind: k}}}}}
+	}
+	for _, c := range []struct {
+		m    model.Model
+		want bool
+	}{
+		{model.Model{Mount: model.MountMemory, Root: root(model.KindField)}, true},
+		{model.Model{Mount: model.MountMemory, Root: root(model.KindArray)}, false},
+		{model.Model{Mount: "//OPNsense/demo", Root: root(model.KindField)}, false},
+		{model.Model{Mount: model.MountMemory}, false},
+	} {
+		if got := formOnly(&c.m); got != c.want {
+			t.Errorf("%+v: %v, want %v", c.m, got, c.want)
+		}
+	}
+}
+
+// Only entries nothing can add or change are filled by the system: a save
+// action of the controller may add some (captiveportal's templates), the
+// generic set of the model cannot (os-nginx's bans).
+func TestFilledBySystem(t *testing.T) {
+	act := []*Action{{In: []string{"h"}}}
+	list := func(ops ...string) *Resource {
+		m := map[string]*Operation{"search": {}, "del": {}}
+		for _, o := range ops {
+			m[o] = &Operation{}
+		}
+		return &Resource{Kind: "entries", API: []*API{{In: All, Operations: m}}}
+	}
+	for _, c := range []struct {
+		name    string
+		res     *Resource
+		actions map[string][]*Action
+		want    bool
+	}{
+		{"bans", list(), map[string][]*Action{"/api/demo/bans/set": act, "/api/demo/other/addBan": act}, true},
+		{"own save action", list(), map[string][]*Action{"/api/demo/bans/saveBan": act}, false},
+		{"add", list("add"), nil, false},
+		{"set", list("set"), nil, false},
+		{"settings", &Resource{Kind: "settings"}, nil, false},
+	} {
+		if got := filledBySystem(&Doc{Actions: c.actions}, "demo/bans#ban", c.res, "h"); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
 }
@@ -88,7 +156,7 @@ func TestOverview(t *testing.T) {
 		"26.1.1": {"| **not tested** | 2 |", id + "not tested | **not tested** | 0 of 2 |  |", "<b>os-demo</b>: 0 of 3 written"},
 		"26.1.2": {"| **write not confirmed** | 1 |", id + "yes | **write not confirmed** | 0 of 2 | `no accepted value for: area \\| x` |"},
 		// 26.1.2 ships the same fragment and failed: that is not 26.7's result
-		"26.7.1": {"refuse: 1 of 3 in this release", "| **written** | 1 |", id + "yes | **written** | 0 of 2 | changing an entry not tested |", "<b>os-demo</b>: 1 of 3 written"},
+		"26.7.1": {"read it back: 1 of 3 in this release", "| **written** | 1 |", id + "yes | **written** | 0 of 2 | changing an entry not tested |", "<b>os-demo</b>: 1 of 3 written"},
 		"26.7.2": {id + "yes | **written** | 0 of 2 | changing an entry not tested; tested on 26.7.1 |"},
 	} {
 		md, err := Overview(cat, docs, rel)

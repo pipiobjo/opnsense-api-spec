@@ -9,6 +9,7 @@ package verify
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -151,6 +152,12 @@ func cycleFamilies(rel *ir.Release, models map[string]*model.Model, packages map
 	return fams, keys
 }
 
+// describing: fields every added entry gets a value for, where it has them.
+// A certificate authority without a common name matches foreign certificates
+// by its country alone: OPNsense then links the web GUI's to it and refuses
+// to delete it ("CA in use", 26.7.11).
+var describing = []string{"description", "descr", "commonname"}
+
 type family struct {
 	gets                       []*ir.Endpoint
 	get, add, del, set, search *ir.Endpoint
@@ -212,7 +219,7 @@ func (w *writer) add(f *family, depth int) *added {
 	}
 	if f.entry != nil {
 		for _, ch := range f.entry.Children {
-			if ch.Kind == model.KindField && (ch.Type == "DescriptionField" || ch.Name == "description" || ch.Name == "descr") {
+			if ch.Kind == model.KindField && (ch.Type == "DescriptionField" || slices.Contains(describing, ch.Name)) {
 				if cands := candidates(ch, nil); len(cands) > 0 {
 					body[ch.Name] = cands[0]
 					res.chosen[ch.Name] = true
@@ -423,6 +430,7 @@ func (w *writer) cycle(f *family) *Result {
 	r.Findings = append(r.Findings, fs...)
 	r.ReturnedBySearch = shown
 
+	setRefused := false     // the set's own code refused the change with a message
 	var changedField string // the field the update step changed
 	// change one field and read it back
 	if f.set == nil {
@@ -436,6 +444,7 @@ func (w *writer) cycle(f *family) *Result {
 		switch {
 		case err != nil || code != 200:
 			r.Findings = append(r.Findings, fmt.Sprintf("set: HTTP %d %s", code, trunc(raw)))
+			setRefused = err == nil && asMap(v)["errorMessage"] != nil
 		case res["result"] != "saved" && res["validations"] != nil:
 			// the changed value broke a rule involving other fields; this
 			// says nothing about the endpoint, but update is not verified
@@ -518,6 +527,15 @@ func (w *writer) cycle(f *family) *Result {
 	}
 	a.cleanups = nil
 	r.Status = status(r.Findings)
+	if setRefused && len(r.Findings) == 1 {
+		// trust/cert: without "action": "manual" a change means to issue
+		// the certificate again. The data names the own code; which values
+		// it wants is not derived
+		if g, ok := gap.First(f.set.Gaps, func(c gap.Code) bool { return c == gap.CustomLogic || c == gap.CustomSave }); ok {
+			r.Status = StatusKnownGap
+			r.Findings = append(r.Findings, "expected ("+string(g.Code)+"): "+g.Detail)
+		}
+	}
 	if r.Status == StatusMismatch {
 		r = knownGap(r, f.get)
 	}

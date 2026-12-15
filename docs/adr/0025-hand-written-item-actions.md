@@ -67,7 +67,7 @@ set on a resource that has add and delete was not checked either.
   actions, two of os-nginx, os-tinc whose set also adds, the two whose add
   answers the reload, and lists the system fills (IDS files, OpenVPN
   export servers).
-- A first version of this rule also typed actions named plainly `add` or
+- Superseded on 2026-12-15, see "Update" below: a first version of this rule also typed actions named plainly `add` or
   `del` around their helper (auth users and groups, trust certificates and
   authorities); the contract test showed they do much more than the
   helper (`missing CA key`), so they stay "helper used internally".
@@ -76,6 +76,22 @@ set on a resource that has add and delete was not checked either.
   list.
 - Reading the report's list after each release is review work, not an
   alert; the remaining shapes are rules to add when they matter.
+
+## Update 2026-12-15 (generator 0.21.0)
+
+- Actions named plainly `add` and `del` around their helper are typed like
+  `addHost`: auth users and groups, trust authorities and certificates,
+  gateway groups (delete) and os-acme-client certificates (delete). Leaving
+  them out was wrong: their `set` runs the same own code and was typed all
+  along. `missing CA key` came from changing a certificate, not from adding
+  one: without `"action": "manual"` a change means to issue it again.
+- An add that only calls its set without a uuid (os-wireguard's clients) is
+  read as the add of that list.
+- A controller's `setBaseHook` runs inside `addBase` and `setBase`. Its add
+  and set get the gap `custom-logic` also when the action itself is thin.
+  A set such code refuses with a message is a known gap in the write cycle.
+- os-tinc (its set also adds, without an own address) and the adds that
+  answer the service reload stay custom.
 
 ## Evidence
 

@@ -13,7 +13,8 @@ import (
 // (real sources of 26.7) are read as the helper calls they replace:
 // cron's setJob (the other job actions use helpers), os-freeradius's user
 // list with suffixed names, os-zerotier's network with plain get/set/add/
-// del/search; their adds answer without a uuid. Model-level get and set
+// del/search; their adds answer without a uuid. os-wireguard's add only calls
+// its set action. Model-level get and set
 // (no uuid), an add that answers something else than "saved"
 // (os-udpbroadcastrelay) and other actions stay custom.
 func TestLegacyItemActions(t *testing.T) {
@@ -35,6 +36,11 @@ func TestLegacyItemActions(t *testing.T) {
 		// its add answers the service reload, not "saved": not the helper
 		"UDPBroadcastRelaySettingsController.php": {
 			"addrelay": "",
+		},
+		// its add only calls setClientAction(null), which answers the uuid
+		"WireguardClientController.php": {
+			"addclient": "addBase client clients.client legacy=false noid=false",
+			"setclient": "setBase client clients.client legacy=false noid=false",
 		},
 		"ZerotierNetworkController.php": {
 			"search": "searchBase  networks.network legacy=true noid=false",

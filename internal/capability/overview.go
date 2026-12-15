@@ -32,6 +32,7 @@ type Level string
 
 const (
 	LevelWritten    Level = "written"     // written and read back
+	LevelNoConfig   Level = "no-config"   // no configuration a user manages
 	LevelContainer  Level = "container"   // no fields of its own, nothing to write
 	LevelNotWritten Level = "not-written" // a write was tried, the test found no accepted object
 	LevelNoWrite    Level = "no-write"    // no write was tried
@@ -45,6 +46,7 @@ var levels = []struct {
 }{
 	{LevelWritten, "**written**", "entries: added, read back, changed, read back and deleted again; settings: one field changed, read back and restored"},
 	{LevelContainer, "nothing to write", "no fields of its own: its lists are resources of their own and have their own row"},
+	{LevelNoConfig, "no configuration", "nothing to manage: a form OPNsense keeps in memory only (diagnostics, the setup assistant), or entries OPNsense creates itself"},
 	{LevelNotWritten, "**write not confirmed**", "read only: a write was tried, but the test could not build an object the firewall accepts or stores"},
 	{LevelNoWrite, "**write not tested**", "read only: an operation the test needs to write and clean up is missing or not described"},
 	{LevelDiffers, "**differs**", "written or read, but the firewall answered otherwise than described; see the note"},
@@ -53,12 +55,12 @@ var levels = []struct {
 
 // row is one resource in the overview.
 type row struct {
-	id, kind      string
-	level         Level
-	read          verify.Status
-	tried, fields int // fields set to single values, of all fields
-	from          string
-	note          string
+	id, kind  string
+	level     Level
+	read      verify.Status
+	confirmed int // fields that held a value and read it back, of all fields
+	fields    int
+	note      string
 }
 
 // Overview renders the overview of one release (its current composition).
@@ -84,7 +86,7 @@ func Overview(cat *Catalog, docs map[string]*Doc, release string) (string, error
 
 	rows := map[string][]row{}
 	count := map[Level]int{}
-	total, tried, fields, others := 0, 0, 0, 0
+	total, confirmed, fields, others := 0, 0, 0, 0
 	var none []string
 	for _, pkg := range slices.Sorted(maps.Keys(comp.Fragments)) {
 		d, hash := docs[pkg], comp.Fragments[pkg]
@@ -100,12 +102,14 @@ func Overview(cat *Catalog, docs map[string]*Doc, release string) (string, error
 		}
 		for _, id := range slices.Sorted(maps.Keys(d.Resources)) {
 			if res := d.Resources[id]; contains(res.In, hash) {
-				r := newRow(id, res, hash, rel)
+				r := newRow(id, res, hash, rel, d.formOnly[id][hash] || filledBySystem(d, id, res, hash))
 				rows[pkg] = append(rows[pkg], r)
 				count[r.level]++
 				total++
-				tried += r.tried
-				fields += r.fields
+				if r.level != LevelNoConfig {
+					confirmed += r.confirmed
+					fields += r.fields
+				}
 			}
 		}
 		if len(rows[pkg]) == 0 {
@@ -131,9 +135,11 @@ func Overview(cat *Catalog, docs map[string]*Doc, release string) (string, error
 		}
 	}
 	p("")
-	p("\"Written\" does not mean that every field was tested. The column \"Fields tried\"")
-	p("counts the fields the test also set one by one, to values OPNsense should")
-	p("accept and to values it should refuse: %d of %d in this release. Not in the", tried, fields)
+	p("\"Written\" means stored in the configuration and read back. It does not mean")
+	p("that every field was tested, nor that the service took the setting over: the")
+	p("test never applies a change. The column \"Fields confirmed\" counts the fields")
+	p("that held a value and read it back: %d of %d in this release. A field for which", confirmed, fields)
+	p("only the empty value or refused values were tried does not count. Not in the")
 	p("tables: %d further endpoints that are not resources, such as service restarts,", others)
 	p("status and diagnostics.")
 	p("")
@@ -144,7 +150,7 @@ func Overview(cat *Catalog, docs map[string]*Doc, release string) (string, error
 			if r.level == LevelWritten {
 				written++
 			}
-			if r.level != LevelContainer {
+			if r.level != LevelContainer && r.level != LevelNoConfig {
 				writable++
 			}
 		}
@@ -158,7 +164,7 @@ func Overview(cat *Catalog, docs map[string]*Doc, release string) (string, error
 		}
 		p("<details><summary><b>%s</b>: %s</summary>", name, sum)
 		p("")
-		p("| Resource | Kind | Read | Result | Fields tried | Note |")
+		p("| Resource | Kind | Read | Result | Fields confirmed | Note |")
 		p("|---|---|---|---|---:|---|")
 		for _, r := range rs {
 			p("| %s | %s | %s | %s | %s | %s |", code(r.id), r.kind, readText(r.read), shortOf(r.level), fieldText(r), r.note)
@@ -177,7 +183,34 @@ func Overview(cat *Catalog, docs map[string]*Doc, release string) (string, error
 	return b.String(), nil
 }
 
-func newRow(id string, res *Resource, hash string, rel *Release) row {
+// filledBySystem: entries no operation adds or changes, and whose controller
+// has no other action that could (os-nginx's bans).
+func filledBySystem(d *Doc, id string, res *Resource, hash string) bool {
+	if res.Kind != "entries" {
+		return false
+	}
+	for _, a := range res.API {
+		if applies(a.In, hash) && (a.Operations["add"] != nil || a.Operations["set"] != nil) {
+			return false
+		}
+	}
+	ctl, _, _ := strings.Cut(id, "#")
+	for path, vs := range d.Actions {
+		name, ok := strings.CutPrefix(path, "/api/"+ctl+"/")
+		if !ok || !slices.ContainsFunc([]string{"add", "set", "save", "upload", "import"}, func(p string) bool { return strings.HasPrefix(name, p) }) {
+			continue
+		}
+		// the generic set of the whole model is no way to add an entry
+		if name != "set" && slices.ContainsFunc(vs, func(a *Action) bool { return contains(a.In, hash) }) {
+			return false
+		}
+	}
+	return true
+}
+
+// newRow: noConfig says that the resource holds no configuration a user
+// manages.
+func newRow(id string, res *Resource, hash string, rel *Release, noConfig bool) row {
 	r := row{id: id, kind: res.Kind}
 	for _, vs := range res.Fields {
 		for _, f := range vs {
@@ -192,16 +225,19 @@ func newRow(id string, res *Resource, hash string, rel *Release) row {
 	if v == nil {
 		v = res.Verify[hash]
 	}
-	r.level = levelOf(res, v, r.fields)
+	r.level = levelOf(res, v, r.fields, noConfig)
 	if v == nil {
 		return r
 	}
-	r.read, r.tried = v.Read, len(v.Probes)
+	r.read, r.confirmed = v.Read, len(v.confirmed)
 	var notes []string
 	switch r.level {
 	case LevelWritten:
 		if res.Kind == "entries" && !slices.Contains(v.Steps, "set") {
 			notes = append(notes, "changing an entry not tested")
+		}
+		if v.Probe == verify.StatusKnownGap && len(v.Findings) > 0 {
+			notes = append(notes, "some values judged otherwise than described: "+code(v.Findings[0]))
 		}
 	case LevelNoWrite:
 		notes = append(notes, missingOps(res, hash))
@@ -217,12 +253,14 @@ func newRow(id string, res *Resource, hash string, rel *Release) row {
 	return r
 }
 
-func levelOf(res *Resource, v *ResVerify, fields int) Level {
+func levelOf(res *Resource, v *ResVerify, fields int, noConfig bool) Level {
 	switch {
 	case v == nil:
 		return LevelUntested
 	case v.Read.Failed() || v.Write.Failed() || v.Probe.Failed():
 		return LevelDiffers
+	case noConfig:
+		return LevelNoConfig
 	case v.Write == verify.StatusOK:
 		return LevelWritten
 	case res.Kind == "settings" && fields == 0:
@@ -281,7 +319,7 @@ func fieldText(r row) string {
 	if r.fields == 0 {
 		return ""
 	}
-	return fmt.Sprintf("%d of %d", r.tried, r.fields)
+	return fmt.Sprintf("%d of %d", r.confirmed, r.fields)
 }
 
 // code renders text from the firewall or the sources as a code span that

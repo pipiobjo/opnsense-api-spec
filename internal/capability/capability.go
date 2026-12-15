@@ -112,6 +112,10 @@ type Doc struct {
 	Resources map[string]*Resource         `json:"resources"`
 	Actions   map[string][]*Action         `json:"actions,omitempty"`
 
+	// formOnly: resource -> fragments whose model OPNsense keeps in memory
+	// only: a form, no stored configuration (Overview)
+	formOnly map[string]map[string]bool
+
 	rawRes map[string]*rawResource
 	rawAct map[string]*rawAction
 	// forms: the contract tests' evidence about unreviewed code forms
@@ -250,6 +254,10 @@ type ResVerify struct {
 	// named only other fields are left out: they say nothing about the
 	// value.
 	Probes map[string]*Verdicts `json:"probes,omitempty"`
+
+	// confirmed: the fields that held a value, not the empty one, and read
+	// it back (Overview; confirmedFields)
+	confirmed map[string]bool
 }
 
 // Verdicts are the firewall's verdicts on values of one field.
@@ -561,6 +569,15 @@ func (d *Doc) add(hash string, f *fragment.Fragment) {
 			} else {
 				root = m.Find(first.ModelPath)
 			}
+			if formOnly(m) {
+				if d.formOnly == nil {
+					d.formOnly = map[string]map[string]bool{}
+				}
+				if d.formOnly[id] == nil {
+					d.formOnly[id] = map[string]bool{}
+				}
+				d.formOnly[id][hash] = true
+			}
 			a.Gaps = gapCodes(m.Gaps)
 			for _, op := range ops {
 				// a controller whose save() runs own code stores through it
@@ -594,6 +611,17 @@ func (d *Doc) add(hash string, f *fragment.Fragment) {
 		a.byHash[hash] = &Action{Kind: string(e.Kind), Methods: e.Methods, Params: params(e), Model: e.Model,
 			Source: string(e.Source), Gaps: gapCodes(e.Gaps)}
 	}
+}
+
+// formOnly: the model is the input of a tool or an assistant. An entry list
+// in a model without a place in the configuration is none: the model's own
+// code keeps its entries elsewhere (interface assignments, API keys).
+func formOnly(m *model.Model) bool {
+	return m.Mount == model.MountMemory && m.Root != nil && !hasList(m.Root)
+}
+
+func hasList(n *model.Node) bool {
+	return n.Kind == model.KindArray || slices.ContainsFunc(n.Children, hasList)
 }
 
 // cand is an endpoint and the operation it serves in its resource.
@@ -850,6 +878,7 @@ func (d *Doc) addVerification(hash string, c *fragment.Composition, rep *verify.
 				case r.Check == verify.CheckWriteCycle:
 					v.Write, v.Steps, v.Sample, v.Generated, v.RuntimeRequired = r.Status, r.Steps, r.Sample, r.Generated, r.RuntimeRequired
 					v.ReturnedBySearch = r.ReturnedBySearch
+					v.confirm(verify.WrittenFields(r))
 					if r.Status != verify.StatusOK {
 						v.Findings = append(v.Findings, r.Findings...)
 					}
@@ -859,6 +888,7 @@ func (d *Doc) addVerification(hash string, c *fragment.Composition, rep *verify.
 						v.Findings = append(v.Findings, r.Findings...)
 					}
 					v.Probes = d.verdicts(r.Probes)
+					v.confirm(verify.ConfirmedFields(r.Probes))
 				case (op == "get" || op == "search") && (r.Check == verify.CheckShape || r.Check == verify.CheckSchema):
 					v.Read = verify.Worse(v.Read, r.Status)
 					if r.Status != verify.StatusOK && r.Status != verify.StatusAccepted {
@@ -884,6 +914,15 @@ func (d *Doc) addVerification(hash string, c *fragment.Composition, rep *verify.
 			}
 		}
 		res.bySeries[hash][c.Series] = v
+	}
+}
+
+func (v *ResVerify) confirm(fields []string) {
+	for _, f := range fields {
+		if v.confirmed == nil {
+			v.confirmed = map[string]bool{}
+		}
+		v.confirmed[f] = true
 	}
 }
 

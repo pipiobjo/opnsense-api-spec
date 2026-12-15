@@ -22,7 +22,7 @@ import (
 // v<GeneratorVersion> (tools/ci/publish.sh).
 const (
 	GeneratorName    = "opnsense-api-spec"
-	GeneratorVersion = "0.20.0"
+	GeneratorVersion = "0.21.0"
 )
 
 // Source says how an endpoint description was derived.
@@ -444,7 +444,7 @@ func classify(e *Endpoint, c *controller.Controller, a *controller.Action, mdl *
 		}
 		// a helper used internally by an action of another kind with own
 		// logic (e.g. rawDump calling getBase) says nothing about its I/O
-		nameFits := hasPrefix && bc.Func == prefix+"Base" || a.Name == "get" || a.Name == "set" || bc.Legacy ||
+		nameFits := hasPrefix && bc.Func == prefix+"Base" || bc.Func == a.Name+"Base" || a.Name == "get" || a.Name == "set" || bc.Legacy ||
 			bc.Func == "searchBase" && strings.HasPrefix(a.Name, "search")
 		if !nameFits && a.Lines > thinLines {
 			e.Kind, e.Source = KindCustom, SourceSignature
@@ -513,6 +513,11 @@ func classify(e *Endpoint, c *controller.Controller, a *controller.Action, mdl *
 			// the result is changed or wrapped before it is returned, e.g.
 			// return $this->handleFormValidations($this->addBase(...))
 			e.Gaps = append(e.Gaps, gap.New(gap.PostProcessed, "action post-processes the result of %s; response may differ", bc.Func))
+		}
+		if (e.Kind == KindItemAdd || e.Kind == KindItemSet) && slices.Contains(c.Hooks, "setBaseHook") && !gap.Has(e.Gaps, gap.CustomLogic) {
+			// the action is thin, but its own code runs inside the helper
+			// (trust/cert issues a certificate there)
+			e.Gaps = append(e.Gaps, gap.New(gap.CustomLogic, "the controller's setBaseHook runs own code in %s; it may change or refuse the request", bc.Func))
 		}
 		return
 	}
