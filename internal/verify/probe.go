@@ -63,6 +63,9 @@ const (
 	// accepted, read back as the field's class converts it on write
 	// (limits.write: trimmed, in lower case)
 	ClaimWrite Claim = "write"
+	// a field no other claim gives an accepted value: the data names no
+	// limit an ordinary text or number would break, so one is accepted
+	ClaimPlain Claim = "plain"
 )
 
 // Outcome of one probe.
@@ -251,6 +254,14 @@ func probes(path string, n *model.Node, offered []string) ([]Probe, []string) {
 			}
 		}
 	}
+	// a setting no probe tries (a pattern Go cannot run) may refuse it; the
+	// rules under Constraints are the gap model-validation
+	open := slices.ContainsFunc(unprobed, func(k string) bool { return k != "Constraints" })
+	if !open && !slices.ContainsFunc(out, func(p Probe) bool { return p.Accept && p.Value != "" }) {
+		if v := ordinaryValue(n); v != "" {
+			add(ClaimPlain, v, true)
+		}
+	}
 	if l := n.Limits(); l != nil && len(l.Unreviewed) > 0 {
 		for i := range out {
 			out[i].Forms = l.Unreviewed
@@ -258,6 +269,23 @@ func probes(path string, n *model.Node, offered []string) ([]Probe, []string) {
 	}
 	sort.Strings(unprobed)
 	return out, unprobed
+}
+
+// ordinaryValue: a text or number the field accepts as far as the data says,
+// "" where the data leaves it open: a select (its options decide), a format
+// (its own probes), checks or conversions the data does not describe, a
+// pattern no value is known for.
+func ordinaryValue(n *model.Node) string {
+	if n.Shape == model.ShapeSelect || gap.Has(n.Gaps, gap.ValidationUnknown) || gap.Has(n.Gaps, gap.CustomWrite) {
+		return ""
+	}
+	if l := n.Limits(); l != nil && (l.Format != nil || l.Offered) {
+		return ""
+	}
+	if c := candidates(n, nil); len(c) > 0 {
+		return c[0]
+	}
+	return ""
 }
 
 // forbidden: for each character group of TextField's Allow* settings, a

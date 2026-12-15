@@ -89,7 +89,19 @@ func TestProbesFromClaims(t *testing.T) {
 			[]string{"x"}, []string{`optional "" true`, `not-offered "` + notAnOption + `" false`}, nil},
 		{"empty value ignored",
 			&model.Node{Type: ".\\SecretField", BaseType: "TextField", Required: true, EmptyIgnored: true},
-			nil, []string{`empty-kept "" true`}, nil},
+			nil, []string{`empty-kept "" true`, `plain "contracttest1" true`}, nil},
+		{"text without limits: an ordinary value",
+			&model.Node{Type: "TextField", BaseType: "TextField", Required: true, Props: map[string]string{"Constraints": "(structured)"}},
+			nil, []string{`required "" false`, `plain "contracttest1" true`}, []string{"Constraints"}},
+		{"number without limits: an ordinary value",
+			&model.Node{Type: "IntegerField", BaseType: "IntegerField"},
+			nil, []string{`optional "" true`, `integer "contract-test" false`, `plain "1" true`}, nil},
+		{"own checks the data does not describe: nothing predicted",
+			&model.Node{Type: ".\\OwnField", BaseType: "TextField", Gaps: []gap.Gap{{Code: gap.ValidationUnknown}}},
+			nil, []string{`optional "" true`}, nil},
+		{"own conversion the data does not describe: nothing predicted",
+			&model.Node{Type: ".\\OwnField", BaseType: "TextField", Gaps: []gap.Gap{{Code: gap.CustomWrite}}},
+			nil, []string{`optional "" true`}, nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
