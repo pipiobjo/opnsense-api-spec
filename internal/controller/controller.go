@@ -58,6 +58,9 @@ type BaseCall struct {
 	Fills []string `json:"fills,omitempty"`
 	// Rows: a field the action reads or writes as rows of another list
 	Rows *Rows `json:"rows,omitempty"`
+	// KeyField: the entry is addressed by the value of this field, not by a
+	// uuid, and the object has no key around it (keyed.go)
+	KeyField string `json:"key_field,omitempty"`
 }
 
 // Overlay is one field a helper call forces. Literal values are known;
@@ -129,7 +132,8 @@ type Class struct {
 	HookSets []string `json:"hook_sets,omitempty"`
 	// SaveSets: fields its own save() assigns on every write
 	// ($this->getModel()->general->enabled = ...), as paths of the model
-	SaveSets []string `json:"save_sets,omitempty"`
+	SaveSets []string    `json:"save_sets,omitempty"`
+	keyed    []*keyedUse // lists with a fixed key, until the model is read
 }
 
 // Controller is a routable API controller with its effective actions.
@@ -306,6 +310,7 @@ func ParseFile(src, relFile string) []*Class {
 			delegateAdd(cl.Actions[strings.ToLower(add)], cl.Actions[strings.ToLower(set)])
 		}
 		markRows(cl, code, body)
+		cl.keyed = keyedUses(cl, code, body)
 		if cl.ModelClass == "" && hasLegacy(cl) {
 			// a controller without $internalModelClass (os-ftp-proxy)
 			cl.ModelClass = header.Qualify(instantiatedModel(body))
@@ -579,6 +584,9 @@ func LoadAll(appDir string) ([]*Controller, error) {
 	})
 	if err != nil {
 		return nil, err
+	}
+	for _, c := range classes {
+		resolveKeyed(c, appDir)
 	}
 	return Resolve(classes), nil
 }

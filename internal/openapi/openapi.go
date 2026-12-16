@@ -249,6 +249,9 @@ func (r *renderer) operation(e *ir.Endpoint, v variant, method string) M {
 	if e.ModelPath != "" {
 		op["x-opnsense-model-path"] = e.ModelPath
 	}
+	if e.Key != "" {
+		op["x-opnsense-key"] = e.Key
+	}
 	if r.ver != nil {
 		var checks []M
 		for _, res := range r.verByPath[e.Path] {
@@ -312,6 +315,9 @@ func (r *renderer) operation(e *ir.Endpoint, v variant, method string) M {
 	case ir.KindItemSet:
 		op["summary"] = "Update an entry of " + e.ModelPath
 		op["requestBody"] = jsonBody(wrap(e.Outer, wrap(e.Wrapper, ref(base, "Write", e.ModelPath))))
+		if e.Key != "" {
+			op["requestBody"] = jsonBody(r.keyedWrite(e, base))
+		}
 		op["responses"] = okJSON(M{"$ref": "#/components/schemas/MutationResult"})
 	case ir.KindItemDel:
 		op["summary"] = "Delete an entry of " + e.ModelPath
@@ -374,6 +380,25 @@ func okJSON(schema M) M {
 
 func jsonBody(schema M) M {
 	return M{"required": true, "content": M{"application/json": M{"schema": schema}}}
+}
+
+// keyedWrite is the body of a set whose path takes the key of the entry: the
+// entry without the key. The controller would take the key too, and rename
+// the entry.
+func (r *renderer) keyedWrite(e *ir.Endpoint, base string) M {
+	m := r.models[e.Model]
+	if m == nil || m.Find(e.ModelPath) == nil {
+		return ref(base, "Write", e.ModelPath)
+	}
+	entry := &model.Node{Kind: model.KindContainer}
+	for _, c := range m.Find(e.ModelPath).Children {
+		if c.Name != e.Key {
+			entry.Children = append(entry.Children, c)
+		}
+	}
+	s := r.containerSchema(m, entry, base, e.ModelPath, "Write")
+	s["description"] = "The object is the whole body: around it there is no key, and one sent anyway is ignored although the answer says saved. The path names the entry by its " + e.Key + "; do not send that field."
+	return s
 }
 
 func wrap(key string, inner M) M {

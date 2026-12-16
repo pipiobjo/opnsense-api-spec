@@ -384,7 +384,10 @@ func otherValues(n *model.Node, cur string) []string {
 
 // settingsObject: the object under the wrapper key of a settings get.
 func settingsObject(v any, wrapper string) (map[string]any, bool) {
-	obj, _ := v.(map[string]any)
+	obj, ok := v.(map[string]any)
+	if wrapper == "" {
+		return obj, ok // the object is the whole answer (ir.Endpoint.Key)
+	}
 	inner, ok := obj[wrapper].(map[string]any)
 	if l, isList := obj[wrapper].([]any); isList && len(l) == 0 {
 		inner, ok = map[string]any{}, true // PHP encodes an empty object as []

@@ -149,7 +149,22 @@ set on a resource that has add and delete was not checked either.
   IDS rulesets are on (`ids/settings/setRuleset/{filename}`), their
   properties (`setRulesetproperties`) and the OpenVPN export presets
   (`openvpn/export/storePresets/{vpnid}`). Their entries have a fixed key instead
-  of a UUID and cannot be added or deleted. Not described yet.
+  of a UUID and cannot be added or deleted. The rulesets follow in 0.27.0.
+
+## Update 2026-12-16 (generator 0.27.0)
+
+- IDS rulesets (`ids/settings#files.file`) are entries the firewall knows by
+  file name; the configuration only holds what was set for them. The model's
+  `getFileNode` finds the entry of a name or makes one. The generator reads the
+  list and its key from that method, and from the controller the get, set and
+  search that go through it (`internal/controller/keyed.go`). All of it must
+  match, else the actions stay custom.
+- Operations get `key`: the path takes that field's value. There is no
+  wrapper, no `add` and no `del`.
+- The contract test changes the first ruleset, reads it back and restores it,
+  and checks that a name no ruleset has reads as nothing and stores nothing.
+- Unwritten lists of 26.7.11: 3 -> 2 (ruleset properties, OpenVPN export
+  presets).
 
 ## Evidence
 

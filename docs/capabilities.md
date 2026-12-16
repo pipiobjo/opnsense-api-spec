@@ -314,7 +314,9 @@ derived: the first argument of a generic helper (`addBase('network', ...)`),
 settings action the controller writes itself, the key its code uses
 (`$result['client'] = ...` in os-freeradius, `getPost('zerotier')` in
 os-zerotier). The contract test treats it as data: an answer without it is
-a `mismatch`, whatever gaps the operation has. `forced` names
+a `mismatch`, whatever gaps the operation has. Operations with
+`key` have no `wrapper`, see [Entries with a fixed key](#entries-with-a-fixed-key).
+`forced` names
 fields the endpoint sets to a fixed value whatever the request says, and
 `computed` fields it fills itself; a value sent for them is overwritten.
 Examples: the bind endpoints `addPrimaryDomain`/`addForwardDomain` force
@@ -387,6 +389,26 @@ the model (os-relayd's `settings/get` takes a node type, os-zerotier's
 a generic `set` without a `get` beside it (os-acme-client's `accounts`,
 `actions`, `certificates` and `validations` inherit it next to their own
 entry `get`; the same data is the `acmeclient/settings` resource).
+
+### Entries with a fixed key
+
+The entries of some lists are given by the firewall: the rulesets of the
+intrusion detection (`ids/settings#files.file`). They can be changed, not added
+or deleted, so the resource has `get`, `set` and `search` only. Their
+operations have `key`, the field that names an entry:
+
+- The path takes the value of that field, percent-encoded, where other lists
+  take a UUID. Search rows carry it, and no `uuid`.
+- The object is the whole body, in requests and responses. An object under a
+  key (`{"file": {...}}`) is ignored, **although the answer is "saved"**.
+- Never send the key field itself: the controller stores it, which renames the
+  stored entry, and the ruleset falls back to its default.
+- A `get` of a key no entry has answers `[]`, a `set` answers "failed".
+- A consumer that stops managing such an entry cannot delete it; it can only
+  write the values it had before, or the defaults.
+- For rulesets, `apply` activates the stored choice. Downloading the rules of a
+  newly enabled ruleset is another action, `ids/service/updateRules`; the data
+  does not link the two, and the contract test calls neither.
 
 ### Resources that share data
 
@@ -546,7 +568,8 @@ rather than guess:
   operations (generator 0.17.0); `apply_more` (generator 0.18.0); `empty_filled` (generator 0.22.0); `answer` of set
   operations (generator 0.23.0), of add and delete (generator 0.24.0); `outer` of add and set (generator
   0.25.0); `rows`, the `read_shape` `rows`, probes of members (`field[].member`)
-  and the gap `rows-left` (generator 0.26.0); from
+  and the gap `rows-left` (generator 0.26.0); `key` of operations
+  (generator 0.27.0); from
   0.13.0 on, `constraints` lists only settings that reach the field's class. With 0.10.0 settings `write` changed from writing back the
   current value to writing a different one; older results of settings
   have `steps` [set, read-back] only.

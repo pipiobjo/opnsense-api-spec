@@ -22,7 +22,7 @@ import (
 // v<GeneratorVersion> (tools/ci/publish.sh).
 const (
 	GeneratorName    = "opnsense-api-spec"
-	GeneratorVersion = "0.26.0"
+	GeneratorVersion = "0.27.0"
 )
 
 // Source says how an endpoint description was derived.
@@ -93,6 +93,9 @@ type Endpoint struct {
 	// connections: uuid, org_uuid); read only, not stored. A field the
 	// action overwrites (a copy's sequence) is a field, not an add.
 	Adds []string `json:"adds,omitempty"`
+	// Key: the field whose value the path takes instead of a uuid. Such an
+	// endpoint has no wrapper: the object is the whole body
+	Key string `json:"key,omitempty"`
 	// Creates: called without the uuid, this item set adds a new entry and
 	// serves as the list's add (WithAdds)
 	Creates bool `json:"creates,omitempty"`
@@ -515,7 +518,7 @@ func classify(e *Endpoint, c *controller.Controller, a *controller.Action, mdl *
 		}
 		e.Kind, e.Source = itemKinds[bc.Func], SourceBaseCall
 		e.ModelPath, e.Wrapper, e.Outer = bc.Path, bc.Key, bc.Outer
-		e.Answer, e.Creates = bc.Answer, bc.Creates
+		e.Answer, e.Creates, e.Key = bc.Answer, bc.Creates, bc.KeyField
 		markFilled(mdl, bc.Path, bc.Fills)
 		if markRows(mdl, bc.Path, bc.Rows) && bc.Func == "setBase" {
 			// the rows are deleted while the entry still names them, which

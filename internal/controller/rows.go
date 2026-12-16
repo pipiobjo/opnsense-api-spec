@@ -63,6 +63,20 @@ var (
 // entries into rows (read), by name.
 func rowMethods(body string) (write, read map[string]*Rows) {
 	write, read = map[string]*Rows{}, map[string]*Rows{}
+	for name, code := range methods(body) {
+		if r := rowsWritten(code); r != nil {
+			write[name] = r
+		}
+		if r := rowsRead(code); r != nil {
+			read[name] = r
+		}
+	}
+	return write, read
+}
+
+// methods: the bodies of the methods of a class, by name.
+func methods(body string) map[string]string {
+	out := map[string]string{}
 	for _, m := range methodRe.FindAllStringSubmatchIndex(body, -1) {
 		end := php.Match(body, m[1]-1, '(', ')')
 		if end < 0 {
@@ -76,15 +90,9 @@ func rowMethods(body string) (write, read map[string]*Rows) {
 		if cl < 0 {
 			continue
 		}
-		code := body[end+open : cl+1]
-		if r := rowsWritten(code); r != nil {
-			write[body[m[2]:m[3]]] = r
-		}
-		if r := rowsRead(code); r != nil {
-			read[body[m[2]:m[3]]] = r
-		}
+		out[body[m[2]:m[3]]] = body[end+open : cl+1]
 	}
-	return write, read
+	return out
 }
 
 // loop is the one foreach of the code: the variable it runs over, the one of

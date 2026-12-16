@@ -195,8 +195,12 @@ func (e *Endpoint) Root() string {
 	return e.Wrapper
 }
 
-// Request wraps the object an add or set sends in its keys.
-func (e *Endpoint) Request(object any) map[string]any {
+// Request wraps the object an add or set sends in its keys; an endpoint
+// with a Key takes the object as it is.
+func (e *Endpoint) Request(object map[string]any) map[string]any {
+	if e.Key != "" {
+		return object
+	}
 	if e.Outer != "" {
 		return map[string]any{e.Outer: map[string]any{e.Wrapper: object}}
 	}

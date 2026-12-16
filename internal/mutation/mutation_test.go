@@ -28,6 +28,15 @@ type mutant struct {
 // the contract test's verdicts (S4, S8), the version order (S5) and the
 // rule that nothing is guessed (S2).
 var mutants = []mutant{
+	{"a finder that stores the key elsewhere counts", "internal/controller/keyed.go",
+		"m[8] == each && m[7] == m[12] &&", "m[8] == each &&",
+		"./internal/controller/", "^TestKeyedList$"},
+	{"the key of an entry is written like a field", "internal/verify/keyed.go",
+		"if ch.Name != get.Key {", "if ch.Name != \"\" {",
+		"./internal/verify/", "^TestKeyedCycle$"},
+	{"a get that answers with another entry passes", "internal/verify/keyed.go",
+		"got != key {", "got == \"\" {",
+		"./internal/verify/", "^TestKeyedCycle$"},
 	{"rows count although the set does not agree with the get", "internal/controller/rows.go",
 		"!found[bc].equal(found[all[0]])", "found[bc].equal(found[all[0]]) && false",
 		"./internal/controller/", "^TestRows$"},
@@ -334,7 +343,7 @@ var mutants = []mutant{
 		"",
 		"./internal/verify/", "^TestItemGetAdds$"},
 	{"settings are written after the entry cycles saved their models", "internal/verify/verify.go",
-		"		rep.Results = append(rep.Results, settingsWriteBacks(c, rel, models, packages)...)\n\t\trep.Results = append(rep.Results, writeCycles(c, rel, models, packages)...)\n",
+		"		rep.Results = append(rep.Results, settingsWriteBacks(c, rel, models, packages)...)\n\t\trep.Results = append(rep.Results, keyedCycles(c, rel, models, packages)...)\n\t\trep.Results = append(rep.Results, writeCycles(c, rel, models, packages)...)\n",
 		"		rep.Results = append(rep.Results, writeCycles(c, rel, models, packages)...)\n\t\trep.Results = append(rep.Results, settingsWriteBacks(c, rel, models, packages)...)\n",
 		"./internal/verify/", "^TestSettingsWrittenOnAFreshModel$"},
 	{"the service class is not parsed", "internal/controller/controller.go",

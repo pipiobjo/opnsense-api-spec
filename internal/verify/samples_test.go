@@ -144,13 +144,17 @@ func TestSampleSet(t *testing.T) {
 // An add or set sends the object below both keys where the data names two,
 // and a search that takes only POST is asked with POST.
 func TestRequestKeysAndSearchMethod(t *testing.T) {
-	e := &ir.Endpoint{Outer: "relayd", Wrapper: "host"}
-	inner, _ := e.Request("x")["relayd"].(map[string]any)
-	if inner["host"] != "x" || e.Root() != "relayd.host" {
-		t.Errorf("request %v, root %s", e.Request("x"), e.Root())
+	object := map[string]any{"name": "x"}
+	if k := (&ir.Endpoint{Key: "filename"}); k.Request(object)["name"] != "x" {
+		t.Errorf("the object of a keyed entry is the whole body: %v", k.Request(object))
 	}
-	if e = (&ir.Endpoint{Wrapper: "host"}); e.Request("x")["host"] != "x" || e.Root() != "host" {
-		t.Errorf("request %v, root %s", e.Request("x"), e.Root())
+	e := &ir.Endpoint{Outer: "relayd", Wrapper: "host"}
+	inner, _ := e.Request(object)["relayd"].(map[string]any)
+	if inner["host"] == nil || e.Root() != "relayd.host" {
+		t.Errorf("request %v, root %s", e.Request(object), e.Root())
+	}
+	if e = (&ir.Endpoint{Wrapper: "host"}); e.Request(object)["host"] == nil || e.Root() != "host" {
+		t.Errorf("request %v, root %s", e.Request(object), e.Root())
 	}
 	for want, methods := range map[string][]string{"POST": {"POST"}, "GET": {"GET", "POST"}} {
 		if got := searchMethod(&ir.Endpoint{Methods: methods}); got != want {

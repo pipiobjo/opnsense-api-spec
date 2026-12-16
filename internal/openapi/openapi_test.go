@@ -324,3 +324,28 @@ func TestRowsSchema(t *testing.T) {
 		t.Errorf("read: %v", r)
 	}
 }
+
+// TestKeyedSchema: the body of a set whose path takes the key is the entry
+// itself, without the key.
+func TestKeyedSchema(t *testing.T) {
+	m := &model.Model{Class: `OPNsense\Demo\Keyed`, Root: &model.Node{Kind: model.KindContainer, Children: []*model.Node{
+		{Name: "file", Kind: model.KindArray, Children: []*model.Node{
+			{Name: "filename", Kind: model.KindField, Type: "TextField", BaseType: "TextField", Shape: model.ShapeString, Required: true},
+			{Name: "enabled", Kind: model.KindField, Type: "BooleanField", BaseType: "BooleanField", Shape: model.ShapeString, Required: true}}}}}}
+	e := &ir.Endpoint{Path: "/api/demo/keyed/setFile", Module: "demo", Controller: "keyed", Action: "setFile", Methods: []string{"POST"},
+		Params: []controller.Param{{Name: "filename"}}, Kind: ir.KindItemSet, Source: ir.SourceBaseCall, Model: m.Class, ModelPath: "file", Key: "filename"}
+	doc, _ := Render(&ir.Release{Version: "0.0.1", Models: []*model.Model{m}, Endpoints: []*ir.Endpoint{e}})
+	b, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatal(err)
+	}
+	op := dig(t, out, "paths", "/api/demo/keyed/setFile/{filename}", "post")
+	props := dig(t, op, "requestBody", "content", "application/json", "schema", "properties").(map[string]any)
+	if len(props) != 1 || props["enabled"] == nil || dig(t, op, "x-opnsense-key") != "filename" {
+		t.Errorf("body %v", props)
+	}
+}

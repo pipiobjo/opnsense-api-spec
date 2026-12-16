@@ -176,6 +176,9 @@ type Operation struct {
 	// Outer an additional key around the wrapper in the response (rare).
 	Wrapper string `json:"wrapper,omitempty"`
 	Outer   string `json:"outer,omitempty"`
+	// Key: the path takes the value of this field, not a uuid, and the
+	// object is the whole body: no wrapper
+	Key string `json:"key,omitempty"`
 	// Forced: fields this endpoint sets to a fixed value; Computed: fields
 	// it fills itself. A value sent for them is overwritten.
 	Forced      map[string]string `json:"forced,omitempty"`
@@ -674,7 +677,7 @@ func better(a, b *ir.Endpoint) bool {
 }
 
 func operation(e *ir.Endpoint) *Operation {
-	return &Operation{Path: e.Path, Methods: e.Methods, Params: params(e), Wrapper: e.Wrapper, Outer: e.Outer,
+	return &Operation{Path: e.Path, Methods: e.Methods, Params: params(e), Wrapper: e.Wrapper, Outer: e.Outer, Key: e.Key,
 		Forced: e.Forced, Computed: e.Computed, Transformed: e.Transformed, Adds: e.Adds, Answer: e.Answer,
 		Source: string(e.Source), Gaps: gapCodes(e.Gaps)}
 }
