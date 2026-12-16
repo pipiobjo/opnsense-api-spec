@@ -97,8 +97,16 @@ runs:
       shell: bash
       run: |
         if ! command -v qemu-system-x86_64 >/dev/null || ! command -v socat >/dev/null; then
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-utils socat
+          # Only Ubuntu's own sources: one of the others on the runner
+          # answering 403 fails the whole update, and nothing here comes
+          # from them.
+          opts=(-o Acquire::Retries=3)
+          ubuntu=/etc/apt/sources.list.d/ubuntu.sources
+          if [ -f "$ubuntu" ]; then
+            opts+=(-o "Dir::Etc::sourcelist=$ubuntu" -o Dir::Etc::sourceparts=-)
+          fi
+          sudo apt-get "${opts[@]}" update -qq
+          sudo apt-get "${opts[@]}" install -y -qq --no-install-recommends qemu-system-x86 qemu-utils socat
         fi
 
     - name: Go
