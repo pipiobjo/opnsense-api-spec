@@ -76,8 +76,13 @@ back, 1 not testable, 4307 of 4899 fields confirmed.
   otherwise than described (for example
   `interfaces/vip_settings#vip`, `relayd/settings#virtualserver`): for each, fix
   the rule or name the reason.
-* [ ] The fields not confirmed (625): group them by reason, then work off the
-  groups that a test can reach.
+* [ ] The fields not confirmed (592 on 26.7.11), by reason. Reachable, in this order:
+** relations to another list, about 190 (`ModelRelationField`): never tried, because
+   the read shape is uncertain. Create a target entry, write its uuid, read it back.
+** free lists of text, about 55 (`CSVListField`): no value is made up for them.
+** numbers with checks of their own, 23 (`NumericField`).
+** certificates and authorities, about 15: a certificate is needed first.
+** Not reachable: set by the firewall or the endpoint, or not stored (`volatile`).
 
 == 4. Activation
 
