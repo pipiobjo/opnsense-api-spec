@@ -35,6 +35,7 @@ const (
 	LevelNoConfig   Level = "no-config"   // no configuration a user manages
 	LevelContainer  Level = "container"   // no fields of its own, nothing to write
 	LevelNotWritten Level = "not-written" // a write was tried, the test found no accepted object
+	LevelLacks      Level = "lacks"       // the test VM lacks what a write needs
 	LevelNoWrite    Level = "no-write"    // no write was tried
 	LevelDiffers    Level = "differs"     // the firewall answered otherwise than described
 	LevelUntested   Level = "untested"    // no result for this release
@@ -48,6 +49,7 @@ var levels = []struct {
 	{LevelContainer, "nothing to write", "no fields of its own: its lists are resources of their own and have their own row"},
 	{LevelNoConfig, "nothing to manage", "no stored configuration: a form OPNsense keeps in memory only (diagnostics, the setup assistant), or entries OPNsense creates itself"},
 	{LevelNotWritten, "**write not confirmed**", "read only: a write was tried, but the test could not build an object the firewall accepts or stores"},
+	{LevelLacks, "**not testable**", "read only: a write needs a device the test VM does not have; see the note"},
 	{LevelNoWrite, "**write not tested**", "read only: an operation the test needs to write and clean up is missing or not described"},
 	{LevelDiffers, "**differs**", "written or read, but the firewall answered otherwise than described; see the note"},
 	{LevelUntested, "**not tested**", "no test result applies to this release"},
@@ -249,6 +251,8 @@ func newRow(id string, res *Resource, hash string, rel *Release, noConfig bool) 
 		}
 	case LevelNoWrite:
 		notes = append(notes, missingOps(res, hash))
+	case LevelLacks:
+		notes = append(notes, "needs "+code(v.Lacks))
 	case LevelNotWritten, LevelDiffers:
 		if len(v.Findings) > 0 {
 			notes = append(notes, code(v.Findings[0]))
@@ -275,6 +279,8 @@ func levelOf(res *Resource, v *ResVerify, fields int, noConfig bool) Level {
 		return LevelContainer
 	case v.Write == "":
 		return LevelNoWrite
+	case v.Write == verify.StatusSkipped && v.Lacks != "":
+		return LevelLacks
 	case v.Write == verify.StatusSkipped:
 		return LevelNotWritten
 	}

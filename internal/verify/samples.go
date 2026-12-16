@@ -33,7 +33,10 @@ type sample struct {
 		Resource string            `json:"resource"`
 		Values   map[string]string `json:"values"`
 	} `json:"settings"`
-	Why string `json:"why"`
+	// Lacks: what the test VM does not have and the firewall asks for. The test
+	// still tries; the reason is reported only when nothing was accepted
+	Lacks string `json:"lacks"`
+	Why   string `json:"why"`
 }
 
 // need is an entry of another list created first.

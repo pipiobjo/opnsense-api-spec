@@ -91,6 +91,8 @@ commands:
                            (catalog.json and the files of capabilities.tar.zst)
                            and fail unless catalog.json names it
   failures FILE...         print the failing checks of *.verified.json files
+  lost OLD NEW             print what the first *.verified.json confirmed and the
+                           second does not, for the same software; exit 1 if any
                            as Markdown lines (what the run summary and the
                            failure report show; the rule is verify.Status)
 
@@ -146,6 +148,7 @@ func main() {
 	keysPath := fs.String("keys", "internal/pkgrepo/keys.json", "")
 	floor := fs.String("series-floor", "25.7", "")
 	accepted := fs.String("accepted", "verify/accepted.json", "")
+	withdrawn := fs.String("withdrawn", "verify/withdrawn.json", "")
 	distDir := fs.String("dist", "dist", "")
 	extra := fs.String("verify", "", "")
 	matrix := fs.Bool("matrix", false, "")
@@ -250,6 +253,11 @@ func main() {
 			dir = filepath.Join(".cache", "ci", "overview")
 		}
 		err = cmdOverview(pl.Dist, dir)
+	case "lost":
+		if fs.NArg() != 2 {
+			usage()
+		}
+		err = cmdLost(os.Stdout, *withdrawn, fs.Arg(0), fs.Arg(1))
 	case "failures":
 		err = cmdFailures(fs.Args())
 	case "data-id":

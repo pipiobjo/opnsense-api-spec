@@ -27,6 +27,10 @@ check() { # check NAME RC WANT_RC TEXT PATTERN [absent]
 cat > "$T/spec" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
+if [ "$1" = lost ]; then
+  [ ! -e "$T/lost" ] || { echo "/api/x/set: no longer confirmed: y ($(cat "$2"))"; exit 1; }
+  echo "nothing lost"; exit 0
+fi
 [ "$1" = merge-verified ] || exit 9
 out="$5"; shift 5
 [ -e "$T/merge-broken" ] && exit 2
@@ -49,7 +53,7 @@ leg() { # leg RELEASE PART [PACKAGE] [failed]
   return 0
 }
 setup() {
-  rm -rf "$T/in" "$T/root" "$T/merge-broken" "$T/floor-missed"
+  rm -rf "$T/in" "$T/root" "$T/merge-broken" "$T/floor-missed" "$T/lost"
   mkdir -p "$T/in" "$T/root/dist/26.7.10" "$T/root/dist/26.1.11"
   echo old > "$T/root/dist/26.7.10/opnsense-26.7.10.verified.json"
   echo old > "$T/root/dist/26.1.11/opnsense-26.1.11.verified.json"
@@ -92,5 +96,12 @@ setup; leg 26.7.10 core opnsense; leg 26.7.10 plugins os-x; ENFORCE=1 run
 check "coverage of a leg missing, floor enforced: fails" "$rc" 1 "$out" "no contract coverage"
 setup; leg 26.7.10 core opnsense; leg 26.7.10 plugins os-x; ENFORCE=0 run
 check "coverage of a leg missing, floor not enforced: passes" "$rc" 0 "$out" "no contract coverage"
+
+setup; leg 26.7.10 core opnsense; leg 26.7.10 plugins os-x; run
+check "compared with the previous result" "$rc" 0 "$out" "26.7.10: nothing lost"
+setup; leg 26.7.10 core opnsense; leg 26.7.10 plugins os-x; touch "$T/lost"; run
+check "a lost confirmation: a warning here" "$rc" 0 "$out" "::warning::26.7.10: /api/x/set"
+check "  kept for the gate, against the old result" "$rc" 0 "$(cat "$T/root/coverage/26.7.10/lost.txt")" "no longer confirmed: y (old)"
+check "  the new result still counts" "$rc" 0 "$(result 26.7.10)" "os-x"
 
 [ "$fails" -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

@@ -520,6 +520,9 @@ type target struct {
 	// hidesEmpty: an empty value reads as one from elsewhere (gap
 	// empty-not-shown), so it is not compared on read
 	hidesEmpty bool
+	// always: fields the sample sends with every change. One of them can rule
+	// out the probed field (the content of an error page and its redirect)
+	always []string
 }
 
 func settingsTarget(c *Client, get, set *ir.Endpoint) target {
@@ -543,6 +546,7 @@ func settingsTarget(c *Client, get, set *ir.Endpoint) target {
 func entryTarget(c *Client, get, set *ir.Endpoint, uuid string, entry *model.Node) target {
 	return target{
 		opaqueRead: gap.Has(get.Gaps, gap.OverrideNotDerived),
+		always:     alwaysSent(set),
 		write:      func(vals map[string]string) answer { return postFields(c, set.Path+"/"+uuid, set, entry, vals) },
 		read:       func() (map[string]any, error) { return getEntry(c, get, uuid) },
 	}
@@ -892,6 +896,27 @@ func (t target) judgeIn(p Probe, ctx map[string]string, n *model.Node) (Probe, s
 	return p, ""
 }
 
+// judgeWithout writes one probe with the fields the sample always sends left
+// empty, and puts the probed field back: the next change sends them again.
+func (t target) judgeWithout(p Probe, n *model.Node) (Probe, string) {
+	before, err := t.read()
+	if err != nil {
+		return p, "read: " + err.Error()
+	}
+	empty := map[string]string{}
+	for _, f := range t.always {
+		empty[f] = ""
+	}
+	res, stop := t.judgeIn(p, empty, n)
+	if stop != "" || res.Outcome == OutcomeOtherFields {
+		return p, stop
+	}
+	if a := t.write(map[string]string{p.Field: wireString(lookup(before, p.Field))}); !a.saved {
+		return res, "the original value of " + p.Field + " is not taken back: " + trunc(a.raw)
+	}
+	return res, ""
+}
+
 // judge writes one round of probes with the same prediction, and every
 // probe whose verdict a whole round cannot show alone. The second result
 // stops the probing (an answer that is not a save or a validation).
@@ -950,6 +975,12 @@ func (t target) judge(round []Probe, nodes map[string]*model.Node) ([]Probe, str
 			p.Outcome = refused(p)
 		default:
 			p.Outcome = OutcomeOtherFields
+			if p.Accept && len(t.always) > 0 && !slices.Contains(t.always, p.Field) {
+				var stop string
+				if p, stop = t.judgeWithout(p, nodes[p.Field]); stop != "" {
+					return out, stop
+				}
+			}
 		}
 		out = append(out, p)
 	}

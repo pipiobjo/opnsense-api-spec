@@ -38,6 +38,8 @@ func TestOverviewLevels(t *testing.T) {
 		{"write in a known gap", entries, &ResVerify{Read: ok, Write: gap}, 3, LevelDiffers},
 		{"write accepted as an upstream fault", entries, &ResVerify{Read: ok, Write: accepted}, 3, LevelDiffers},
 		{"write skipped", entries, &ResVerify{Read: ok, Write: skipped}, 3, LevelNotWritten},
+		{"write skipped for want of a device", entries, &ResVerify{Read: ok, Write: skipped, Lacks: "a card"}, 3, LevelLacks},
+		{"a write that worked all the same", entries, &ResVerify{Read: ok, Write: ok, Lacks: "a card"}, 3, LevelWritten},
 		{"only read", entries, &ResVerify{Read: ok}, 3, LevelNoWrite},
 		{"settings without fields", settings, &ResVerify{Read: ok, Write: skipped}, 0, LevelContainer},
 		{"settings with fields, skipped", settings, &ResVerify{Read: ok, Write: skipped}, 1, LevelNotWritten},

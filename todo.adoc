@@ -6,8 +6,8 @@ first, then the client (`opnsense-api-go/todo.adoc`) in one go, then the
 provider. A finished item is ticked with its commit and generator version and
 removed once it is published. Decisions and evidence belong in `docs/adr/`.
 
-Numbers: OPNsense 26.7.11, generator 0.29.0: 324 resources written and read
-back, 1 not confirmed, none not tested, 4277 of 4899 fields confirmed.
+Numbers: OPNsense 26.7.11, generator 0.30.0: 324 resources written and read
+back, 1 not testable, 4278 of 4899 fields confirmed.
 
 == Done means
 
@@ -58,16 +58,18 @@ back, 1 not confirmed, none not tested, 4277 of 4899 fields confirmed.
 ** The answer holds `key` and `secret`; the secret is shown nowhere else. No uuid.
 ** Only `descr` can be changed; another `username` answers "saved" and is ignored.
 ** The uuid is the key in Base64, so it is no harmless identifier: never log it.
-* [ ] `interfaces/wireless_settings#clone`: needs a wireless card, which the test
-  VM does not have. Say so in the overview instead of "not confirmed".
+* [*] (0.30.0) `interfaces/wireless_settings#clone`: needs a wireless card, which the test
+  VM does not have. The overview says so instead of "not confirmed".
 
 == 3. What the overview and the gates do not show
 
 [%interactive]
 * [*] (0.28.0) Overview: names the lists of a model without any known operation. Before, such a list
   was missing without a word.
-* [ ] Gate: a resource or field confirmed for a release must not lose that
+* [*] (0.30.0) Gate: a resource or field confirmed for a release must not lose that
   unnoticed when the generator changes.
+** It found one: `redirect` of the nginx error pages, unconfirmed since 0.24.0
+   because the sample always sent a page content. Fixed.
 * [ ] `relayd/settings`: 1 of 5 fields confirmed, read "differs". Find out why.
 * [ ] Values judged otherwise than described (for example
   `interfaces/vip_settings#vip`, `relayd/settings#virtualserver`): for each, fix

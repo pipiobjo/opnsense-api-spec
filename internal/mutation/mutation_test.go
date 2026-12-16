@@ -28,6 +28,12 @@ type mutant struct {
 // the contract test's verdicts (S4, S8), the version order (S5) and the
 // rule that nothing is guessed (S2).
 var mutants = []mutant{
+	{"a lost field goes unseen", "internal/verify/lost.go",
+		"if !hasFields[p][f] && !meant(p, f) {", "if hasFields[p] == nil && !meant(p, f) {",
+		"./internal/verify/", "^TestLost$"},
+	{"a field its sample rules out stays unconfirmed", "internal/verify/probe.go",
+		"if p.Accept && len(t.always) > 0 &&", "if !p.Accept && len(t.always) > 0 &&",
+		"./internal/verify/", "^TestProbeWithoutAlwaysSent$"},
 	{"a refusal without a reason counts as an answer", "internal/controller/bodyid.go",
 		"if len(says) != 1 {", "if len(says) > 1 {",
 		"./internal/controller/", "^TestBodyID$"},

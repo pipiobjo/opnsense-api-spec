@@ -46,6 +46,9 @@ type Result struct {
 	// data names, or is not JSON; never explained by a gap when the data
 	// names a key (knownGap)
 	rootMissing bool
+	// Lacks (write-cycle only, skipped): what the test VM does not have, so no
+	// value could be accepted
+	Lacks string `json:"lacks,omitempty"`
 	// Steps (write-cycle only): the steps that completed: add, read-back,
 	// set, read-back-set, del. A missing "set" means the update was not
 	// tested (no set endpoint, or the changed value was rejected).

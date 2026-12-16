@@ -346,6 +346,7 @@
         "write": {"$ref": "#/$defs/status"},
         "steps": {"type": "array", "items": {"enum": ["add", "read-back", "set", "read-back-set", "list-order", "del", "restore", "read-back-restore"]}},
         "same_definition_as": {"$ref": "#/$defs/hash", "description": "not tested in this fragment; copied from the tested fragment that defines the resource identically"},
+        "lacks": {"type": "string", "description": "what the test VM does not have (a device); the write could not be tried for that"},
         "returned_by_search": {"$ref": "#/$defs/strings", "description": "write_only fields whose stored value search returned"},
         "sample": {"type": "object"},
         "generated": {"$ref": "#/$defs/strings"},

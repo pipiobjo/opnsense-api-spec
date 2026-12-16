@@ -31,6 +31,7 @@ as JSON of several megabytes (`verified.json`, the capability data).
   | nothing to write | settings without a field of their own |
   | nothing to manage | the model is kept in memory only (`:memory:`) and has no entry list (interface assignments have one, stored by own code), or nothing can add or change its entries |
   | write not confirmed | the write cycle was skipped |
+  | not testable | the write cycle was skipped because the test VM lacks a device (since 0.30.0) |
   | write not tested | no write cycle ran |
   | differs | a known gap, an accepted upstream fault or a failure |
   | not tested | no result applies to this release |

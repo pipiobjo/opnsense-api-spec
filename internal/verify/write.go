@@ -437,6 +437,9 @@ func (w *writer) cycle(f *family) *Result {
 	}()
 	if a.err != nil {
 		if a.err.Status == StatusSkipped {
+			if s := samples[resourceID(f.add)]; s != nil {
+				a.err.Lacks = s.Lacks
+			}
 			if nm := notRequiredInModel(f.entry, a.runtime); len(nm) > 0 {
 				a.err.Notes = append(a.err.Notes, "required at runtime but not marked Required in the model: "+strings.Join(nm, ", "))
 			}
@@ -632,6 +635,15 @@ func setBody(set *ir.Endpoint, vals map[string]string) map[string]any {
 		assign(body, p, v)
 	}
 	return body
+}
+
+// alwaysSent: the fields setBody adds to every change.
+func alwaysSent(set *ir.Endpoint) []string {
+	s := samples[resourceID(set)]
+	if s == nil {
+		return nil
+	}
+	return slices.Sorted(maps.Keys(s.Set))
 }
 
 // stored and deleted: what a write's answer says (controller.Answer).

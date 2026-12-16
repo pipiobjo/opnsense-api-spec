@@ -62,6 +62,17 @@ for rel in $(printf '%s\n' "${!core[@]}" "${!plugins[@]}" | sort -u); do
   "${SPEC[@]}" merge-verified -ir "dist/$rel/opnsense-$rel.ir.json" -out "$tmp/opnsense-$rel.verified.json" \
     "${have[0]}/opnsense-$rel.verified.json" "${have[1]}/opnsense-$rel.verified.json" || true
   if [ -f "$tmp/opnsense-$rel.verified.json" ] && [ -f "$tmp/opnsense-$rel.openapi.json" ]; then
+    # what the previous result of the same software confirmed and this one
+    # does not; reported here, enforced by the pipeline where code is tested
+    if [ -f "dist/$rel/opnsense-$rel.verified.json" ]; then
+      mkdir -p "$COV/$rel"
+      if lost=$("${SPEC[@]}" lost "dist/$rel/opnsense-$rel.verified.json" "$tmp/opnsense-$rel.verified.json" 2>&1); then
+        echo "$rel: $lost"
+      else
+        echo "$lost" > "$COV/$rel/lost.txt"
+        echo "::warning::$rel: $(head -5 <<<"$lost" | paste -sd";")"
+      fi
+    fi
     cp "$tmp/opnsense-$rel.verified.json" "$tmp/opnsense-$rel.openapi.json" "dist/$rel/"
     echo "merged contract test result of $rel (core and plugins)"
   else

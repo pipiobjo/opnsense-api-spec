@@ -35,10 +35,10 @@ func TestSamples(t *testing.T) {
 		"nginx/settings": `OPNsense\Nginx\Nginx`, "radsecproxy/tls": `OPNsense\RadSecProxy\RadSecProxy`, "beats/settings": `OPNsense\Beats\Filebeat`,
 		"cloudflared/settings": `OPNsense\Cloudflared\Cloudflared`, "helloworld/settings": `OPNsense\HelloWorld\HelloWorld`,
 		"captiveportal/template": `OPNsense\CaptivePortal\CaptivePortal`, "captiveportal/service": `OPNsense\CaptivePortal\CaptivePortal`, "auth/user_api_key": `OPNsense\Auth\ApiKey`,
-		"trust/cert": `OPNsense\Trust\Cert`, "zerotier/network": `OPNsense\Zerotier\Zerotier`,
+		"interfaces/wireless_settings": `OPNsense\Interfaces\Wireless`, "trust/cert": `OPNsense\Trust\Cert`, "zerotier/network": `OPNsense\Zerotier\Zerotier`,
 		"tor/general": `OPNsense\Tor\General`, "wazuhagent/settings": `OPNsense\WazuhAgent\WazuhAgent`,
 	}
-	newer := map[string]bool{"auth/user_api_key#apikey": true} // since 26.7.10, after goldenApp
+	newer := map[string]bool{"auth/user_api_key#apikey": true, "interfaces/wireless_settings#clone": true} // not in goldenApp yet
 	models := map[string]*model.Model{}
 	if _, err := os.Stat(goldenApp); err == nil {
 		ms, _, err := model.LoadAll(goldenApp)
@@ -54,7 +54,7 @@ func TestSamples(t *testing.T) {
 	address := regexp.MustCompile(`\d+\.\d+\.\d+\.\d+|[0-9a-f]+:[0-9a-f:]*::[0-9a-f]*`)
 	for _, id := range slices.Sorted(maps.Keys(samples)) {
 		s := samples[id]
-		if s.Why == "" || len(s.Values)+len(s.Set)+len(s.Needs)+len(s.Settings) == 0 {
+		if s.Why == "" || len(s.Values)+len(s.Set)+len(s.Needs)+len(s.Settings)+len(s.Lacks) == 0 {
 			t.Errorf("%s: no reason or nothing to write", id)
 		}
 		for k, v := range s.Values {
@@ -165,5 +165,20 @@ func TestRequestKeysAndSearchMethod(t *testing.T) {
 		if got := searchMethod(&ir.Endpoint{Methods: methods}); got != want {
 			t.Errorf("%v: %s", methods, got)
 		}
+	}
+}
+
+// What the test VM lacks is named only when nothing was accepted.
+func TestSampleLacks(t *testing.T) {
+	const id = "x/settings#hosts.host"
+	samples[id] = &sample{Lacks: "a card"}
+	defer delete(samples, id)
+	f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN", "": ""}}
+	if r := hostCycle(t, f); r.Status != StatusOK || r.Lacks != "" {
+		t.Errorf("accepted: %s, lacks %q", r.Status, r.Lacks)
+	}
+	f = &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{}}
+	if r := hostCycle(t, f); r.Status != StatusSkipped || r.Lacks != "a card" {
+		t.Errorf("not accepted: %s %v, lacks %q", r.Status, r.Findings, r.Lacks)
 	}
 }

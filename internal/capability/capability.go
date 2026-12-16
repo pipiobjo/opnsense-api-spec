@@ -277,6 +277,8 @@ type ResVerify struct {
 	Generated       []string       `json:"generated,omitempty"`
 	RuntimeRequired []string       `json:"runtime_required,omitempty"`
 	Findings        []string       `json:"findings,omitempty"`
+	// Lacks: what the test VM does not have, which is why the write was skipped
+	Lacks string `json:"lacks,omitempty"`
 	// ReturnedBySearch: write-only fields whose stored value the search
 	// answer contained.
 	ReturnedBySearch []string `json:"returned_by_search,omitempty"`
@@ -943,6 +945,7 @@ func (d *Doc) addVerification(hash string, c *fragment.Composition, rep *verify.
 				case r.Check == verify.CheckWriteCycle:
 					v.Write, v.Steps, v.Sample, v.Generated, v.RuntimeRequired = r.Status, r.Steps, r.Sample, r.Generated, r.RuntimeRequired
 					v.ReturnedBySearch = r.ReturnedBySearch
+					v.Lacks = r.Lacks
 					v.confirm(verify.WrittenFields(r))
 					if r.Status != verify.StatusOK {
 						v.Findings = append(v.Findings, r.Findings...)

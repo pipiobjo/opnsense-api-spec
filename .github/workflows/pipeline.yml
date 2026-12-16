@@ -511,6 +511,14 @@ jobs:
           name: coverage-contract
           path: coverage/
           retention-days: 30
+      # a resource or field the same software confirmed before must not be lost
+      # by a change of the code; like the floor, never on the publishing path
+      - name: Nothing confirmed was lost
+        if: inputs.check-coverage == true && hashFiles('coverage/*/lost.txt') != ''
+        run: |
+          for f in coverage/*/lost.txt; do echo "$(basename "$(dirname "$f")"):"; cat "$f"; done
+          echo "::error::the contract test no longer confirms what it did (docs/testing.md)"
+          exit 1
       - name: Contract test coverage floor
         if: inputs.check-coverage == true && hashFiles('coverage/*/contract.out') != ''
         run: |

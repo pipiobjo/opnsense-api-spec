@@ -26,6 +26,7 @@ is derived from where and why. This page explains how.
 | `tools/ci/` | scripts the workflows run; each also runs locally; `gh-lib.sh` decides "release absent" (HTTP 404 only) for all of them |
 | `tools/pins/` | the `golang` image (`Dockerfile`) and the CI tools (`go.mod`) the scripts use, read through `versions.sh`; Dependabot updates both, `tools/ci/pins.sh` reports only a Go minor that needs a person |
 | `verify/accepted.json` | upstream behaviour declared as expected, with evidence |
+| `verify/withdrawn.json` | confirmations dropped on purpose, per generator version |
 
 What each test shows: [testing.md](testing.md). A new test is named there
 under its claim (`TestEveryTestIsDocumented` checks).
@@ -136,6 +137,22 @@ run summary and the failure report all use it. A new check comes with a
 deliberate break that turns it red. A skip names its reason and never
 counts as a pass. Tolerances come only from the data (gaps such as
 `custom-save`), never from a list of resource names.
+
+### Nothing confirmed gets lost
+
+After each contract test the result is compared with the previous one of the
+same software (the same composition). A write or a field that was confirmed and is
+not any more is a warning in every run and fails the promotion to `main`. It
+never holds back the scheduled publishing, and a new OPNsense release has nothing
+to be compared with. Locally, after a full run:
+
+```
+go run ./cmd/opnsense-api-spec lost OLD/verified.json NEW/verified.json
+```
+
+When the earlier confirmation was wrong, name it in `verify/withdrawn.json`:
+`path`, `fields` (none: the write itself), `generator` (the version that drops it)
+and `reason`. The entry ends with that version.
 
 ### Upstream behaviour that is correct
 

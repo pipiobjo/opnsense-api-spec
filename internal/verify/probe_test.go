@@ -837,3 +837,46 @@ func TestEmptyFilledProbe(t *testing.T) {
 		t.Errorf("left empty: %+v", got)
 	}
 }
+
+// TestProbeWithoutAlwaysSent: a page has a content or a redirect, and the
+// sample sends a content with every change. The redirect is judged without it,
+// and put back, so that the next change is not refused for it.
+func TestProbeWithoutAlwaysSent(t *testing.T) {
+	text := func(n string) *model.Node {
+		return &model.Node{Name: n, Kind: model.KindField, Type: "TextField", BaseType: "TextField", Shape: model.ShapeString}
+	}
+	run := func(always []string) ([]Probe, map[string]string) {
+		stored := map[string]string{"content": "x", "redirect": "", "zone": ""}
+		tg := target{always: always,
+			read: func() (map[string]any, error) {
+				out := map[string]any{}
+				for k, v := range stored {
+					out[k] = v
+				}
+				return out, nil
+			},
+			write: func(vals map[string]string) answer {
+				next := maps.Clone(stored)
+				next["content"] = "x"
+				maps.Copy(next, vals)
+				if next["redirect"] != "" && next["content"] != "" {
+					return answer{own: map[string]bool{}, others: []string{"content"}}
+				}
+				stored = next
+				return answer{saved: true}
+			}}
+		done, stop := tg.judge([]Probe{{Field: "redirect", Value: "r", Accept: true}, {Field: "zone", Value: "z", Accept: true}},
+			map[string]*model.Node{"redirect": text("redirect"), "zone": text("zone")})
+		if stop != "" {
+			t.Fatal(stop)
+		}
+		return done, stored
+	}
+	done, stored := run([]string{"content"})
+	if got := ConfirmedFields(done); !slices.Equal(got, []string{"redirect", "zone"}) || stored["redirect"] != "" || stored["content"] != "x" {
+		t.Errorf("confirmed %v, stored %v", got, stored)
+	}
+	if done, _ := run(nil); slices.Equal(ConfirmedFields(done), []string{"redirect", "zone"}) {
+		t.Error("the redirect is confirmed although the content was always sent")
+	}
+}
