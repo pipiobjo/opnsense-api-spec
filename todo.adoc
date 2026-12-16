@@ -48,8 +48,8 @@ back, 1 not testable, 4278 of 4899 fields confirmed.
    The search shows it. Without it, an update keeps the stored one.
 ** 26.1 and 25.7 have the same list with another controller; there a refused archive
    answers `error: null`.
-* [ ] `ids/settings#fileTags.tag` on 25.7.11 and 26.1.11: the core alone offers no
-  property there, so nothing is written. Test it next to a plugin that has one.
+* [*] (0.31.0) `ids/settings#fileTags.tag` on 25.7.11 and 26.1.11: the core alone offers no
+  property there. Tested next to os-etpro-telemetry, which brings one.
 * [ ] os-udpbroadcastrelay on 25.7.11: its list has no described operation there. 25.7
   is frozen: decide whether it is worth it.
 * [*] (0.29.0) `auth/user_api_key#apikey`: `auth/user/addApiKey/{username}` adds, without a
