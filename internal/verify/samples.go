@@ -33,10 +33,22 @@ type sample struct {
 		Resource string            `json:"resource"`
 		Values   map[string]string `json:"values"`
 	} `json:"settings"`
+	// With: values of other fields under which a rule over several fields lets
+	// a field's own values decide; tried in this order for each value refused
+	With []with `json:"with"`
 	// Lacks: what the test VM does not have and the firewall asks for. The test
 	// still tries; the reason is reported only when nothing was accepted
 	Lacks string `json:"lacks"`
 	Why   string `json:"why"`
+}
+
+// with is one such set of values, for the named fields.
+type with struct {
+	Fields []string          `json:"fields"`
+	Values map[string]string `json:"values"`
+	// Value is tried instead of a plain text or number the test made up: the
+	// data names no limit, so any value that is taken confirms the field
+	Value string `json:"value"`
 }
 
 // need is an entry of another list created first.
@@ -195,14 +207,40 @@ func (w *writer) setSettings(id string, vals map[string]string) (func() []string
 	}, nil
 }
 
+// withValues: the contexts the sample of the list or settings gives a field.
+func withValues(set *ir.Endpoint) map[string][]with {
+	s := samples[resourceID(set)]
+	if s == nil {
+		return nil
+	}
+	out := map[string][]with{}
+	for _, w := range s.With {
+		if w.Values == nil {
+			w.Values = map[string]string{}
+		}
+		for _, f := range w.Fields {
+			out[f] = append(out[f], w)
+		}
+	}
+	return out
+}
+
 // sampleFields: the fields of a resource's sample that its model lacks
 // (root: the entry, or the whole model of settings).
 func (s *sample) unknownFields(root *model.Node) []string {
 	var out []string
-	for _, k := range slices.Concat(slices.Sorted(maps.Keys(s.Values)), slices.Sorted(maps.Keys(s.Set)), s.Omit) {
+	for _, k := range slices.Concat(slices.Sorted(maps.Keys(s.Values)), slices.Sorted(maps.Keys(s.Set)), s.Omit, withFields(s.With)) {
 		if node(root, k) == nil {
 			out = append(out, k)
 		}
+	}
+	return out
+}
+
+func withFields(ws []with) []string {
+	var out []string
+	for _, w := range ws {
+		out = append(append(out, w.Fields...), slices.Sorted(maps.Keys(w.Values))...)
 	}
 	return out
 }

@@ -523,11 +523,14 @@ type target struct {
 	// always: fields the sample sends with every change. One of them can rule
 	// out the probed field (the content of an error page and its redirect)
 	always []string
+	// with: per field, values of other fields to try a refused value with
+	with map[string][]with
 }
 
 func settingsTarget(c *Client, get, set *ir.Endpoint) target {
 	return target{
 		opaqueRead: gap.Has(get.Gaps, gap.OverrideNotDerived),
+		with:       withValues(set),
 		write:      func(vals map[string]string) answer { return postFields(c, set.Path, set, nil, vals) },
 		read: func() (map[string]any, error) {
 			code, v, raw, err := c.do("GET", get.Path, nil)
@@ -546,6 +549,7 @@ func settingsTarget(c *Client, get, set *ir.Endpoint) target {
 func entryTarget(c *Client, get, set *ir.Endpoint, uuid string, entry *model.Node) target {
 	return target{
 		opaqueRead: gap.Has(get.Gaps, gap.OverrideNotDerived),
+		with:       withValues(set),
 		always:     alwaysSent(set),
 		write:      func(vals map[string]string) answer { return postFields(c, set.Path+"/"+uuid, set, entry, vals) },
 		read:       func() (map[string]any, error) { return getEntry(c, get, uuid) },
@@ -681,6 +685,12 @@ func probeRun(t target, fields []probeField) (done []Probe, findings, explained,
 			if !gap.Has(nodes[p].Gaps, gap.ModelValidation) {
 				continue
 			}
+			if stop = t.judgeWith(done, p, nodes[p], orig, originals(order, nodes, orig)); stop != "" {
+				break
+			}
+			if len(t.with[p]) > 0 {
+				continue
+			}
 			refusedValue, ok := firstRefused(done, p)
 			if !ok {
 				continue
@@ -724,12 +734,7 @@ func probeRun(t target, fields []probeField) (done []Probe, findings, explained,
 		findings = append(findings, stop)
 	}
 	// write the original values back, all at once, else one by one
-	back := map[string]string{}
-	for _, p := range order {
-		if !nodes[p].WriteOnly() {
-			back[p] = wireString(lookup(orig, p))
-		}
-	}
+	back := originals(order, nodes, orig)
 	for p := range ctxFields {
 		back[p] = wireString(lookup(orig, p))
 	}
@@ -894,6 +899,69 @@ func (t target) judgeIn(p Probe, ctx map[string]string, n *model.Node) (Probe, s
 		p.Outcome = OutcomeOtherFields
 	}
 	return p, ""
+}
+
+// originals: the values of the probed fields before the first probe, as a set
+// takes them; a write-only field reads empty, so it is left out.
+func originals(order []string, nodes map[string]*model.Node, orig map[string]any) map[string]string {
+	out := map[string]string{}
+	for _, p := range order {
+		if !nodes[p].WriteOnly() {
+			out[p] = wireString(lookup(orig, p))
+		}
+	}
+	return out
+}
+
+// judgeWith tries every value of the field that was refused against the data again
+// on the object as it was, then in the contexts its sample gives, and puts the
+// object back after each. A value
+// no context lets through keeps its outcome.
+func (t target) judgeWith(done []Probe, field string, n *model.Node, orig map[string]any, first map[string]string) string {
+	refused := func(p Probe) bool {
+		return p.Field == field && p.Accept && (p.Outcome == OutcomeContradicted || p.Outcome == OutcomeOtherFields || p.Outcome == OutcomeNotReadBack)
+	}
+	if !slices.ContainsFunc(done, refused) {
+		return ""
+	}
+	// earlier probes can have left other fields at values the context does not
+	// go with; what is not taken back then shows in the outcome
+	if a := t.write(first); a.err != "" {
+		return a.err
+	}
+	for i, p := range done {
+		if !refused(p) {
+			continue
+		}
+		for _, w := range append([]with{{Values: map[string]string{}}}, t.with[field]...) {
+			try, ctx := p, w.Values
+			if w.Value != "" {
+				if p.Claim != ClaimPlain {
+					continue
+				}
+				try.Value = w.Value
+			}
+			res, stop := t.judgeIn(try, ctx, n)
+			if stop != "" {
+				return stop
+			}
+			if res.Outcome != OutcomeAgreed && res.Outcome != OutcomeNotReadBack {
+				continue
+			}
+			back := map[string]string{field: wireString(lookup(orig, field))}
+			for k := range ctx {
+				back[k] = wireString(lookup(orig, k))
+			}
+			if a := t.write(back); a.err != "" {
+				return a.err
+			}
+			if res.Outcome == OutcomeAgreed {
+				done[i] = res
+				break
+			}
+		}
+	}
+	return ""
 }
 
 // judgeWithout writes one probe with the fields the sample always sends left

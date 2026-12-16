@@ -6,8 +6,8 @@ first, then the client (`opnsense-api-go/todo.adoc`) in one go, then the
 provider. A finished item is ticked with its commit and generator version and
 removed once it is published. Decisions and evidence belong in `docs/adr/`.
 
-Numbers: OPNsense 26.7.11, generator 0.30.0: 324 resources written and read
-back, 1 not testable, 4278 of 4899 fields confirmed.
+Numbers: OPNsense 26.7.11, generator 0.32.0: 324 resources written and read
+back, 1 not testable, 4307 of 4899 fields confirmed.
 
 == Done means
 
@@ -72,7 +72,8 @@ back, 1 not testable, 4278 of 4899 fields confirmed.
    because the sample always sent a page content. Fixed.
 * [*] (0.31.0) `relayd/settings`: 1 of 5 fields confirmed, read "differs": the get shows the
   section `general` only. New attribute `section`, also for os-stunnel and source NAT.
-* [ ] Values judged otherwise than described (for example
+* [ ] (0.32.0: companions in samples.json, values a rule refuses only in combination) Values judged
+  otherwise than described (for example
   `interfaces/vip_settings#vip`, `relayd/settings#virtualserver`): for each, fix
   the rule or name the reason.
 * [ ] The fields not confirmed (625): group them by reason, then work off the

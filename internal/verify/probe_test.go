@@ -880,3 +880,59 @@ func TestProbeWithoutAlwaysSent(t *testing.T) {
 		t.Error("the redirect is confirmed although the content was always sent")
 	}
 }
+
+// TestProbeWithCompanions: a rule lets an id through only in one mode, and an
+// earlier probe has left another field in the way. The value is judged on the
+// object as it was, with the sample's companions; what no companion lets
+// through keeps its outcome, and everything is put back.
+func TestProbeWithCompanions(t *testing.T) {
+	field := func(n string) *model.Node {
+		return &model.Node{Name: n, Kind: model.KindField, Type: "TextField", BaseType: "TextField", Shape: model.ShapeString, Gaps: []gap.Gap{gap.New(gap.ModelValidation, "x")}}
+	}
+	run := func(ws map[string][]with) ([]Probe, map[string]string) {
+		stored := map[string]string{"id": "", "mode": "alias", "block": "left over", "free": ""}
+		orig := map[string]any{"id": "", "mode": "alias", "block": "", "free": ""}
+		tg := target{with: ws,
+			read: func() (map[string]any, error) {
+				out := map[string]any{}
+				for k, v := range stored {
+					out[k] = v
+				}
+				return out, nil
+			},
+			write: func(vals map[string]string) answer {
+				next := maps.Clone(stored)
+				maps.Copy(next, vals)
+				if next["id"] != "" && (next["mode"] != "carp" || next["block"] != "") || next["free"] == "made up" || next["id"] == "never" {
+					own := map[string]bool{}
+					for k := range vals {
+						own[k] = k == "id" || k == "free"
+					}
+					return answer{own: own}
+				}
+				stored = next
+				return answer{saved: true}
+			}}
+		done := []Probe{{Field: "id", Value: "1", Claim: ClaimMinimum, Accept: true, Outcome: OutcomeContradicted},
+			{Field: "id", Value: "never", Claim: ClaimMaximum, Accept: true, Outcome: OutcomeContradicted},
+			{Field: "free", Value: "made up", Claim: ClaimPlain, Accept: true, Outcome: OutcomeContradicted}}
+		nodes := map[string]*model.Node{"id": field("id"), "mode": field("mode"), "block": field("block"), "free": field("free")}
+		for _, f := range []string{"id", "free"} {
+			if stop := tg.judgeWith(done, f, nodes[f], orig, originals([]string{"id", "mode", "block", "free"}, nodes, orig)); stop != "" {
+				t.Fatal(stop)
+			}
+		}
+		return done, stored
+	}
+	done, stored := run(map[string][]with{"id": {{Values: map[string]string{"mode": "carp"}}}, "free": {{Values: map[string]string{}, Value: "known"}}})
+	if done[0].Outcome != OutcomeAgreed || done[0].Context["mode"] != "carp" || done[1].Outcome != OutcomeContradicted ||
+		done[2].Outcome != OutcomeAgreed || done[2].Value != "known" {
+		t.Errorf("%+v", done)
+	}
+	if stored["id"] != "" || stored["mode"] != "alias" || stored["block"] != "" || stored["free"] != "" {
+		t.Errorf("not put back: %v", stored)
+	}
+	if done, _ := run(nil); done[0].Outcome != OutcomeContradicted || done[2].Value != "made up" {
+		t.Errorf("without companions: %+v", done)
+	}
+}

@@ -36,7 +36,21 @@ func TestSamples(t *testing.T) {
 		"cloudflared/settings": `OPNsense\Cloudflared\Cloudflared`, "helloworld/settings": `OPNsense\HelloWorld\HelloWorld`,
 		"captiveportal/template": `OPNsense\CaptivePortal\CaptivePortal`, "captiveportal/service": `OPNsense\CaptivePortal\CaptivePortal`, "auth/user_api_key": `OPNsense\Auth\ApiKey`,
 		"interfaces/wireless_settings": `OPNsense\Interfaces\Wireless`, "trust/cert": `OPNsense\Trust\Cert`, "zerotier/network": `OPNsense\Zerotier\Zerotier`,
-		"tor/general": `OPNsense\Tor\General`, "wazuhagent/settings": `OPNsense\WazuhAgent\WazuhAgent`,
+		"auth/user":                  `OPNsense\Auth\User`,
+		"dnsmasq/settings":           `OPNsense\Dnsmasq\Dnsmasq`,
+		"firewall/filter":            `OPNsense\Firewall\Filter`,
+		"interfaces/assignment":      `OPNsense\Interfaces\NetworkInterface`,
+		"interfaces/bridge_settings": `OPNsense\Interfaces\Bridge`,
+		"quagga/bfd":                 `OPNsense\Quagga\BFD`,
+		"quagga/static":              `OPNsense\Quagga\STATICd`,
+		"radsecproxy/clients":        `OPNsense\RadSecProxy\RadSecProxy`,
+		"radsecproxy/servers":        `OPNsense\RadSecProxy\RadSecProxy`,
+		"radvd/settings":             `OPNsense\Radvd\Radvd`,
+		"relayd/settings":            `OPNsense\Relayd\Relayd`,
+		"routing/settings":           `OPNsense\Routing\Gateways`,
+		"rspamd/settings":            `OPNsense\Rspamd\RSpamd`,
+		"syslog/settings":            `OPNsense\Syslog\Syslog`,
+		"tor/general":                `OPNsense\Tor\General`, "wazuhagent/settings": `OPNsense\WazuhAgent\WazuhAgent`,
 	}
 	newer := map[string]bool{"auth/user_api_key#apikey": true, "interfaces/wireless_settings#clone": true} // not in goldenApp yet
 	models := map[string]*model.Model{}
@@ -54,7 +68,7 @@ func TestSamples(t *testing.T) {
 	address := regexp.MustCompile(`\d+\.\d+\.\d+\.\d+|[0-9a-f]+:[0-9a-f:]*::[0-9a-f]*`)
 	for _, id := range slices.Sorted(maps.Keys(samples)) {
 		s := samples[id]
-		if s.Why == "" || len(s.Values)+len(s.Set)+len(s.Needs)+len(s.Settings)+len(s.Lacks) == 0 {
+		if s.Why == "" || len(s.Values)+len(s.Set)+len(s.Needs)+len(s.Settings)+len(s.Lacks)+len(s.With) == 0 {
 			t.Errorf("%s: no reason or nothing to write", id)
 		}
 		for k, v := range s.Values {
