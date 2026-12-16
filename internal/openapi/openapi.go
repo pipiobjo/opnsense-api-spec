@@ -214,7 +214,8 @@ func pathVariants(e *ir.Endpoint) []variant {
 }
 
 func (r *renderer) operation(e *ir.Endpoint, v variant, method string) M {
-	opID := e.Module + "_" + e.Controller + "_" + e.Action
+	// from the path: an action can belong to a list of another controller
+	opID := strings.ReplaceAll(strings.TrimPrefix(e.Path, "/api/"), "/", "_")
 	if len(v.params) > 0 {
 		opID += "_by_" + strings.Join(v.params, "_")
 	}
@@ -282,7 +283,7 @@ func (r *renderer) operation(e *ir.Endpoint, v variant, method string) M {
 	if e.Source == ir.SourceSignature {
 		kind = ir.KindCustom // only the signature is known: never type it
 	}
-	if e.Creates && len(v.params) == 0 {
+	if e.Creates && e.IDField == "" && len(v.params) == 0 {
 		kind = ir.KindItemAdd // without the uuid this set adds an entry
 	}
 	switch kind {
@@ -315,6 +316,11 @@ func (r *renderer) operation(e *ir.Endpoint, v variant, method string) M {
 		op["responses"] = okJSON(wrap(e.Outer, wrap(e.Wrapper, ref(base, "Read", e.ModelPath))))
 	case ir.KindItemAdd:
 		op["summary"] = "Add an entry to " + e.ModelPath
+		if len(e.Takes) > 0 {
+			op["description"] = "No body: the path gives " + strings.Join(e.Takes, ", ") + ", the firewall the rest."
+			op["responses"] = okJSON(issuedResult(e))
+			break
+		}
 		op["requestBody"] = jsonBody(wrap(e.Outer, wrap(e.Wrapper, ref(base, "Write", e.ModelPath))))
 		op["responses"] = okJSON(M{"$ref": "#/components/schemas/MutationResult"})
 	case ir.KindItemSet:
@@ -324,6 +330,12 @@ func (r *renderer) operation(e *ir.Endpoint, v variant, method string) M {
 			op["requestBody"] = jsonBody(wrap(e.Wrapper, r.mapped(e, base)))
 		} else if e.Key != "" {
 			op["requestBody"] = jsonBody(wrap(e.Wrapper, r.keyedWrite(e, base)))
+		}
+		if e.IDField != "" {
+			op["summary"] = "Add an entry to " + e.ModelPath + ", or update the one whose uuid is in the body"
+			op["requestBody"] = jsonBody(wrap(e.Wrapper, r.bodyWithID(e, base)))
+			op["responses"] = okJSON(errorResult(e))
+			break
 		}
 		op["responses"] = okJSON(M{"$ref": "#/components/schemas/MutationResult"})
 	case ir.KindItemDel:
@@ -956,4 +968,45 @@ func (r *renderer) mapped(e *ir.Endpoint, base string) M {
 		return obj
 	}
 	return M{"oneOf": []M{obj, {"type": "array", "maxItems": 0}}}
+}
+
+// bodyWithID is the body of an action that adds and updates: the fields the
+// request can set, and the id of the entry to update.
+func (r *renderer) bodyWithID(e *ir.Endpoint, base string) M {
+	m := r.models[e.Model]
+	if m == nil || m.Find(e.ModelPath) == nil {
+		return ref(base, "Write", e.ModelPath)
+	}
+	entry := &model.Node{Kind: model.KindContainer}
+	for _, c := range m.Find(e.ModelPath).Children {
+		if !slices.Contains(e.Computed, c.Name) {
+			entry.Children = append(entry.Children, c)
+		}
+	}
+	s := r.containerSchema(m, entry, base, e.ModelPath, "Write")
+	s["properties"].(M)[e.IDField] = M{"type": "string", "description": "uuid of the entry to update; without it an entry is added"}
+	s["required"] = e.Needs
+	s["description"] = "The object is the whole body. Without " + e.IDField + " an existing entry with the same " + e.Replaces + " is updated, and no word says so."
+	return s
+}
+
+// errorResult is an answer without a verdict: what is wrong is under a key
+// of its own.
+func errorResult(e *ir.Endpoint) M {
+	return M{"type": "object", "properties": M{
+		e.Answer.Key:   M{"type": "string"},
+		e.Answer.Error: M{"type": []string{"string", "null"}, "description": "why nothing was stored, or null; absent when it was stored"},
+	}}
+}
+
+// issuedResult is the answer of an add that makes the values itself.
+func issuedResult(e *ir.Endpoint) M {
+	props := M{e.Answer.Key: M{"type": "string", "enum": []string{e.Answer.Saved, e.Answer.Failed}}}
+	for _, k := range slices.Concat(e.Returns, e.Adds) {
+		props[k] = M{"type": "string"}
+	}
+	for _, k := range e.Once {
+		props[k] = M{"type": "string", "format": "password", "description": "shown in this answer only"}
+	}
+	return M{"type": "object", "properties": props, "required": []string{e.Answer.Key}}
 }

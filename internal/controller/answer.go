@@ -23,6 +23,9 @@ type Answer struct {
 	Key    string `json:"key"`
 	Saved  string `json:"saved,omitempty"`
 	Failed string `json:"failed,omitempty"`
+	// Error: no value decides but this key: an answer that has it says why
+	// nothing was stored, one with Key and without it that the values were
+	Error string `json:"error,omitempty"`
 }
 
 // Judge reads the verdict of an answer: stored, refused, or neither (an
@@ -32,6 +35,12 @@ func (a *Answer) Judge(resp map[string]any) (saved, refused bool) {
 		a = &Answer{Key: "result", Saved: "saved", Failed: "failed"}
 	}
 	v, ok := resp[a.Key].(string)
+	if a.Error != "" {
+		if _, bad := resp[a.Error]; bad {
+			return false, true
+		}
+		return ok, false
+	}
 	switch {
 	case !ok:
 		return false, false

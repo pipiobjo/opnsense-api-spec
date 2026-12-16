@@ -6,8 +6,8 @@ first, then the client (`opnsense-api-go/todo.adoc`) in one go, then the
 provider. A finished item is ticked with its commit and generator version and
 removed once it is published. Decisions and evidence belong in `docs/adr/`.
 
-Numbers: OPNsense 26.7.11, generator 0.28.0: 322 resources written and read
-back, 1 not confirmed, 2 not tested, 4274 of 4899 fields confirmed.
+Numbers: OPNsense 26.7.11, generator 0.29.0: 324 resources written and read
+back, 1 not confirmed, none not tested, 4277 of 4899 fields confirmed.
 
 == Done means
 
@@ -39,16 +39,25 @@ back, 1 not confirmed, 2 not tested, 4274 of 4899 fields confirmed.
 == 2. Resources that are read only so far
 
 [%interactive]
-* [ ] `captiveportal/template#templates.template`: `saveTemplate` adds and
-  updates; `name`, `content` and `uuid` stand directly in the body; answers
-  `{"name": ...}` or `{"error": ...}`. `content` is stripped before it is stored.
-** 26.1 has the same list with another controller; described nowhere yet.
+* [*] (0.29.0) `captiveportal/template#templates.template`: `saveTemplate` adds, and updates
+  when `uuid` is in the body. Needs: a body without wrapper, the id in the body,
+  an answer with `error`. Tried on 26.7.11:
+** Adding a name that exists updates that entry, without a word.
+** The answer is `{"name": ...}` without the uuid; a refusal adds `error`.
+** `content` is a ZIP in Base64, stored repacked: it never reads back as sent.
+   The search shows it. Without it, an update keeps the stored one.
+** 26.1 and 25.7 have the same list with another controller; there a refused archive
+   answers `error: null`.
 * [ ] `ids/settings#fileTags.tag` on 25.7.11 and 26.1.11: the core alone offers no
   property there, so nothing is written. Test it next to a plugin that has one.
 * [ ] os-udpbroadcastrelay on 25.7.11: its list has no described operation there. 25.7
   is frozen: decide whether it is worth it.
-* [ ] `auth/user_api_key#apikey`: `auth/user/addApiKey/{username}` adds, without a
-  body; the secret is in that answer and nowhere else.
+* [*] (0.29.0) `auth/user_api_key#apikey`: `auth/user/addApiKey/{username}` adds, without a
+  body. Needs: an add with a parameter in the path and values in its answer.
+  Tried on 26.7.11:
+** The answer holds `key` and `secret`; the secret is shown nowhere else. No uuid.
+** Only `descr` can be changed; another `username` answers "saved" and is ignored.
+** The uuid is the key in Base64, so it is no harmless identifier: never log it.
 * [ ] `interfaces/wireless_settings#clone`: needs a wireless card, which the test
   VM does not have. Say so in the overview instead of "not confirmed".
 

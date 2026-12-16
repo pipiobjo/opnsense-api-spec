@@ -171,8 +171,8 @@ func mappedUses(cl *Class, code map[string]string, body string) []*mappedUse {
 // resolveMapped types the actions once the model's class shows the list.
 func resolveMapped(cl *Class, src string) {
 	for _, u := range cl.mapped {
-		list, key, ok := finder(src, u.finder)
-		if !ok || key != u.key {
+		list, key, filled, ok := finder(src, u.finder)
+		if !ok || len(filled) > 0 || key != u.key {
 			continue
 		}
 		u.list.Calls = []BaseCall{{Func: "searchBase", Path: list, KeyField: key, Map: true, HidesEmpty: true, Legacy: true}}

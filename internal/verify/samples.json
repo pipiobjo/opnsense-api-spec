@@ -59,6 +59,12 @@
   {"resource": "trust/cert#cert", "set": {"action": "manual"},
    "why": "without it every change issues the certificate again"},
   {"resource": "zerotier/network#networks.network", "settings": [{"resource": "zerotier/settings", "values": {"enabled": "1"}}],
-   "why": "the delete is refused while the service is disabled"}
+   "why": "the delete is refused while the service is disabled"},
+  {"resource": "captiveportal/template#templates.template", "values": {"name": "contracttest1", "content": "UEsDBAoAAAAAAAAAIVDrL1BuFAAAABQAAAAQAAAAY3NzL2NvbnRyYWN0LmNzcy8qIGNvbnRyYWN0IHRlc3QgKi8KUEsBAh4DCgAAAAAAAAAhUOsvUG4UAAAAFAAAABAAAAAAAAAAAQAAALSBAAAAAGNzcy9jb250cmFjdC5jc3NQSwUGAAAAAAEAAQA+AAAAQgAAAAAA"},
+   "why": "the content is a ZIP archive in Base64 (one style sheet); the firewall stores it repacked"},
+  {"resource": "captiveportal/service#templates.template", "values": {"name": "contracttest1", "content": "UEsDBAoAAAAAAAAAIVDrL1BuFAAAABQAAAAQAAAAY3NzL2NvbnRyYWN0LmNzcy8qIGNvbnRyYWN0IHRlc3QgKi8KUEsBAh4DCgAAAAAAAAAhUOsvUG4UAAAAFAAAABAAAAAAAAAAAQAAALSBAAAAAGNzcy9jb250cmFjdC5jc3NQSwUGAAAAAAEAAQA+AAAAQgAAAAAA"},
+   "why": "the same list before 26.7"},
+  {"resource": "auth/user_api_key#apikey", "needs": [{"field": "username", "resource": "auth/user#user", "use": "name"}],
+   "why": "a key belongs to a user; not to the one the test signs in with"}
  ]
 }

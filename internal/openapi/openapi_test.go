@@ -393,3 +393,44 @@ func TestMappedSchema(t *testing.T) {
 		t.Errorf("an entry is written under its wrapper, without the key: %v", props)
 	}
 }
+
+// TestOwnBodySchema: an action that adds and updates takes the entry as the
+// whole body, with the id and without what the firewall fills in; an add
+// without a body has none, and its answer names the value shown once. The
+// operation of an action that belongs to another controller is named after its
+// path.
+func TestOwnBodySchema(t *testing.T) {
+	text := func(n string) *model.Node {
+		return &model.Node{Name: n, Kind: model.KindField, Type: "TextField", BaseType: "TextField", Shape: model.ShapeString}
+	}
+	m := &model.Model{Class: `OPNsense\Demo\Own`, Root: &model.Node{Kind: model.KindContainer, Children: []*model.Node{
+		{Name: "tpl", Kind: model.KindArray, Children: []*model.Node{text("name"), text("file")}}}}}
+	save := &ir.Endpoint{Path: "/api/demo/own/save", Module: "demo", Controller: "own", Action: "save", Methods: []string{"POST"}, Kind: ir.KindItemSet, Source: ir.SourceBaseCall,
+		Model: m.Class, ModelPath: "tpl", Creates: true, IDField: "uuid", Needs: []string{"name"}, Replaces: "name", Computed: []string{"file"}, Answer: &controller.Answer{Key: "name", Error: "error"}}
+	issue := &ir.Endpoint{Path: "/api/demo/other/addOne", Module: "demo", Controller: "own", Action: "add", Methods: []string{"POST"}, Kind: ir.KindItemAdd, Source: ir.SourceBaseCall,
+		Model: m.Class, ModelPath: "tpl", Params: []controller.Param{{Name: "who"}}, Takes: []string{"name"}, Returns: []string{"file"}, Once: []string{"secret"},
+		Answer: &controller.Answer{Key: "result", Saved: "ok", Failed: "failed"}}
+	doc, _ := Render(&ir.Release{Version: "0.0.1", Models: []*model.Model{m}, Endpoints: []*ir.Endpoint{save, issue}})
+	b, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatal(err)
+	}
+	body := dig(t, out, "paths", "/api/demo/own/save", "post", "requestBody", "content", "application/json", "schema").(map[string]any)
+	if props := body["properties"].(map[string]any); len(props) != 2 || props["uuid"] == nil || props["name"] == nil {
+		t.Errorf("body %v", props)
+	}
+	if p := dig(t, out, "paths", "/api/demo/own/save", "post", "responses", "200", "content", "application/json", "schema", "properties").(map[string]any); p["error"] == nil || len(dig(t, p, "error", "type").([]any)) != 2 {
+		t.Errorf("answer %v", p)
+	}
+	op := dig(t, out, "paths", "/api/demo/other/addOne/{who}", "post").(map[string]any)
+	if op["requestBody"] != nil || op["operationId"] != "demo_other_addOne_by_who" {
+		t.Errorf("issued: %v %v", op["requestBody"], op["operationId"])
+	}
+	if p := dig(t, op, "responses", "200", "content", "application/json", "schema", "properties").(map[string]any); len(p) != 3 || dig(t, p, "secret", "format") != "password" {
+		t.Errorf("issued answer %v", p)
+	}
+}

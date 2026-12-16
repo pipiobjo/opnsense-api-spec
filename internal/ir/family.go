@@ -4,6 +4,7 @@
 package ir
 
 import (
+	"maps"
 	"sort"
 	"strings"
 )
@@ -181,6 +182,7 @@ func WithAdds(eps []*Endpoint) []*Endpoint {
 		}
 		add := *e
 		add.Kind, add.Params, add.Creates = KindItemAdd, nil, false
+		add.IDField, add.Needs = "", nil
 		add.Action = "add" + strings.TrimPrefix(e.Action, "set") // its name among the list's operations (stem)
 		out = append(out, &add)
 	}
@@ -196,13 +198,23 @@ func (e *Endpoint) Root() string {
 }
 
 // Request wraps the object an add or set sends in its keys; an endpoint
-// with a Key and no wrapper takes the object as it is.
+// without a wrapper takes the object as it is.
 func (e *Endpoint) Request(object map[string]any) map[string]any {
-	if e.Key != "" && e.Wrapper == "" {
+	if e.Wrapper == "" {
 		return object
 	}
 	if e.Outer != "" {
 		return map[string]any{e.Outer: map[string]any{e.Wrapper: object}}
 	}
 	return map[string]any{e.Wrapper: object}
+}
+
+// For is the path and body of a write of the entry with this id.
+func (e *Endpoint) For(id string, object map[string]any) (string, map[string]any) {
+	if e.IDField == "" {
+		return e.Path + "/" + id, e.Request(object)
+	}
+	body := maps.Clone(object)
+	body[e.IDField] = id
+	return e.Path, e.Request(body)
 }

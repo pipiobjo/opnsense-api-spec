@@ -64,6 +64,9 @@ func TestJudge(t *testing.T) {
 		{&Answer{Key: "status", Saved: "ok"}, map[string]any{"result": "failed", "status": "ok"}, true, false},
 		{&Answer{Key: "status", Saved: "ok"}, map[string]any{"result": "failed"}, false, false},
 		{open, map[string]any{"result": "not found"}, false, false},
+		{&Answer{Key: "name", Error: "error"}, map[string]any{"name": "x"}, true, false},
+		{&Answer{Key: "name", Error: "error"}, map[string]any{"name": "x", "error": nil}, false, true}, // 26.1: no reason given
+		{&Answer{Key: "name", Error: "error"}, nil, false, false},
 	} {
 		if s, r := tc.a.Judge(tc.resp); s != tc.saved || r != tc.refused {
 			t.Errorf("%+v %v: saved %v refused %v", tc.a, tc.resp, s, r)

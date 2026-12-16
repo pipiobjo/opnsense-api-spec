@@ -34,9 +34,11 @@ func TestSamples(t *testing.T) {
 		"monit/settings": `OPNsense\Monit\Monit`, "openvpn/instances": `OPNsense\OpenVPN\OpenVPN`, "openvpn/export": `OPNsense\OpenVPN\Export`, "caddy/reverse_proxy": `OPNsense\Caddy\Caddy`,
 		"nginx/settings": `OPNsense\Nginx\Nginx`, "radsecproxy/tls": `OPNsense\RadSecProxy\RadSecProxy`, "beats/settings": `OPNsense\Beats\Filebeat`,
 		"cloudflared/settings": `OPNsense\Cloudflared\Cloudflared`, "helloworld/settings": `OPNsense\HelloWorld\HelloWorld`,
+		"captiveportal/template": `OPNsense\CaptivePortal\CaptivePortal`, "captiveportal/service": `OPNsense\CaptivePortal\CaptivePortal`, "auth/user_api_key": `OPNsense\Auth\ApiKey`,
 		"trust/cert": `OPNsense\Trust\Cert`, "zerotier/network": `OPNsense\Zerotier\Zerotier`,
 		"tor/general": `OPNsense\Tor\General`, "wazuhagent/settings": `OPNsense\WazuhAgent\WazuhAgent`,
 	}
+	newer := map[string]bool{"auth/user_api_key#apikey": true} // since 26.7.10, after goldenApp
 	models := map[string]*model.Model{}
 	if _, err := os.Stat(goldenApp); err == nil {
 		ms, _, err := model.LoadAll(goldenApp)
@@ -70,6 +72,9 @@ func TestSamples(t *testing.T) {
 		ctl, path, _ := strings.Cut(id, "#")
 		m := models[classes[ctl]]
 		if m == nil {
+			if newer[id] {
+				continue
+			}
 			t.Errorf("%s: model %q not found", id, classes[ctl])
 			continue
 		}

@@ -22,7 +22,7 @@ import (
 // v<GeneratorVersion> (tools/ci/publish.sh).
 const (
 	GeneratorName    = "opnsense-api-spec"
-	GeneratorVersion = "0.28.0"
+	GeneratorVersion = "0.29.0"
 )
 
 // Source says how an endpoint description was derived.
@@ -105,6 +105,19 @@ type Endpoint struct {
 	// Creates: called without the uuid, this item set adds a new entry and
 	// serves as the list's add (WithAdds)
 	Creates bool `json:"creates,omitempty"`
+	// IDField: this item set takes the id as a key of its body, not in the path;
+	// Needs: keys such a body must have, also when their value stays
+	IDField string   `json:"id_field,omitempty"`
+	Needs   []string `json:"needs,omitempty"`
+	// Replaces: adding an entry whose value of this field exists updates that
+	// entry instead
+	Replaces string `json:"replaces,omitempty"`
+	// Takes: the fields whose values the parameters of this add are, in their
+	// order; there is no body. Returns: fields of the new entry in its answer;
+	// Once: values only this answer shows
+	Takes   []string `json:"takes,omitempty"`
+	Returns []string `json:"returns,omitempty"`
+	Once    []string `json:"once,omitempty"`
 	// Answer: how a write says that it stored when it does not answer
 	// {"result": "saved"}
 	Answer     *controller.Answer `json:"answer,omitempty"`
@@ -218,12 +231,15 @@ func Build(models []*model.Model, ctls []*controller.Controller) []*Endpoint {
 			}
 		}
 		for _, a := range c.Actions {
-			if a.Generic {
+			if a.Generic || a.Moved {
 				continue // read once per list instead (controller/lists.go)
 			}
 			path, name := "/api/"+c.Module+"/"+c.Name+"/"+a.Name, a.Name
 			if a.Sub != "" {
 				path, name = path+"/"+a.Sub, name+"_"+a.Sub
+			}
+			if a.At != "" {
+				path = a.At
 			}
 			e := &Endpoint{
 				Path:       path,
@@ -302,6 +318,27 @@ func markFilled(mdl *model.Model, path string, fields []string) {
 			if slices.Contains(fields, c.Name) {
 				c.EmptyFilled = true
 			}
+		}
+	}
+}
+
+// markStored notes on the fields what the code of an action with the id in the
+// body does with them: an empty value leaves the stored one, and a value it
+// converts first is refused where that fails.
+func markStored(mdl *model.Model, bc *controller.BaseCall) {
+	if mdl == nil || bc.IDField == "" {
+		return
+	}
+	n := mdl.Find(bc.Path)
+	if n == nil {
+		return
+	}
+	for _, c := range n.Children {
+		if slices.Contains(bc.Keeps, c.Name) {
+			c.EmptyIgnored = true
+		}
+		if slices.ContainsFunc(bc.Overlay, func(o controller.Overlay) bool { return o.FromRequest && o.Field == c.Name }) {
+			c.Gaps = append(c.Gaps, gap.New(gap.ValidationUnknown, "the controller converts the value before it stores it and refuses one it cannot convert"))
 		}
 	}
 }
@@ -541,6 +578,9 @@ func classify(e *Endpoint, c *controller.Controller, a *controller.Action, mdl *
 		e.ModelPath, e.Wrapper, e.Outer = bc.Path, bc.Key, bc.Outer
 		e.Answer, e.Creates, e.Key = bc.Answer, bc.Creates, bc.KeyField
 		e.Map, e.MapField = bc.Map, bc.MapField
+		e.IDField, e.Needs, e.Replaces = bc.IDField, bc.Needs, bc.Replaces
+		e.Takes, e.Returns, e.Once = bc.Takes, bc.Returns, bc.Once
+		markStored(mdl, bc)
 		if e.Map && e.MapField == "" {
 			markPlain(mdl, bc.Path)
 		}
@@ -553,7 +593,7 @@ func classify(e *Endpoint, c *controller.Controller, a *controller.Action, mdl *
 			// the base class refuses, and the refusal is dropped
 			e.Gaps = append(e.Gaps, gap.New(gap.RowsLeft, "replacing %s leaves the old entries of %s stored; an entry they refer to can no longer be deleted", bc.Rows.Field, bc.Rows.Items))
 		}
-		if e.Kind == KindItemGet || e.Map {
+		if e.Kind == KindItemGet || e.Map || len(e.Takes) > 0 {
 			e.Adds = notFields(mdl, bc.Path, a.Adds)
 		}
 		for _, o := range bc.Overlay {

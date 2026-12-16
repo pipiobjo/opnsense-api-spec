@@ -25,7 +25,6 @@ package controller
 
 import (
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -48,7 +47,7 @@ var (
 		`foreach\s*\(\s*\$this((?:\s*->\s*\w+)+?)\s*->\s*iterateItems\s*\(\s*\)\s+as\s+(?:\$\w+\s*=>\s*)?(\$\w+)\s*\)\s*\{\s*` +
 		`if\s*\(([^{};]+)\)\s*\{\s*return\s+(\$\w+)\s*;\s*\}\s*\}\s*` +
 		`(\$\w+)\s*=\s*\$this((?:\s*->\s*\w+)+?)\s*->\s*[Aa]dd\s*\(\s*\)\s*;\s*` +
-		`(\$\w+)\s*->\s*(\w+)\s*=\s*(?:\(string\)\s*)?(\$\w+)\s*;\s*return\s+(\$\w+)\s*;\s*\}`)
+		`(\$\w+)\s*->\s*(\w+)\s*=\s*(?:\(string\)\s*)?(\$\w+)\s*;\s*((?:\$\w+\s*->\s*\w+\s*=\s*[^;{}]+;\s*)*)return\s+(\$\w+)\s*;\s*\}`)
 	keyedNodeRe   = regexp.MustCompile(`(\$\w+)\s*=\s*(?:\$\w+|\$this->getModel\s*\(\s*\))\s*->\s*(\w+)\s*\(\s*(\$\w+)\s*\)\s*;`)
 	keyedPostRe   = regexp.MustCompile(`(\$\w+)\s*->\s*setNodes\s*\(\s*\$_POST\s*\)\s*;`)
 	keyedSaveRe   = regexp.MustCompile(`\$result\s*=\s*\$this->save\s*\(\s*\)\s*;`)
@@ -61,22 +60,30 @@ var (
 )
 
 // finder reads the method name of a model class: the list it searches and
-// the field it compares; ok is false for any other code.
-func finder(code, name string) (list, key string, ok bool) {
+// the field it compares, and the other fields it fills in a new entry; ok is
+// false for any other code.
+func finder(code, name string) (list, key string, filled []string, ok bool) {
 	for _, m := range finderRe.FindAllStringSubmatch(php.StripComments(code), -1) {
 		param, each, node, key := m[2], m[4], m[7], m[10]
 		if m[1] == name && compares(m[5], param, each+"->"+key) && m[6] == each &&
-			chainPath(m[3]) == chainPath(m[8]) && m[9] == node && m[11] == param && m[12] == node {
-			return chainPath(m[3]), key, true
+			chainPath(m[3]) == chainPath(m[8]) && m[9] == node && m[11] == param && m[13] == node {
+			for _, s := range bodyAssignRe.FindAllStringSubmatch(m[12], -1) {
+				if s[1] != node {
+					return "", "", nil, false
+				}
+				filled = append(filled, s[2])
+			}
+			return chainPath(m[3]), key, filled, true
 		}
 	}
-	return "", "", false
+	return "", "", nil, false
 }
 
 // compares: the condition is a == b, in either order, with or without casts
 // to string.
 func compares(cond, a, b string) bool {
 	cond = strings.Join(strings.Fields(strings.ReplaceAll(cond, "(string)", "")), "")
+	cond = strings.Replace(cond, "===", "==", 1)
 	return cond == a+"=="+b || cond == b+"=="+a
 }
 
@@ -148,17 +155,18 @@ func keyedUses(cl *Class, code map[string]string, body string) []*keyedUse {
 // resolveKeyed types the actions once the model's class shows which list the
 // finder searches, and by which field.
 func resolveKeyed(cl *Class, appDir string) {
-	if len(cl.keyed)+len(cl.mapped) == 0 || cl.ModelClass == "" {
+	if len(cl.keyed)+len(cl.mapped)+len(cl.bodies) == 0 || cl.ModelClass == "" {
 		return
 	}
-	src, err := os.ReadFile(filepath.Join(appDir, "models", filepath.FromSlash(strings.ReplaceAll(strings.TrimPrefix(cl.ModelClass, `\`), `\`, "/"))+".php"))
+	src, err := os.ReadFile(modelFile(appDir, cl.ModelClass, ".php"))
 	if err != nil {
 		return // no such class: the actions stay custom
 	}
 	resolveMapped(cl, string(src))
+	resolveBody(cl, php.StripComments(string(src)))
 	for _, u := range cl.keyed {
-		list, key, ok := finder(string(src), u.finder)
-		if !ok || key != u.key {
+		list, key, filled, ok := finder(string(src), u.finder)
+		if !ok || len(filled) > 0 || key != u.key {
 			continue
 		}
 		call := func(a *Action, fn string) {

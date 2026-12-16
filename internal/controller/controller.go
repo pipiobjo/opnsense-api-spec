@@ -67,6 +67,20 @@ type BaseCall struct {
 	Map        bool   `json:"map,omitempty"`
 	MapField   string `json:"map_field,omitempty"`
 	HidesEmpty bool   `json:"hides_empty,omitempty"`
+	// IDField: the id of the entry to update is this key of the body, next to
+	// the fields (bodyid.go). Needs: keys without which the action does nothing;
+	// Replaces: adding an entry whose value of this field exists updates that
+	// one; Keeps: fields an empty value leaves as they are
+	IDField  string   `json:"id_field,omitempty"`
+	Needs    []string `json:"needs,omitempty"`
+	Replaces string   `json:"replaces,omitempty"`
+	Keeps    []string `json:"keeps,omitempty"`
+	// Takes: the fields whose values the parameters of an add are; Returns:
+	// fields of the new entry its answer shows; Once: values only that answer
+	// shows (issued.go)
+	Takes   []string `json:"takes,omitempty"`
+	Returns []string `json:"returns,omitempty"`
+	Once    []string `json:"once,omitempty"`
 }
 
 // Overlay is one field a helper call forces. Literal values are known;
@@ -117,6 +131,10 @@ type Action struct {
 	Answer *Answer `json:"answer,omitempty"`
 	// setsUUID: the action's own code puts a uuid into its answer
 	setsUUID bool
+	// At: the path, when the action is one of another controller; Moved: that
+	// action there (issued.go)
+	At    string `json:"at,omitempty"`
+	Moved bool   `json:"moved,omitempty"`
 }
 
 // Class is one parsed PHP class.
@@ -141,6 +159,8 @@ type Class struct {
 	SaveSets []string     `json:"save_sets,omitempty"`
 	keyed    []*keyedUse  // lists with a fixed key, until the model is read
 	mapped   []*mappedUse // the same, read as one object
+	bodies   []*bodyUse   // actions that take the id in the body, likewise
+	issues   []*issue     // adds without a body, likewise
 }
 
 // Controller is a routable API controller with its effective actions.
@@ -319,6 +339,7 @@ func ParseFile(src, relFile string) []*Class {
 		markRows(cl, code, body)
 		cl.keyed = keyedUses(cl, code, body)
 		mappedValues(cl, code)
+		cl.bodies, cl.issues = bodyUses(cl, code), issues(cl, code)
 		if cl.mapped = mappedUses(cl, code, body); len(cl.mapped) > 0 && cl.ModelClass == "" {
 			if m := mapModelRe.FindStringSubmatch(methods(body)["getModel"]); m != nil && m[1] == m[3] {
 				cl.ModelClass = header.Qualify(m[2])
@@ -327,6 +348,11 @@ func ParseFile(src, relFile string) []*Class {
 		if cl.ModelClass == "" && hasLegacy(cl) {
 			// a controller without $internalModelClass (os-ftp-proxy)
 			cl.ModelClass = header.Qualify(instantiatedModel(body))
+		}
+		if cl.ModelClass == "" && (hasLegacy(cl) || len(cl.bodies) > 0) && strings.Contains(body, "$this->getModel()") {
+			// the model of a service controller is the one it activates (26.1:
+			// captive portal templates)
+			cl.ModelClass = cl.ServiceClass
 		}
 		out = append(out, cl)
 	}
@@ -601,6 +627,7 @@ func LoadAll(appDir string) ([]*Controller, error) {
 	for _, c := range classes {
 		resolveKeyed(c, appDir)
 	}
+	resolveIssued(classes, appDir)
 	return Resolve(classes), nil
 }
 

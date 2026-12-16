@@ -185,6 +185,17 @@ type Operation struct {
 	// -> the value of the field MapField (ir.Endpoint.Map)
 	Map      bool   `json:"map,omitempty"`
 	MapField string `json:"map_field,omitempty"`
+	// IDField, Needs: the id of an update is a key of the body, which must have
+	// these keys; Replaces: an add with an existing value of this field updates
+	// that entry. Takes: the parameters of an add without a body are the values
+	// of these fields; Returns, Once: fields, and values shown nowhere else, in
+	// its answer (ir.Endpoint)
+	IDField  string   `json:"id_field,omitempty"`
+	Needs    []string `json:"needs,omitempty"`
+	Replaces string   `json:"replaces,omitempty"`
+	Takes    []string `json:"takes,omitempty"`
+	Returns  []string `json:"returns,omitempty"`
+	Once     []string `json:"once,omitempty"`
 	// Forced: fields this endpoint sets to a fixed value; Computed: fields
 	// it fills itself. A value sent for them is overwritten.
 	Forced      map[string]string `json:"forced,omitempty"`
@@ -701,9 +712,14 @@ func better(a, b *ir.Endpoint) bool {
 }
 
 func operation(e *ir.Endpoint) *Operation {
-	return &Operation{Path: e.Path, Methods: e.Methods, Params: params(e), Wrapper: e.Wrapper, Outer: e.Outer, Key: e.Key, Map: e.Map, MapField: e.MapField,
+	o := &Operation{Path: e.Path, Methods: e.Methods, Params: params(e), Wrapper: e.Wrapper, Outer: e.Outer, Key: e.Key, Map: e.Map, MapField: e.MapField,
 		Forced: e.Forced, Computed: e.Computed, Transformed: e.Transformed, Adds: e.Adds, Answer: e.Answer,
-		Source: string(e.Source), Gaps: gapCodes(e.Gaps)}
+		Source: string(e.Source), Gaps: gapCodes(e.Gaps),
+		IDField: e.IDField, Needs: e.Needs, Takes: e.Takes, Returns: e.Returns, Once: e.Once}
+	if e.Kind == ir.KindItemAdd {
+		o.Replaces = e.Replaces
+	}
+	return o
 }
 
 func params(e *ir.Endpoint) []string {

@@ -317,6 +317,8 @@ os-zerotier). The contract test treats it as data: an answer without it is
 a `mismatch`, whatever gaps the operation has. Operations with
 `key` can lack a `wrapper`, see [Entries with a fixed key](#entries-with-a-fixed-key);
 for `map` and `map_field` see [Lists read as one object](#lists-read-as-one-object).
+For `id_field`, `needs`, `replaces`, `takes`, `returns` and `once` see
+[Adds and updates of their own form](#adds-and-updates-of-their-own-form).
 `forced` names
 fields the endpoint sets to a fixed value whatever the request says, and
 `computed` fields it fills itself; a value sent for them is overwritten.
@@ -332,7 +334,8 @@ as a difference. A field the action overwrites in its answer (a copied
 traffic shaper rule's `sequence`) is a field, not an add. `answer` of a
 write says how the endpoint reports success when it is not
 `{"result": "saved"}` (add, set) or `{"result": "deleted"}` (delete): `key` holds the verdict, `saved` means stored,
-`failed` refused. Without `saved`, every value other than `failed` means
+`failed` refused. With `error` there is no such value: an answer with that key, even when it
+is `null`, says why nothing was stored, one with `key` and without it that it was. Without `saved`, every value other than `failed` means
 stored (ZeroTier's settings answer with the output of the service they
 start), except "not found". An `add` may have the path of the `set`: called
 without the uuid it adds an entry (os-tinc). Without `failed`, no value says that nothing was
@@ -445,6 +448,43 @@ servers (`openvpn/export#servers.server`): `search` is `providers`, `set` is
   answers "ok" and is stored, but never shown, and nothing can delete it: check
   that the key is listed before writing.
 - A field the model does not know is ignored and answers "ok".
+
+### Adds and updates of their own form
+
+Templates of the captive portal (`captiveportal/template#templates.template`,
+up to 26.1 `captiveportal/service#templates.template`) have one action for add and
+update and no `get`; read an entry from its row of the search.
+
+```
+POST saveTemplate  {"name": "guests", "content": "<ZIP in Base64>"}        add
+POST saveTemplate  {"uuid": "...", "name": "guests"}                       update
+```
+
+- No `wrapper`: the object is the whole body. `id_field` is the key that holds the
+  uuid of an update; the path has none.
+- `needs`: fields every update must send, also when they stay. Without one the
+  answer is `null` and nothing happens.
+- `replaces` of the add: an entry with the same value of this field is **updated
+  without a word**. Search for it first.
+- The content is stored repacked (`transformed`), so it never reads back as sent.
+  An update without it keeps the stored one (`empty_ignored`).
+- The answer holds no uuid (`id-not-returned`): find the entry by its name.
+
+API keys (`auth/user_api_key#apikey`, from 26.7.10) are issued by the firewall:
+
+```
+POST /api/auth/user/addApiKey/{username}   {"result": "ok", "key": "...", "secret": "...", ...}
+```
+
+- `takes`: the parameters of the path are the values of these fields. There is no
+  body.
+- `returns`: fields of the new entry in the answer; the search finds the entry by
+  them. `once`: values only this answer holds. **The secret is stored hashed and
+  cannot be read again.**
+- A field that is `computed` by the add but not by the set (`descr`) is given its
+  value by an update afterwards. `username` is `computed` by the set: another value
+  answers "saved" and is ignored.
+- The uuid is the key itself in Base64. Treat it like the key: keep it out of logs.
 
 ### Resources that share data
 

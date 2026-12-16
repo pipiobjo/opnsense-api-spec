@@ -178,6 +178,20 @@ set on a resource that has add and delete was not checked either.
 - The overview names lists of the configuration that no endpoint is known for.
   It found one on 26.1.11 (captive portal templates) and two on 25.7.11.
 
+## Update 2026-12-16 (generator 0.29.0)
+
+- Templates of the captive portal: one action adds and updates, the id is a key of
+  the body (`internal/controller/bodyid.go`). Operations get `id_field`, `needs`
+  and `replaces`, `answer` gets `error`. A service controller without a model of
+  its own has the model of its service; that types the same list on 26.1 and 25.7.
+- API keys (`internal/controller/issued.go`): the add is an action of the user's
+  controller, the entries belong to a model that only shows them. The generator
+  follows both to the field that holds the keys. Operations get `takes`, `returns`
+  and `once`. The operation ids of the OpenAPI documents stay as they were.
+- The contract test tries what a consumer would stumble over: adding an existing
+  name, an update without the name, an unknown id, a content that is no archive,
+  another user for a key. It creates a user of its own for the key.
+
 ## Evidence
 
 - `TestLegacyItemActions` (real sources of cron, os-freeradius,

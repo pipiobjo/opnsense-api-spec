@@ -28,6 +28,18 @@ type mutant struct {
 // the contract test's verdicts (S4, S8), the version order (S5) and the
 // rule that nothing is guessed (S2).
 var mutants = []mutant{
+	{"a refusal without a reason counts as an answer", "internal/controller/bodyid.go",
+		"if len(says) != 1 {", "if len(says) > 1 {",
+		"./internal/controller/", "^TestBodyID$"},
+	{"an issued entry belongs to whoever the code asks for", "internal/controller/issued.go",
+		"m[3] != \"$\"+a.Params[0].Name ||", "",
+		"./internal/controller/", "^TestIssued$"},
+	{"a second entry of the same name goes unseen", "internal/verify/bodyid.go",
+		"if !slices.Equal(ids, []string{id}) {", "if len(ids) == 0 {",
+		"./internal/verify/", "^TestBodyIDCycle$"},
+	{"an issued answer is not compared with the entry", "internal/verify/bodyid.go",
+		"if wireString(ans[k]) != wireString(writeValue(got[k])) {", "if wireString(ans[k]) == \"\" {",
+		"./internal/verify/", "^TestIssuedCycle$"},
 	{"a get and a set of different fields make one list", "internal/controller/mapped.go",
 		"g.value != s.value ||", "",
 		"./internal/controller/", "^TestMappedList$"},

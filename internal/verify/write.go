@@ -101,6 +101,7 @@ func writeCycles(c *Client, rel *ir.Release, models map[string]*model.Model, pac
 		}
 	}
 	out = append(out, w.mappedCycles(rel, packages)...)
+	out = append(out, w.bodyIDCycles(rel, packages)...)
 	return append(out, w.probes...)
 }
 
@@ -206,6 +207,7 @@ type added struct {
 	notes    []string
 	late     []string          // notes of the cleanups
 	cleanups []func() []string // delete prerequisites, newest first
+	answer   map[string]any    // of the add that made the entry
 	err      *Result           // set when the add failed or was skipped
 }
 
@@ -256,17 +258,41 @@ func (w *writer) add(f *family, extra *need, depth int) *added {
 			return res
 		}
 	}
+	path := f.add.Path
+	if len(f.add.Takes) > 0 {
+		// the firewall makes the entry; only the path says for whom
+		for _, k := range f.add.Computed {
+			delete(body, k)
+			delete(res.chosen, k)
+			delete(res.injected, k)
+		}
+		var ok bool
+		if path, ok = issuedPath(f.add, body); !ok {
+			r.Status, r.Findings = StatusSkipped, []string{"no value for " + strings.Join(f.add.Takes, ", ")}
+			res.err = r
+			return res
+		}
+	}
 	for round := 0; ; round++ {
-		code, v, raw, err = c.do("POST", f.add.Path, f.add.Request(wireBody(f.entry, body)))
+		request := map[string]any{}
+		if len(f.add.Takes) == 0 {
+			request = f.add.Request(wireBody(f.entry, body))
+		}
+		code, v, raw, err = c.do("POST", path, request)
 		if err != nil || code != 200 {
 			res.err = fail(r, code, raw, err)
 			return res
 		}
 		if round == 0 && depth == 0 {
-			c.schema(f.add, "POST", f.add.Path, v)
+			template := f.add.Path
+			for _, p := range f.add.Params {
+				template += "/{" + p.Name + "}"
+			}
+			c.schema(f.add, "POST", template, v)
 		}
 		out, _ := v.(map[string]any)
 		saved, _ := f.add.Answer.Judge(out)
+		res.answer = out
 		if id, _ := out["uuid"].(string); saved && id != "" {
 			res.uuid, res.body = id, body
 			return res
@@ -446,6 +472,12 @@ func (w *writer) cycle(f *family) *Result {
 		r.Steps = append(r.Steps, "read-back")
 	}
 
+	if len(f.add.Takes) > 0 {
+		if fs := checkIssued(c, f, uuid, a.answer); len(fs) > 0 {
+			r.Findings = append(r.Findings, fs...)
+		}
+	}
+
 	// write-only fields come back empty from get; search may show them
 	fs, shown := checkWriteOnly(c, f, uuid, a)
 	r.Findings = append(r.Findings, fs...)
@@ -543,7 +575,16 @@ func updateStep(c *Client, f *family, uuid string, a *added, r *Result) (field s
 		r.Notes = append(r.Notes, "update not tested (no set endpoint)")
 		return "", false
 	}
-	changes := changeable(f.entry, a.body, a.chosen, f.set)
+	chosen := maps.Clone(a.chosen)
+	if len(f.add.Takes) > 0 {
+		// what the add could not be told is what an update is for
+		for _, k := range f.add.Computed {
+			if !slices.Contains(f.set.Computed, k) {
+				chosen[k] = true
+			}
+		}
+	}
+	changes := changeable(f.entry, a.body, chosen, f.set)
 	if len(changes) == 0 {
 		r.Notes = append(r.Notes, "update not tested (no field to change)")
 		return "", false

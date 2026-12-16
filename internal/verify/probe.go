@@ -478,8 +478,17 @@ func postObject(c *Client, path string, set *ir.Endpoint, root *model.Node, body
 		return a
 	}
 	out, _ := v.(map[string]any)
-	if saved, _ := set.Answer.Judge(out); saved {
+	saved, no := set.Answer.Judge(out)
+	if saved {
 		a.saved = true
+		return a
+	}
+	if no && set.Answer != nil && set.Answer.Error != "" {
+		// the message names no field: it is about what was written
+		a.own = map[string]bool{}
+		for f := range vals {
+			a.own[f] = true
+		}
 		return a
 	}
 	msgs := asMap(out["validations"])
