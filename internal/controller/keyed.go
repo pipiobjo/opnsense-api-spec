@@ -46,9 +46,9 @@ type keyedUse struct {
 var (
 	finderRe = regexp.MustCompile(`function\s+(\w+)\s*\(\s*(\$\w+)\s*\)\s*\{\s*` +
 		`foreach\s*\(\s*\$this((?:\s*->\s*\w+)+?)\s*->\s*iterateItems\s*\(\s*\)\s+as\s+(?:\$\w+\s*=>\s*)?(\$\w+)\s*\)\s*\{\s*` +
-		`if\s*\(\s*(\$\w+)\s*==\s*(\$\w+)\s*->\s*(\w+)\s*\)\s*\{\s*return\s+(\$\w+)\s*;\s*\}\s*\}\s*` +
+		`if\s*\(([^{};]+)\)\s*\{\s*return\s+(\$\w+)\s*;\s*\}\s*\}\s*` +
 		`(\$\w+)\s*=\s*\$this((?:\s*->\s*\w+)+?)\s*->\s*[Aa]dd\s*\(\s*\)\s*;\s*` +
-		`(\$\w+)\s*->\s*(\w+)\s*=\s*(\$\w+)\s*;\s*return\s+(\$\w+)\s*;\s*\}`)
+		`(\$\w+)\s*->\s*(\w+)\s*=\s*(?:\(string\)\s*)?(\$\w+)\s*;\s*return\s+(\$\w+)\s*;\s*\}`)
 	keyedNodeRe   = regexp.MustCompile(`(\$\w+)\s*=\s*(?:\$\w+|\$this->getModel\s*\(\s*\))\s*->\s*(\w+)\s*\(\s*(\$\w+)\s*\)\s*;`)
 	keyedPostRe   = regexp.MustCompile(`(\$\w+)\s*->\s*setNodes\s*\(\s*\$_POST\s*\)\s*;`)
 	keyedSaveRe   = regexp.MustCompile(`\$result\s*=\s*\$this->save\s*\(\s*\)\s*;`)
@@ -64,13 +64,20 @@ var (
 // the field it compares; ok is false for any other code.
 func finder(code, name string) (list, key string, ok bool) {
 	for _, m := range finderRe.FindAllStringSubmatch(php.StripComments(code), -1) {
-		param, each, node := m[2], m[4], m[9]
-		if m[1] == name && m[5] == param && m[6] == each && m[8] == each && m[7] == m[12] &&
-			chainPath(m[3]) == chainPath(m[10]) && m[11] == node && m[13] == param && m[14] == node {
-			return chainPath(m[3]), m[7], true
+		param, each, node, key := m[2], m[4], m[7], m[10]
+		if m[1] == name && compares(m[5], param, each+"->"+key) && m[6] == each &&
+			chainPath(m[3]) == chainPath(m[8]) && m[9] == node && m[11] == param && m[12] == node {
+			return chainPath(m[3]), key, true
 		}
 	}
 	return "", "", false
+}
+
+// compares: the condition is a == b, in either order, with or without casts
+// to string.
+func compares(cond, a, b string) bool {
+	cond = strings.Join(strings.Fields(strings.ReplaceAll(cond, "(string)", "")), "")
+	return cond == a+"=="+b || cond == b+"=="+a
 }
 
 // keyedRow reads the method that builds the rows.
@@ -141,13 +148,14 @@ func keyedUses(cl *Class, code map[string]string, body string) []*keyedUse {
 // resolveKeyed types the actions once the model's class shows which list the
 // finder searches, and by which field.
 func resolveKeyed(cl *Class, appDir string) {
-	if len(cl.keyed) == 0 || cl.ModelClass == "" {
+	if len(cl.keyed)+len(cl.mapped) == 0 || cl.ModelClass == "" {
 		return
 	}
 	src, err := os.ReadFile(filepath.Join(appDir, "models", filepath.FromSlash(strings.ReplaceAll(strings.TrimPrefix(cl.ModelClass, `\`), `\`, "/"))+".php"))
 	if err != nil {
 		return // no such class: the actions stay custom
 	}
+	resolveMapped(cl, string(src))
 	for _, u := range cl.keyed {
 		list, key, ok := finder(string(src), u.finder)
 		if !ok || key != u.key {

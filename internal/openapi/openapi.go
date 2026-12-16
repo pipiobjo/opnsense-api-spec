@@ -294,6 +294,11 @@ func (r *renderer) operation(e *ir.Endpoint, v variant, method string) M {
 		op["requestBody"] = jsonBody(wrap(e.Wrapper, ref(base, "Write", "")))
 		op["responses"] = okJSON(M{"$ref": "#/components/schemas/MutationResult"})
 	case ir.KindItemSearch:
+		if e.Map {
+			op["summary"] = "All entries of " + e.ModelPath + " by their " + e.Key
+			op["responses"] = okJSON(wrap(e.Wrapper, r.mapped(e, base)))
+			break
+		}
 		op["summary"] = "Search entries of " + e.ModelPath
 		if method == "GET" {
 			params = append(params, searchQueryParams()...)
@@ -315,8 +320,10 @@ func (r *renderer) operation(e *ir.Endpoint, v variant, method string) M {
 	case ir.KindItemSet:
 		op["summary"] = "Update an entry of " + e.ModelPath
 		op["requestBody"] = jsonBody(wrap(e.Outer, wrap(e.Wrapper, ref(base, "Write", e.ModelPath))))
-		if e.Key != "" {
-			op["requestBody"] = jsonBody(r.keyedWrite(e, base))
+		if e.Map {
+			op["requestBody"] = jsonBody(wrap(e.Wrapper, r.mapped(e, base)))
+		} else if e.Key != "" {
+			op["requestBody"] = jsonBody(wrap(e.Wrapper, r.keyedWrite(e, base)))
 		}
 		op["responses"] = okJSON(M{"$ref": "#/components/schemas/MutationResult"})
 	case ir.KindItemDel:
@@ -398,6 +405,9 @@ func (r *renderer) keyedWrite(e *ir.Endpoint, base string) M {
 	}
 	s := r.containerSchema(m, entry, base, e.ModelPath, "Write")
 	s["description"] = "The object is the whole body: around it there is no key, and one sent anyway is ignored although the answer says saved. The path names the entry by its " + e.Key + "; do not send that field."
+	if e.Wrapper != "" {
+		s["description"] = "The path names the entry by its " + e.Key + "; do not send that field."
+	}
 	return s
 }
 
@@ -921,4 +931,29 @@ func Refs(doc M) ([]string, map[string]bool) {
 		}
 	}
 	return refs, defined
+}
+
+// mapped is the object of a Map endpoint: the key of an entry -> the entry,
+// or the value of one field.
+func (r *renderer) mapped(e *ir.Endpoint, base string) M {
+	value := M{"type": "string"}
+	if m := r.models[e.Model]; m != nil && m.Find(e.ModelPath) != nil {
+		for _, c := range m.Find(e.ModelPath).Children {
+			if c.Name == e.MapField && e.Kind == ir.KindItemSet {
+				value = r.nodeSchema(m, c, base, e.ModelPath+"."+c.Name, "Write")
+			}
+		}
+	}
+	about := "Keys are the values of " + e.Key + ". The firewall gives them; another key is ignored, although the answer says saved."
+	if e.MapField == "" {
+		// an entry as the controller builds it, not as the model reads
+		value = M{"type": "object", "additionalProperties": M{"type": []string{"string", "null"}}}
+		about = "Keys are the values of " + e.Key + ". An empty value or \"0\" is null, or a value from elsewhere."
+	}
+	// an empty PHP array is a list
+	obj := M{"type": "object", "additionalProperties": value, "description": about}
+	if e.Kind == ir.KindItemSet {
+		return obj
+	}
+	return M{"oneOf": []M{obj, {"type": "array", "maxItems": 0}}}
 }

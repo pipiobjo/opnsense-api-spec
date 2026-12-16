@@ -1,0 +1,81 @@
+= Open work: API description
+:toc:
+
+Working list across sessions. The order is the order of work: everything here
+first, then the client (`opnsense-api-go/todo.adoc`) in one go, then the
+provider. A finished item is ticked with its commit and generator version and
+removed once it is published. Decisions and evidence belong in `docs/adr/`.
+
+Numbers: OPNsense 26.7.11, generator 0.28.0: 322 resources written and read
+back, 1 not confirmed, 2 not tested, 4274 of 4899 fields confirmed.
+
+== Done means
+
+* test and, for a rule that can fail silently, a mutant in `internal/mutation`
+* named in `docs/testing.md`; format described in `docs/capabilities.md`
+* contract test on the VM for 25.7.11, 26.1.11 and 26.7.11 (`tools/parallel.sh`)
+* `tools/ci/gates.sh`; pushed to `dev`; promoted to `main`
+* what a consumer has to learn is added to the client's `todo.adoc`
+
+== 1. Resources without a description
+
+[%interactive]
+* [*] (0.28.0) *Form "map"*: an answer or body that is an object, key of the entry ->
+  entry, or -> value of one field. New operation attributes `map` and
+  `map_field`; needed by the next two.
+* [*] (0.28.0) `ids/settings#fileTags.tag`: `getRulesetproperties` and
+  `setRulesetproperties`, both `{"properties": {name: value}}`, names given by
+  the firewall.
+** An unknown name answers "saved" and stores nothing.
+** `""` clears the value.
+** An invalid value answers with `fileTags.tag.<uuid>.value` in `validations`.
+* [*] (0.28.0) `openvpn/export#servers.server`: read `providers` (server -> entry, enabled
+  servers only), write `storePresets/{vpnid}` under `openvpn_export`.
+** `"0"` reads as `null`; an empty `local_port` reads as the server's port.
+   Without this in the data, a consumer sees a change that never ends.
+** An unknown server is stored too and answers "ok"; nothing can delete it.
+** An unknown field answers "ok" with `changed: false`.
+
+== 2. Resources that are read only so far
+
+[%interactive]
+* [ ] `captiveportal/template#templates.template`: `saveTemplate` adds and
+  updates; `name`, `content` and `uuid` stand directly in the body; answers
+  `{"name": ...}` or `{"error": ...}`. `content` is stripped before it is stored.
+** 26.1 has the same list with another controller; described nowhere yet.
+* [ ] `ids/settings#fileTags.tag` on 25.7.11 and 26.1.11: the core alone offers no
+  property there, so nothing is written. Test it next to a plugin that has one.
+* [ ] os-udpbroadcastrelay on 25.7.11: its list has no described operation there. 25.7
+  is frozen: decide whether it is worth it.
+* [ ] `auth/user_api_key#apikey`: `auth/user/addApiKey/{username}` adds, without a
+  body; the secret is in that answer and nowhere else.
+* [ ] `interfaces/wireless_settings#clone`: needs a wireless card, which the test
+  VM does not have. Say so in the overview instead of "not confirmed".
+
+== 3. What the overview and the gates do not show
+
+[%interactive]
+* [*] (0.28.0) Overview: names the lists of a model without any known operation. Before, such a list
+  was missing without a word.
+* [ ] Gate: a resource or field confirmed for a release must not lose that
+  unnoticed when the generator changes.
+* [ ] `relayd/settings`: 1 of 5 fields confirmed, read "differs". Find out why.
+* [ ] Values judged otherwise than described (for example
+  `interfaces/vip_settings#vip`, `relayd/settings#virtualserver`): for each, fix
+  the rule or name the reason.
+* [ ] The fields not confirmed (625): group them by reason, then work off the
+  groups that a test can reach.
+
+== 4. Activation
+
+[%interactive]
+* [ ] `ids/service/updateRules`: a newly enabled ruleset needs it in addition to
+  `apply`; the data does not link the two.
+* [ ] Contract test of `apply` as a step of its own: so far "written" means
+  stored, not active.
+
+== 5. Publish
+
+[%interactive]
+* [ ] Scheduled run published the final state; release notes of all supported
+  releases carry the overview with the new numbers.

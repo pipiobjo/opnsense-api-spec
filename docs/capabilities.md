@@ -315,7 +315,8 @@ settings action the controller writes itself, the key its code uses
 (`$result['client'] = ...` in os-freeradius, `getPost('zerotier')` in
 os-zerotier). The contract test treats it as data: an answer without it is
 a `mismatch`, whatever gaps the operation has. Operations with
-`key` have no `wrapper`, see [Entries with a fixed key](#entries-with-a-fixed-key).
+`key` can lack a `wrapper`, see [Entries with a fixed key](#entries-with-a-fixed-key);
+for `map` and `map_field` see [Lists read as one object](#lists-read-as-one-object).
 `forced` names
 fields the endpoint sets to a fixed value whatever the request says, and
 `computed` fields it fills itself; a value sent for them is overwritten.
@@ -409,6 +410,41 @@ operations have `key`, the field that names an entry:
 - For rulesets, `apply` activates the stored choice. Downloading the rules of a
   newly enabled ruleset is another action, `ids/service/updateRules`; the data
   does not link the two, and the contract test calls neither.
+
+### Lists read as one object
+
+Two lists with a fixed key are not read entry by entry. An operation with `map`
+has one object for the whole list, under `wrapper` if there is one, whose keys
+are the values of the field in `key`. An empty object can be answered as `[]`.
+
+With `map_field`, each key holds the value of that one field. Properties of the
+IDS rulesets (`ids/settings#fileTags.tag`):
+
+```
+GET  getRulesetproperties  {"properties": {"abuse_ch.token": ""}}
+POST setRulesetproperties  {"properties": {"abuse_ch.token": "..."}}
+```
+
+- The `set` has `map` too: it takes one or more keys in the body and none in
+  the path. Keys not sent keep their value, an empty value clears it.
+- The firewall gives the keys. Another one is ignored, **although the answer is
+  "saved"**: read the list before writing.
+- A refused value is named by the stored entry
+  (`fileTags.tag.<uuid>.value`), not by its key.
+
+Without `map_field`, each key holds an entry. Export presets of the OpenVPN
+servers (`openvpn/export#servers.server`): `search` is `providers`, `set` is
+`storePresets/{vpnid}` with one entry under its `wrapper`.
+
+- All values are plain text, also where the field type elsewhere reads as a
+  select. `adds` (`name`, `mode`) describe the server.
+- The gap `empty-not-shown`: `null` is the empty value, and `"0"` for a
+  yes/no field. An empty `local_port` reads as the port of the server, so what
+  is stored cannot be told from the answer.
+- Only enabled servers are listed. A `set` for a server that does not exist
+  answers "ok" and is stored, but never shown, and nothing can delete it: check
+  that the key is listed before writing.
+- A field the model does not know is ignored and answers "ok".
 
 ### Resources that share data
 
@@ -569,7 +605,8 @@ rather than guess:
   operations (generator 0.23.0), of add and delete (generator 0.24.0); `outer` of add and set (generator
   0.25.0); `rows`, the `read_shape` `rows`, probes of members (`field[].member`)
   and the gap `rows-left` (generator 0.26.0); `key` of operations
-  (generator 0.27.0); from
+  (generator 0.27.0); `map` and `map_field` of operations and the gap
+  `empty-not-shown` (generator 0.28.0); from
   0.13.0 on, `constraints` lists only settings that reach the field's class. With 0.10.0 settings `write` changed from writing back the
   current value to writing a different one; older results of settings
   have `steps` [set, read-back] only.

@@ -186,6 +186,8 @@
         "wrapper": {"type": "string", "description": "key around the object in request and response bodies"},
         "outer": {"type": "string", "description": "additional key around the wrapper: in the response of a get, in the request of an add or set"},
         "key": {"type": "string", "minLength": 1, "description": "the entry is addressed by the value of this field, not by a uuid: the path takes it, search rows carry it. Without wrapper: the object is the whole body of requests and responses. Never send the field itself"},
+        "map": {"type": "boolean", "description": "the answer (of a search) or the body (of a set) is an object, under wrapper if there is one, whose keys are the values of the field in key: each holds the entry, or with map_field the value of that one field. A set with map writes the entries it is sent and takes no key in the path"},
+        "map_field": {"type": "string", "minLength": 1, "description": "with map: each key holds the value of this field instead of an entry"},
         "forced": {"type": "object", "additionalProperties": {"type": "string"}, "description": "fields this endpoint sets to a fixed value whatever the request says"},
         "computed": {"type": "array", "items": {"type": "string"}, "description": "fields this endpoint fills itself"},
         "transformed": {"type": "array", "items": {"type": "string"}, "description": "fields stored in another form than sent (writable; they read back differently)"},

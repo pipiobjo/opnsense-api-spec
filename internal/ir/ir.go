@@ -22,7 +22,7 @@ import (
 // v<GeneratorVersion> (tools/ci/publish.sh).
 const (
 	GeneratorName    = "opnsense-api-spec"
-	GeneratorVersion = "0.27.0"
+	GeneratorVersion = "0.28.0"
 )
 
 // Source says how an endpoint description was derived.
@@ -93,9 +93,15 @@ type Endpoint struct {
 	// connections: uuid, org_uuid); read only, not stored. A field the
 	// action overwrites (a copy's sequence) is a field, not an add.
 	Adds []string `json:"adds,omitempty"`
-	// Key: the field whose value the path takes instead of a uuid. Such an
-	// endpoint has no wrapper: the object is the whole body
+	// Key: the field whose value the path takes instead of a uuid. Without
+	// a wrapper the object is the whole body
 	Key string `json:"key,omitempty"`
+	// Map: the answer (of a search) or the body (of a set) is an object, under
+	// the wrapper if there is one: key of an entry -> the entry, or -> the
+	// value of its field MapField. Such a set writes several entries and
+	// takes no key in the path
+	Map      bool   `json:"map,omitempty"`
+	MapField string `json:"map_field,omitempty"`
 	// Creates: called without the uuid, this item set adds a new entry and
 	// serves as the list's add (WithAdds)
 	Creates bool `json:"creates,omitempty"`
@@ -295,6 +301,21 @@ func markFilled(mdl *model.Model, path string, fields []string) {
 		for _, c := range n.Children {
 			if slices.Contains(fields, c.Name) {
 				c.EmptyFilled = true
+			}
+		}
+	}
+}
+
+// markPlain: the controller builds the entries of the list at path itself, as
+// text, whatever the field type would show (a host name list is no select).
+func markPlain(mdl *model.Model, path string) {
+	if mdl == nil {
+		return
+	}
+	if n := mdl.Find(path); n != nil {
+		for _, c := range n.Children {
+			if c.Kind == model.KindField {
+				c.Shape = model.ShapeString
 			}
 		}
 	}
@@ -519,13 +540,20 @@ func classify(e *Endpoint, c *controller.Controller, a *controller.Action, mdl *
 		e.Kind, e.Source = itemKinds[bc.Func], SourceBaseCall
 		e.ModelPath, e.Wrapper, e.Outer = bc.Path, bc.Key, bc.Outer
 		e.Answer, e.Creates, e.Key = bc.Answer, bc.Creates, bc.KeyField
+		e.Map, e.MapField = bc.Map, bc.MapField
+		if e.Map && e.MapField == "" {
+			markPlain(mdl, bc.Path)
+		}
+		if bc.HidesEmpty {
+			e.Gaps = append(e.Gaps, gap.New(gap.EmptyNotShown, "an empty value or \"0\" reads as null or as a value from elsewhere"))
+		}
 		markFilled(mdl, bc.Path, bc.Fills)
 		if markRows(mdl, bc.Path, bc.Rows) && bc.Func == "setBase" {
 			// the rows are deleted while the entry still names them, which
 			// the base class refuses, and the refusal is dropped
 			e.Gaps = append(e.Gaps, gap.New(gap.RowsLeft, "replacing %s leaves the old entries of %s stored; an entry they refer to can no longer be deleted", bc.Rows.Field, bc.Rows.Items))
 		}
-		if e.Kind == KindItemGet {
+		if e.Kind == KindItemGet || e.Map {
 			e.Adds = notFields(mdl, bc.Path, a.Adds)
 		}
 		for _, o := range bc.Overlay {
@@ -560,6 +588,9 @@ func classify(e *Endpoint, c *controller.Controller, a *controller.Action, mdl *
 			e.Methods = []string{"GET", "POST"}
 			if bc.Legacy && a.ChecksPost && !a.ChecksGet {
 				e.Methods = []string{"POST"}
+			}
+			if e.Map {
+				e.Methods = []string{"GET"}
 			}
 		case KindItemGet:
 			e.Methods = []string{"GET"}

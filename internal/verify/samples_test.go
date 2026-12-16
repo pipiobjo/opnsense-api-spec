@@ -31,7 +31,7 @@ func TestSamples(t *testing.T) {
 		"interfaces/gre_settings": `OPNsense\Interfaces\Gre`, "interfaces/vip_settings": `OPNsense\Interfaces\Vip`,
 		"interfaces/vlan_settings": `OPNsense\Interfaces\Vlan`, "interfaces/vxlan_settings": `OPNsense\Interfaces\VxLan`,
 		"ipsec/key_pairs": `OPNsense\IPsec\IPsec`, "kea/dhcpv4": `OPNsense\Kea\KeaDhcpv4`, "kea/dhcpv6": `OPNsense\Kea\KeaDhcpv6`,
-		"monit/settings": `OPNsense\Monit\Monit`, "openvpn/instances": `OPNsense\OpenVPN\OpenVPN`, "caddy/reverse_proxy": `OPNsense\Caddy\Caddy`,
+		"monit/settings": `OPNsense\Monit\Monit`, "openvpn/instances": `OPNsense\OpenVPN\OpenVPN`, "openvpn/export": `OPNsense\OpenVPN\Export`, "caddy/reverse_proxy": `OPNsense\Caddy\Caddy`,
 		"nginx/settings": `OPNsense\Nginx\Nginx`, "radsecproxy/tls": `OPNsense\RadSecProxy\RadSecProxy`, "beats/settings": `OPNsense\Beats\Filebeat`,
 		"cloudflared/settings": `OPNsense\Cloudflared\Cloudflared`, "helloworld/settings": `OPNsense\HelloWorld\HelloWorld`,
 		"trust/cert": `OPNsense\Trust\Cert`, "zerotier/network": `OPNsense\Zerotier\Zerotier`,

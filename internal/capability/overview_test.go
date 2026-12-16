@@ -177,3 +177,16 @@ func TestOverview(t *testing.T) {
 		t.Error("an unknown release must be an error")
 	}
 }
+
+// A list of the configuration no endpoint names has no resource; it is kept
+// for the overview to mention. One that is only read is a resource.
+func TestUndescribedLists(t *testing.T) {
+	list := func(name string) *model.Node { return &model.Node{Name: name, Kind: model.KindArray} }
+	f := &fragment.Fragment{Models: []*model.Model{{Class: "M", Root: &model.Node{Kind: model.KindContainer, Children: []*model.Node{list("seen"), list("read"), list("hidden")}}}},
+		Endpoints: []*ir.Endpoint{{Kind: ir.KindItemSet, Model: "M", ModelPath: "seen"}, {Kind: ir.KindItemSearch, Model: "M", ModelPath: "read"}}}
+	d := &Doc{}
+	d.noteUndescribed("h", f)
+	if got := d.undescribed["h"]; len(got) != 1 || got[0] != "M hidden" {
+		t.Errorf("got %v, want only the list nothing names", got)
+	}
+}

@@ -116,6 +116,8 @@ type Doc struct {
 	// formOnly: resource -> fragments whose model OPNsense keeps in memory
 	// only: a form, no stored configuration (Overview)
 	formOnly map[string]map[string]bool
+	// undescribed: fragment -> its models' entry lists no endpoint names
+	undescribed map[string][]string
 
 	rawRes map[string]*rawResource
 	rawAct map[string]*rawAction
@@ -176,9 +178,13 @@ type Operation struct {
 	// Outer an additional key around the wrapper in the response (rare).
 	Wrapper string `json:"wrapper,omitempty"`
 	Outer   string `json:"outer,omitempty"`
-	// Key: the path takes the value of this field, not a uuid, and the
-	// object is the whole body: no wrapper
+	// Key: the path takes the value of this field, not a uuid. Without
+	// a wrapper the object is the whole body
 	Key string `json:"key,omitempty"`
+	// Map: the answer or body is an object, key of an entry -> the entry, or
+	// -> the value of the field MapField (ir.Endpoint.Map)
+	Map      bool   `json:"map,omitempty"`
+	MapField string `json:"map_field,omitempty"`
 	// Forced: fields this endpoint sets to a fixed value; Computed: fields
 	// it fills itself. A value sent for them is overwritten.
 	Forced      map[string]string `json:"forced,omitempty"`
@@ -512,6 +518,7 @@ func (d *Doc) add(hash string, f *fragment.Fragment) {
 	for _, m := range f.Models {
 		models[m.Class] = m
 	}
+	d.noteUndescribed(hash, f)
 	// group endpoints per resource; prefer one endpoint per operation
 	groups := map[string][]cand{}
 	kinds := map[string]string{}
@@ -632,6 +639,23 @@ func (d *Doc) add(hash string, f *fragment.Fragment) {
 	}
 }
 
+// noteUndescribed keeps the entry lists no operation writes and no endpoint
+// names at all: they have no resource, so nothing else would mention them.
+func (d *Doc) noteUndescribed(hash string, f *fragment.Fragment) {
+	named := map[string]bool{}
+	for _, e := range f.Endpoints {
+		named[e.Model+" "+e.ModelPath] = true
+	}
+	for _, l := range ir.Unwritten(f.Models, f.Endpoints) {
+		if !named[l] {
+			if d.undescribed == nil {
+				d.undescribed = map[string][]string{}
+			}
+			d.undescribed[hash] = append(d.undescribed[hash], l)
+		}
+	}
+}
+
 // formOnly: the model is the input of a tool or an assistant. An entry list
 // in a model without a place in the configuration is none: the model's own
 // code keeps its entries elsewhere (interface assignments, API keys).
@@ -677,7 +701,7 @@ func better(a, b *ir.Endpoint) bool {
 }
 
 func operation(e *ir.Endpoint) *Operation {
-	return &Operation{Path: e.Path, Methods: e.Methods, Params: params(e), Wrapper: e.Wrapper, Outer: e.Outer, Key: e.Key,
+	return &Operation{Path: e.Path, Methods: e.Methods, Params: params(e), Wrapper: e.Wrapper, Outer: e.Outer, Key: e.Key, Map: e.Map, MapField: e.MapField,
 		Forced: e.Forced, Computed: e.Computed, Transformed: e.Transformed, Adds: e.Adds, Answer: e.Answer,
 		Source: string(e.Source), Gaps: gapCodes(e.Gaps)}
 }

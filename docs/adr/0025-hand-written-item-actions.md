@@ -166,6 +166,18 @@ set on a resource that has add and delete was not checked either.
 - Unwritten lists of 26.7.11: 3 -> 2 (ruleset properties, OpenVPN export
   presets).
 
+## Update 2026-12-16 (generator 0.28.0)
+
+- Ruleset properties and OpenVPN export presets are read as one object, key ->
+  value or key -> entry: operations get `map` and `map_field`
+  (`internal/controller/mapped.go`). As before, only the exact forms count.
+- The export answers an empty value and `"0"` as `null`, or with the server's
+  port: gap `empty-not-shown` on the read. The contract test creates a server,
+  compares what can be told, and leaves the rest uncompared.
+- A preset cannot be deleted, and one for an unknown server is stored unseen.
+- The overview names lists of the configuration that no endpoint is known for.
+  It found one on 26.1.11 (captive portal templates) and two on 25.7.11.
+
 ## Evidence
 
 - `TestLegacyItemActions` (real sources of cron, os-freeradius,

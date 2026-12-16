@@ -100,6 +100,7 @@ func writeCycles(c *Client, rel *ir.Release, models map[string]*model.Model, pac
 				Findings: []string{"not probed: no entry was created (write cycle " + string(r.Status) + ")"}})
 		}
 	}
+	out = append(out, w.mappedCycles(rel, packages)...)
 	return append(out, w.probes...)
 }
 

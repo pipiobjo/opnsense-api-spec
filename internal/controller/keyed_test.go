@@ -13,8 +13,15 @@ import (
 
 func keyedActions(t *testing.T, ctl, mdl string) map[string]string {
 	t.Helper()
+	return keyedIn(t, "IDS/Api/SettingsController.php", ctl, "IDS/IDS.php", mdl, false)
+}
+
+// keyedIn: what the actions of a controller with a key are; mapped: those
+// read or written as one object, and their sets.
+func keyedIn(t *testing.T, ctlFile, ctl, mdlFile, mdl string, mapped bool) map[string]string {
+	t.Helper()
 	dir := t.TempDir()
-	for p, src := range map[string]string{"controllers/OPNsense/IDS/Api/SettingsController.php": ctl, "models/OPNsense/IDS/IDS.php": mdl} {
+	for p, src := range map[string]string{"controllers/OPNsense/" + ctlFile: ctl, "models/OPNsense/" + mdlFile: mdl} {
 		p = filepath.Join(dir, p)
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatal(err)
@@ -30,7 +37,16 @@ func keyedActions(t *testing.T, ctl, mdl string) map[string]string {
 	got := map[string]string{}
 	for _, a := range cs[0].Actions {
 		for _, c := range a.Calls {
-			if c.KeyField != "" {
+			if c.KeyField == "" {
+				continue
+			}
+			of := c.Map || c.Key != ""
+			if mapped && of {
+				got[a.Name] = fmt.Sprintf("%s %s by %s in %q map=%v/%s hides=%v adds=%v %s", c.Func, c.Path, c.KeyField, c.Key, c.Map, c.MapField, c.HidesEmpty, a.Adds, cs[0].ModelClass)
+				if c.Answer != nil {
+					got[a.Name] += " answers " + c.Answer.Saved
+				}
+			} else if !mapped && !of {
 				got[a.Name] = fmt.Sprintf("%s %s by %s legacy=%v key=%q adds=%v", c.Func, c.Path, c.KeyField, c.Legacy, c.Key, a.Adds)
 			}
 		}

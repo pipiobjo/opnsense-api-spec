@@ -458,7 +458,12 @@ type answer struct {
 // postFields writes fields (dotted paths below the wrapper) to path,
 // the set endpoint's (with an id for an entry, whose model node is root).
 func postFields(c *Client, path string, set *ir.Endpoint, root *model.Node, vals map[string]string) answer {
-	code, v, raw, err := c.do("POST", path, set.Request(wireBody(root, setBody(set, vals))))
+	return postObject(c, path, set, root, wireBody(root, setBody(set, vals)), vals)
+}
+
+// postObject is postFields for an object already in the form the set takes.
+func postObject(c *Client, path string, set *ir.Endpoint, root *model.Node, body map[string]any, vals map[string]string) answer {
+	code, v, raw, err := c.do("POST", path, set.Request(body))
 	a := answer{code: code, raw: raw}
 	if f, ok := hasRows(root, vals); ok && rowRefused(code, v) {
 		a.own = map[string]bool{f: true}
@@ -503,6 +508,9 @@ type target struct {
 	// derived, override-not-derived): what it shows is not the stored
 	// value, so accepted values are not compared on read
 	opaqueRead bool
+	// hidesEmpty: an empty value reads as one from elsewhere (gap
+	// empty-not-shown), so it is not compared on read
+	hidesEmpty bool
 }
 
 func settingsTarget(c *Client, get, set *ir.Endpoint) target {
@@ -939,9 +947,9 @@ func (t target) judge(round []Probe, nodes map[string]*model.Node) ([]Probe, str
 	return out, ""
 }
 
-// readBack: readBackProbe, unless the get does not show stored values.
+// readBack: readBackProbe, unless the get does not show the stored value.
 func (t target) readBack(p Probe, n *model.Node, got map[string]any) Probe {
-	if t.opaqueRead {
+	if t.opaqueRead || t.hidesEmpty && p.Accept && p.Value == "" {
 		p.Outcome, p.Unread = OutcomeAgreed, true
 		return p
 	}

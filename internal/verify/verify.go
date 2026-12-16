@@ -111,6 +111,12 @@ func Run(c *Client, rel *ir.Release, packages map[string]bool, write bool) *Repo
 		switch {
 		case e.Kind == ir.KindModelGet:
 			rep.Results = append(rep.Results, c.noted(knownGap(checkModelGet(c, e, models[e.Model]), e)))
+		case e.Kind == ir.KindItemSearch && e.Map:
+			var entry *model.Node
+			if m := models[e.Model]; m != nil {
+				entry = m.Find(e.ModelPath)
+			}
+			rep.Results = append(rep.Results, c.noted(checkMapped(c, e, entry)))
 		case e.Kind == ir.KindItemSearch:
 			rep.Results = append(rep.Results, c.noted(checkSearch(c, e)))
 		case e.Kind == ir.KindItemGet && (len(e.Params) == 0 || e.Params[0].Optional):

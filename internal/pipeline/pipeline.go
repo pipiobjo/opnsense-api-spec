@@ -26,7 +26,6 @@ import (
 	"github.com/pipiobjo/opnsense-api-spec/internal/fragment"
 	"github.com/pipiobjo/opnsense-api-spec/internal/ir"
 	"github.com/pipiobjo/opnsense-api-spec/internal/jsonfile"
-	"github.com/pipiobjo/opnsense-api-spec/internal/model"
 	"github.com/pipiobjo/opnsense-api-spec/internal/openapi"
 	"github.com/pipiobjo/opnsense-api-spec/internal/pkgrepo"
 	"github.com/pipiobjo/opnsense-api-spec/internal/quality"
@@ -680,50 +679,5 @@ func SortedKeys[V any](m map[string]V) []string {
 	return ks
 }
 
-// Unwritten lists the entry lists (ArrayField paths, "<model class>
-// <path>") of the release's models that no derived item add, set or del
-// operation writes, itself or as the rows of a field, sorted. They show where the generator misses a
-// controller's own code (review of 2026-12-12: cron's hand-written setJob
-// and ten plugin controllers went unseen while only counted as custom
-// actions).
-func Unwritten(rel *ir.Release) []string {
-	written := map[string]bool{}
-	for _, e := range rel.Endpoints {
-		switch e.Kind {
-		case ir.KindItemAdd, ir.KindItemSet, ir.KindItemDel:
-			written[e.Model+" "+e.ModelPath] = true
-		}
-	}
-	var out []string
-	for _, m := range rel.Models {
-		if m.Root == nil {
-			continue
-		}
-		var walk func(n *model.Node, path string)
-		walk = func(n *model.Node, path string) {
-			for _, c := range n.Children {
-				p := c.Name
-				if path != "" {
-					p = path + "." + c.Name
-				}
-				switch c.Kind {
-				case model.KindArray:
-					if k := m.Class + " " + p; !written[k] {
-						out = append(out, k)
-					}
-					walk(c, p)
-				case model.KindContainer:
-					walk(c, p)
-				case model.KindField:
-					if c.Rows != nil { // written by the add and set of the list it belongs to
-						written[m.Class+" "+c.Rows.Items] = true
-					}
-				}
-			}
-		}
-		walk(m.Root, "")
-	}
-	out = slices.DeleteFunc(out, func(k string) bool { return written[k] })
-	sort.Strings(out)
-	return out
-}
+// Unwritten: ir.Unwritten of a whole release.
+func Unwritten(rel *ir.Release) []string { return ir.Unwritten(rel.Models, rel.Endpoints) }

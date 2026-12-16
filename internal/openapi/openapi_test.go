@@ -349,3 +349,47 @@ func TestKeyedSchema(t *testing.T) {
 		t.Errorf("body %v", props)
 	}
 }
+
+// TestMappedSchema: a list read or written as one object has its keys as
+// additional properties: a value as the field takes it, or an entry.
+func TestMappedSchema(t *testing.T) {
+	m := &model.Model{Class: `OPNsense\Demo\Mapped`, Root: &model.Node{Kind: model.KindContainer, Children: []*model.Node{
+		{Name: "tag", Kind: model.KindArray, Children: []*model.Node{
+			{Name: "name", Kind: model.KindField, Type: "TextField", BaseType: "TextField", Shape: model.ShapeString, Required: true},
+			{Name: "on", Kind: model.KindField, Type: "BooleanField", BaseType: "BooleanField", Shape: model.ShapeString, Required: true}}}}}}
+	ep := func(action string, kind ir.Kind, method, field, wrapper string) *ir.Endpoint {
+		return &ir.Endpoint{Path: "/api/demo/mapped/" + action, Module: "demo", Controller: "mapped", Action: action, Methods: []string{method},
+			Kind: kind, Source: ir.SourceBaseCall, Model: m.Class, ModelPath: "tag", Key: "name", Map: true, MapField: field, Wrapper: wrapper}
+	}
+	one := ep("store", ir.KindItemSet, "POST", "", "preset")
+	one.Map, one.Params = false, []controller.Param{{Name: "name"}}
+	doc, _ := Render(&ir.Release{Version: "0.0.1", Models: []*model.Model{m}, Endpoints: []*ir.Endpoint{
+		ep("getValues", ir.KindItemSearch, "GET", "on", "props"), ep("setValues", ir.KindItemSet, "POST", "on", "props"),
+		ep("all", ir.KindItemSearch, "GET", "", ""), one}})
+	b, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatal(err)
+	}
+	const body, answer = "requestBody", "responses"
+	at := func(path, method string, more ...string) any {
+		return dig(t, out, append([]string{"paths", "/api/demo/mapped/" + path, method}, more...)...)
+	}
+	if v := at("setValues", "post", body, "content", "application/json", "schema", "properties", "props", "additionalProperties").(map[string]any); v["enum"] == nil && v["$ref"] == nil {
+		t.Errorf("a value is written as the field takes it: %v", v)
+	}
+	if v := at("getValues", "get", answer, "200", "content", "application/json", "schema", "properties", "props", "oneOf").([]any); len(v) != 2 {
+		t.Errorf("values read: %v", v)
+	}
+	entry := at("all", "get", answer, "200", "content", "application/json", "schema", "oneOf").([]any)[0].(map[string]any)["additionalProperties"].(map[string]any)
+	if entry["type"] != "object" {
+		t.Errorf("entries read: %v", entry)
+	}
+	props := at("store/{name}", "post", body, "content", "application/json", "schema", "properties", "preset", "properties").(map[string]any)
+	if len(props) != 1 || props["on"] == nil {
+		t.Errorf("an entry is written under its wrapper, without the key: %v", props)
+	}
+}

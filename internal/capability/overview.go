@@ -87,11 +87,14 @@ func Overview(cat *Catalog, docs map[string]*Doc, release string) (string, error
 	rows := map[string][]row{}
 	count := map[Level]int{}
 	total, confirmed, fields, others := 0, 0, 0, 0
-	var none []string
+	var none, undescribed []string
 	for _, pkg := range slices.Sorted(maps.Keys(comp.Fragments)) {
 		d, hash := docs[pkg], comp.Fragments[pkg]
 		if d == nil {
 			return "", fmt.Errorf("release %s: no document for %s", release, pkg)
+		}
+		for _, l := range d.undescribed[hash] {
+			undescribed = append(undescribed, code(l))
 		}
 		for _, vs := range d.Actions {
 			for _, a := range vs {
@@ -143,6 +146,11 @@ func Overview(cat *Catalog, docs map[string]*Doc, release string) (string, error
 	p("tables: %d further endpoints that are not resources, such as service restarts,", others)
 	p("status and diagnostics.")
 	p("")
+	if len(undescribed) > 0 {
+		p("Not in the tables either, because no operation on them is described yet: the")
+		p("lists %s (model and path).", strings.Join(undescribed, ", "))
+		p("")
+	}
 	for _, pkg := range slices.Sorted(maps.Keys(rows)) {
 		rs := rows[pkg]
 		written, writable := 0, 0

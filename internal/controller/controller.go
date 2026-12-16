@@ -61,6 +61,12 @@ type BaseCall struct {
 	// KeyField: the entry is addressed by the value of this field, not by a
 	// uuid, and the object has no key around it (keyed.go)
 	KeyField string `json:"key_field,omitempty"`
+	// Map: the answer or body is an object, key of an entry -> the entry, or
+	// -> the value of MapField; HidesEmpty: an empty value or "0" is not shown
+	// as such (mapped.go)
+	Map        bool   `json:"map,omitempty"`
+	MapField   string `json:"map_field,omitempty"`
+	HidesEmpty bool   `json:"hides_empty,omitempty"`
 }
 
 // Overlay is one field a helper call forces. Literal values are known;
@@ -132,8 +138,9 @@ type Class struct {
 	HookSets []string `json:"hook_sets,omitempty"`
 	// SaveSets: fields its own save() assigns on every write
 	// ($this->getModel()->general->enabled = ...), as paths of the model
-	SaveSets []string    `json:"save_sets,omitempty"`
-	keyed    []*keyedUse // lists with a fixed key, until the model is read
+	SaveSets []string     `json:"save_sets,omitempty"`
+	keyed    []*keyedUse  // lists with a fixed key, until the model is read
+	mapped   []*mappedUse // the same, read as one object
 }
 
 // Controller is a routable API controller with its effective actions.
@@ -311,6 +318,12 @@ func ParseFile(src, relFile string) []*Class {
 		}
 		markRows(cl, code, body)
 		cl.keyed = keyedUses(cl, code, body)
+		mappedValues(cl, code)
+		if cl.mapped = mappedUses(cl, code, body); len(cl.mapped) > 0 && cl.ModelClass == "" {
+			if m := mapModelRe.FindStringSubmatch(methods(body)["getModel"]); m != nil && m[1] == m[3] {
+				cl.ModelClass = header.Qualify(m[2])
+			}
+		}
 		if cl.ModelClass == "" && hasLegacy(cl) {
 			// a controller without $internalModelClass (os-ftp-proxy)
 			cl.ModelClass = header.Qualify(instantiatedModel(body))
