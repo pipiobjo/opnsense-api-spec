@@ -70,7 +70,7 @@ func checkWriteOnly(c *Client, f *family, uuid string, a *added) (findings, show
 	if f.search == nil {
 		return findings, nil
 	}
-	code, v, _, err = c.do("GET", f.search.Path+"?current=1&rowCount=-1", nil)
+	code, v, _, err = searchAll(c, f.search)
 	if err != nil || code != 200 {
 		return findings, nil // the search is checked on its own
 	}
@@ -106,7 +106,7 @@ func listOrder(c *Client, f *family, uuid string) (bool, []string, []string) {
 		tried++
 		for _, pair := range pairs(candidates(ch, nil), ch.List.Separator) {
 			val := strings.Join(pair, ch.List.Separator)
-			code, v, raw, err := c.do("POST", f.set.Path+"/"+uuid, map[string]any{f.set.Wrapper: setBody(f.set, map[string]string{ch.Name: val})})
+			code, v, raw, err := c.do("POST", f.set.Path+"/"+uuid, f.set.Request(setBody(f.set, map[string]string{ch.Name: val})))
 			if err != nil || code != 200 {
 				return false, []string{fmt.Sprintf("set %s for the list order: HTTP %d %s", ch.Name, code, trunc(raw))}, nil
 			}

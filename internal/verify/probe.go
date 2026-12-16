@@ -452,7 +452,7 @@ type answer struct {
 // postFields writes fields (dotted paths below the wrapper) to path,
 // the set endpoint's (with an id for an entry).
 func postFields(c *Client, path string, set *ir.Endpoint, vals map[string]string) answer {
-	code, v, raw, err := c.do("POST", path, map[string]any{set.Wrapper: setBody(set, vals)})
+	code, v, raw, err := c.do("POST", path, set.Request(setBody(set, vals)))
 	a := answer{code: code, raw: raw}
 	if errors.As(err, &a.nonJSON) {
 		a.err = "answers with " + err.Error()
@@ -474,7 +474,7 @@ func postFields(c *Client, path string, set *ir.Endpoint, vals map[string]string
 	}
 	a.own = map[string]bool{}
 	for k := range msgs {
-		f := strings.TrimPrefix(k, set.Wrapper+".")
+		f := strings.TrimPrefix(k, set.Root()+".")
 		if _, written := vals[f]; written {
 			a.own[f] = true
 		} else {

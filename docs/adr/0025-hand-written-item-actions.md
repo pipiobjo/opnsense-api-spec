@@ -111,6 +111,21 @@ set on a resource that has add and delete was not checked either.
   list is a path parameter), two of os-nginx (written inside another
   entry), and three the system fills.
 
+## Update 2026-12-16 (generator 0.25.0)
+
+- os-relayd has one get, set, del, search and toggle that take the list as
+  their first parameter. The controller checks it against its own closed
+  list of names, so each action is read once per name, on the path with the
+  name in it (`set/host/{uuid}`); the generic paths are no longer listed. The
+  name its code treats apart (`general`) is the settings. Without a check
+  that throws, or with a computed name, nothing is read
+  (`internal/controller/lists.go`).
+- Its requests have two keys around the entry (`{"relayd": {"host": ...}}`):
+  `outer` applies to add and set as well as to get.
+- It keeps `"result": "failed"` after a store and adds `"status": "ok"`:
+  `answer` has no `failed`.
+- Unwritten lists of 26.7.11: 10 -> 5.
+
 ## Evidence
 
 - `TestLegacyItemActions` (real sources of cron, os-freeradius,

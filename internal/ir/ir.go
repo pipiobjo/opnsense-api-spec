@@ -22,7 +22,7 @@ import (
 // v<GeneratorVersion> (tools/ci/publish.sh).
 const (
 	GeneratorName    = "opnsense-api-spec"
-	GeneratorVersion = "0.24.0"
+	GeneratorVersion = "0.25.0"
 )
 
 // Source says how an endpoint description was derived.
@@ -70,7 +70,7 @@ type Endpoint struct {
 	Source     Source             `json:"source"`
 	Model      string             `json:"model,omitempty"`      // model class
 	Wrapper    string             `json:"wrapper,omitempty"`    // JSON root key of request/response
-	Outer      string             `json:"outer,omitempty"`      // extra key around the wrapper in the response
+	Outer      string             `json:"outer,omitempty"`      // extra key around the wrapper: in the response of a get, in the request of an add or set
 	ModelPath  string             `json:"model_path,omitempty"` // item path for item.* kinds
 	Apply      string             `json:"apply,omitempty"`      // endpoint that activates changes
 	// ApplyMore: further actions of the module's service controller that
@@ -209,11 +209,18 @@ func Build(models []*model.Model, ctls []*controller.Controller) []*Endpoint {
 			}
 		}
 		for _, a := range c.Actions {
+			if a.Generic {
+				continue // read once per list instead (controller/lists.go)
+			}
+			path, name := "/api/"+c.Module+"/"+c.Name+"/"+a.Name, a.Name
+			if a.Sub != "" {
+				path, name = path+"/"+a.Sub, name+"_"+a.Sub
+			}
 			e := &Endpoint{
-				Path:       "/api/" + c.Module + "/" + c.Name + "/" + a.Name,
+				Path:       path,
 				Module:     c.Module,
 				Controller: c.Name,
-				Action:     a.Name,
+				Action:     name,
 				Params:     a.Params,
 				DeclaredIn: a.DeclaredIn,
 				Package:    c.Package,
@@ -515,6 +522,9 @@ func classify(e *Endpoint, c *controller.Controller, a *controller.Action, mdl *
 		switch e.Kind {
 		case KindItemSearch:
 			e.Methods = []string{"GET", "POST"}
+			if bc.Legacy && a.ChecksPost && !a.ChecksGet {
+				e.Methods = []string{"POST"}
+			}
 		case KindItemGet:
 			e.Methods = []string{"GET"}
 		default:

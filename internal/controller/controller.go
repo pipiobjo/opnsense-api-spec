@@ -33,7 +33,8 @@ type BaseCall struct {
 	Path string `json:"path,omitempty"`
 	Raw  string `json:"raw,omitempty"` // arguments as written when not string literals
 	// Outer is a key the action wraps the helper result in, as in
-	// return array("pac" => $this->getBase(...)); -> {"pac": {"match": ...}}
+	// return array("pac" => $this->getBase(...)); -> {"pac": {"match": ...}}.
+	// For an add or set: the extra key around Key in the request
 	Outer string `json:"outer,omitempty"`
 	// Direct: the action returns the helper result as is (return $this->xBase(...))
 	Direct bool `json:"direct,omitempty"`
@@ -73,7 +74,12 @@ type Overlay struct {
 
 // Action is one public xxxAction method.
 type Action struct {
-	Name        string     `json:"name"` // without the "Action" suffix
+	Name string `json:"name"` // without the "Action" suffix
+	// Sub: the list a generic action serves, as its first parameter names it
+	// (set/host); Generic: the action itself, replaced by one per list
+	// (lists.go)
+	Sub         string     `json:"sub,omitempty"`
+	Generic     bool       `json:"generic,omitempty"`
 	Params      []Param    `json:"params,omitempty"`
 	DeclaredIn  string     `json:"declared_in"`
 	Overrides   string     `json:"overrides,omitempty"` // parent class whose action is overridden
@@ -252,6 +258,7 @@ func ParseFile(src, relFile string) []*Class {
 				cl.ServiceClass = class
 			}
 		}
+		lists := listParam(body)
 		addsBySet := map[string]string{} // add action -> the set action it only calls
 		for _, fm := range funcRe.FindAllStringSubmatchIndex(body, -1) {
 			name := body[fm[2]:fm[3]]
@@ -279,47 +286,15 @@ func ParseFile(src, relFile string) []*Class {
 				continue
 			}
 			fbody := body[fOpen : fClose+1]
-			a.Lines = strings.Count(fbody, "\n") + 1
-			a.setsUUID = answerUUIDRe.MatchString(fbody)
-			a.CallsParent = parentRe.MatchString(fbody)
-			a.ChecksPost = strings.Contains(fbody, "->isPost()")
-			a.ChecksGet = strings.Contains(fbody, "->isGet()")
-			for _, cm := range callRe.FindAllStringSubmatchIndex(fbody, -1) {
-				aOpen := cm[1] - 1
-				aClose := php.Match(fbody, aOpen, '(', ')')
-				if aClose < 0 {
-					continue
-				}
-				bc := baseCall(fbody[cm[2]:cm[3]], php.SplitArgs(fbody[aOpen+1:aClose]), fbody[:cm[0]])
-				if om := outerRe.FindStringSubmatch(fbody[:cm[0]]); om != nil {
-					bc.Outer, bc.Direct = om[1], true
-				} else if returnRe.MatchString(fbody[:cm[0]]) {
-					bc.Direct = true
-				} else if !returnKw.MatchString(fbody) {
-					bc.NoReturn = true
-				}
-				a.Calls = append(a.Calls, bc)
-			}
-			if len(a.Calls) == 0 {
-				if bc, ok := legacyCall(name, a.Params, fbody); ok {
-					if bc.Func == "addBase" || bc.Func == "setBase" {
-						bc.Fills = emptyFills(fbody)
-					}
-					a.Calls = append(a.Calls, bc)
-				}
-			}
-			if strings.HasPrefix(name, "get") {
-				a.Adds = getAdds(fbody)
-			}
-			switch name {
-			case "get":
-				a.RespKey = responseKey(fbody)
-			case "set":
-				a.ReqKey, a.ReqNew = requestKey(fbody)
-				a.Answer = setAnswer(fbody)
-			}
+			a.read(fbody)
 			if m := addsBySetRe.FindStringSubmatch(fbody); m != nil {
 				addsBySet[name] = m[1]
+			}
+			if vs := lists.variants(a, fbody); len(vs) > 0 {
+				a.Generic = true
+				for _, v := range vs {
+					cl.Actions[strings.ToLower(v.Name+"/"+v.Sub)] = v
+				}
 			}
 			cl.Actions[strings.ToLower(name)] = a
 		}
@@ -333,6 +308,50 @@ func ParseFile(src, relFile string) []*Class {
 		out = append(out, cl)
 	}
 	return out
+}
+
+// read fills in what the body of the action shows.
+func (a *Action) read(fbody string) {
+	name := a.Name
+	a.Lines = strings.Count(fbody, "\n") + 1
+	a.setsUUID = answerUUIDRe.MatchString(fbody)
+	a.CallsParent = parentRe.MatchString(fbody)
+	a.ChecksPost = strings.Contains(fbody, "->isPost()")
+	a.ChecksGet = strings.Contains(fbody, "->isGet()")
+	for _, cm := range callRe.FindAllStringSubmatchIndex(fbody, -1) {
+		aOpen := cm[1] - 1
+		aClose := php.Match(fbody, aOpen, '(', ')')
+		if aClose < 0 {
+			continue
+		}
+		bc := baseCall(fbody[cm[2]:cm[3]], php.SplitArgs(fbody[aOpen+1:aClose]), fbody[:cm[0]])
+		if om := outerRe.FindStringSubmatch(fbody[:cm[0]]); om != nil {
+			bc.Outer, bc.Direct = om[1], true
+		} else if returnRe.MatchString(fbody[:cm[0]]) {
+			bc.Direct = true
+		} else if !returnKw.MatchString(fbody) {
+			bc.NoReturn = true
+		}
+		a.Calls = append(a.Calls, bc)
+	}
+	if len(a.Calls) == 0 {
+		if bc, ok := legacyCall(name, a.Params, fbody); ok {
+			if bc.Func == "addBase" || bc.Func == "setBase" {
+				bc.Fills = emptyFills(fbody)
+			}
+			a.Calls = append(a.Calls, bc)
+		}
+	}
+	if strings.HasPrefix(name, "get") {
+		a.Adds = getAdds(fbody)
+	}
+	switch name {
+	case "get":
+		a.RespKey = responseKey(fbody)
+	case "set":
+		a.ReqKey, a.ReqNew = requestKey(fbody)
+		a.Answer = setAnswer(fbody)
+	}
 }
 
 func hasLegacy(cl *Class) bool {
@@ -624,8 +643,13 @@ func Resolve(classes map[string]*Class) []*Controller {
 			}
 			for k, a := range cl.Actions {
 				cp := *a
-				if prev, ok := actions[k]; ok {
+				base, _, _ := strings.Cut(k, "/")
+				if prev, ok := actions[base]; ok {
 					cp.Overrides = prev.DeclaredIn
+					if prev.DeclaredIn == a.DeclaredIn {
+						// the generic action these come from, already merged
+						cp.Overrides = prev.Overrides
+					}
 				}
 				actions[k] = &cp
 			}
@@ -639,7 +663,10 @@ func Resolve(classes map[string]*Class) []*Controller {
 		for _, a := range actions {
 			ctl.Actions = append(ctl.Actions, a)
 		}
-		sort.Slice(ctl.Actions, func(i, j int) bool { return ctl.Actions[i].Name < ctl.Actions[j].Name })
+		sort.Slice(ctl.Actions, func(i, j int) bool {
+			a, b := ctl.Actions[i], ctl.Actions[j]
+			return a.Name < b.Name || a.Name == b.Name && a.Sub < b.Sub
+		})
 		out = append(out, ctl)
 	}
 	sort.Slice(out, func(i, j int) bool {

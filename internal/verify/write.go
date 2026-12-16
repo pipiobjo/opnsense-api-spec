@@ -237,7 +237,7 @@ func (w *writer) add(f *family, extra *need, depth int) *added {
 		writeOnlyValues(f.entry, body, res)
 	}
 	w.applySample(f, tmpl, body, extra, depth, res)
-	prefix := f.add.Wrapper + "."
+	prefix := f.add.Root() + "."
 	related := map[string]bool{}
 	// an add that answers without the new uuid (gap id-not-returned, the
 	// hand-written adds of older controllers): the new entry is the one
@@ -251,7 +251,7 @@ func (w *writer) add(f *family, extra *need, depth int) *added {
 		}
 	}
 	for round := 0; ; round++ {
-		code, v, raw, err = c.do("POST", f.add.Path, map[string]any{f.add.Wrapper: body})
+		code, v, raw, err = c.do("POST", f.add.Path, f.add.Request(body))
 		if err != nil || code != 200 {
 			res.err = fail(r, code, raw, err)
 			return res
@@ -470,7 +470,7 @@ func (w *writer) cycle(f *family) *Result {
 	if code == 500 && strings.Contains(string(raw), "locked") && lookup(body, "lock") == "1" && f.set != nil {
 		// e.g. interface assignments: "Interface locked, unset lock first
 		// before removal"; lock defaults to 1. Clients must unlock first.
-		if c2, v2, _, _ := c.do("POST", f.set.Path+"/"+uuid, map[string]any{f.set.Wrapper: map[string]any{"lock": "0"}}); c2 == 200 {
+		if c2, v2, _, _ := c.do("POST", f.set.Path+"/"+uuid, f.set.Request(map[string]any{"lock": "0"})); c2 == 200 {
 			if res2, _ := v2.(map[string]any); stored(f.set, res2) {
 				r.Notes = append(r.Notes, "delete refused while lock=1 (the default); deleted after setting lock=0")
 				code, v, raw, err = c.do("POST", f.del.Path+"/"+uuid, map[string]any{})
@@ -543,7 +543,7 @@ func updateStep(c *Client, f *family, uuid string, a *added, r *Result) (field s
 	}
 	var rejected string
 	for _, ch := range changes {
-		code, v, raw, err := c.do("POST", f.set.Path+"/"+uuid, map[string]any{f.set.Wrapper: setBody(f.set, map[string]string{ch.field: ch.value})})
+		code, v, raw, err := c.do("POST", f.set.Path+"/"+uuid, f.set.Request(setBody(f.set, map[string]string{ch.field: ch.value})))
 		res := asMap(v)
 		switch {
 		case err != nil || code != 200:
@@ -756,7 +756,7 @@ func searchIDs(c *Client, f *family) map[string]bool {
 	if f.search == nil {
 		return nil
 	}
-	code, v, _, err := c.do("GET", f.search.Path+"?current=1&rowCount=-1", nil)
+	code, v, _, err := searchAll(c, f.search)
 	if err != nil || code != 200 {
 		return nil
 	}
@@ -768,4 +768,20 @@ func searchIDs(c *Client, f *family) map[string]bool {
 		}
 	}
 	return ids
+}
+
+// searchMethod is GET, or POST for a search that takes nothing else.
+func searchMethod(search *ir.Endpoint) string {
+	if slices.Contains(search.Methods, "POST") && !slices.Contains(search.Methods, "GET") {
+		return "POST"
+	}
+	return "GET"
+}
+
+// searchAll asks a list's search for all its rows.
+func searchAll(c *Client, search *ir.Endpoint) (int, any, []byte, error) {
+	if searchMethod(search) == "POST" {
+		return c.do("POST", search.Path, map[string]any{"current": 1, "rowCount": -1})
+	}
+	return c.do("GET", search.Path+"?current=1&rowCount=-1", nil)
 }

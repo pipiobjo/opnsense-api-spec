@@ -186,3 +186,19 @@ func WithAdds(eps []*Endpoint) []*Endpoint {
 	}
 	return out
 }
+
+// Root is the path of keys around the object in an endpoint's bodies.
+func (e *Endpoint) Root() string {
+	if e.Outer != "" {
+		return e.Outer + "." + e.Wrapper
+	}
+	return e.Wrapper
+}
+
+// Request wraps the object an add or set sends in its keys.
+func (e *Endpoint) Request(object any) map[string]any {
+	if e.Outer != "" {
+		return map[string]any{e.Outer: map[string]any{e.Wrapper: object}}
+	}
+	return map[string]any{e.Wrapper: object}
+}

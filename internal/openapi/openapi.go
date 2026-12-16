@@ -307,11 +307,11 @@ func (r *renderer) operation(e *ir.Endpoint, v variant, method string) M {
 		op["responses"] = okJSON(wrap(e.Outer, wrap(e.Wrapper, ref(base, "Read", e.ModelPath))))
 	case ir.KindItemAdd:
 		op["summary"] = "Add an entry to " + e.ModelPath
-		op["requestBody"] = jsonBody(wrap(e.Wrapper, ref(base, "Write", e.ModelPath)))
+		op["requestBody"] = jsonBody(wrap(e.Outer, wrap(e.Wrapper, ref(base, "Write", e.ModelPath))))
 		op["responses"] = okJSON(M{"$ref": "#/components/schemas/MutationResult"})
 	case ir.KindItemSet:
 		op["summary"] = "Update an entry of " + e.ModelPath
-		op["requestBody"] = jsonBody(wrap(e.Wrapper, ref(base, "Write", e.ModelPath)))
+		op["requestBody"] = jsonBody(wrap(e.Outer, wrap(e.Wrapper, ref(base, "Write", e.ModelPath))))
 		op["responses"] = okJSON(M{"$ref": "#/components/schemas/MutationResult"})
 	case ir.KindItemDel:
 		op["summary"] = "Delete an entry of " + e.ModelPath
@@ -340,7 +340,7 @@ func (r *renderer) operation(e *ir.Endpoint, v variant, method string) M {
 				body["content"].(M)["application/json"].(M)["examples"] = M{"accepted-by-test-instance": M{
 					"summary": "Accepted by test instance " + r.ver.Instance + " on " + r.ver.Date +
 						". Values of option and relation fields (interfaces, UUIDs) existed on that instance only.",
-					"value": M{e.Wrapper: res.Sample},
+					"value": e.Request(res.Sample),
 				}}
 			}
 		}

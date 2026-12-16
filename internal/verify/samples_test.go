@@ -140,3 +140,21 @@ func TestSampleSet(t *testing.T) {
 		}
 	}
 }
+
+// An add or set sends the object below both keys where the data names two,
+// and a search that takes only POST is asked with POST.
+func TestRequestKeysAndSearchMethod(t *testing.T) {
+	e := &ir.Endpoint{Outer: "relayd", Wrapper: "host"}
+	inner, _ := e.Request("x")["relayd"].(map[string]any)
+	if inner["host"] != "x" || e.Root() != "relayd.host" {
+		t.Errorf("request %v, root %s", e.Request("x"), e.Root())
+	}
+	if e = (&ir.Endpoint{Wrapper: "host"}); e.Request("x")["host"] != "x" || e.Root() != "host" {
+		t.Errorf("request %v, root %s", e.Request("x"), e.Root())
+	}
+	for want, methods := range map[string][]string{"POST": {"POST"}, "GET": {"GET", "POST"}} {
+		if got := searchMethod(&ir.Endpoint{Methods: methods}); got != want {
+			t.Errorf("%v: %s", methods, got)
+		}
+	}
+}

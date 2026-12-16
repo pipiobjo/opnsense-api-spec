@@ -17,11 +17,12 @@ import (
 
 // Answer is the verdict of a write in its answer: the key that holds it,
 // the value that says the values were stored, and the one that says they
-// were not. An empty Saved: every other value than Failed means stored.
+// were not. An empty Saved: every other value than Failed means stored; an
+// empty Failed: no value says that nothing was stored.
 type Answer struct {
 	Key    string `json:"key"`
 	Saved  string `json:"saved,omitempty"`
-	Failed string `json:"failed"`
+	Failed string `json:"failed,omitempty"`
 }
 
 // Judge reads the verdict of an answer: stored, refused, or neither (an
@@ -34,7 +35,7 @@ func (a *Answer) Judge(resp map[string]any) (saved, refused bool) {
 	switch {
 	case !ok:
 		return false, false
-	case v == a.Failed:
+	case v == a.Failed && v != "":
 		return false, true
 	case v == NotFound:
 		return false, false

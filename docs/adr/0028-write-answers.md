@@ -33,6 +33,9 @@ Since generator 0.24.0 hand-written item actions carry it too
 and answer with the output of the service reload (no `saved`), and deletes
 that answer "saved". Without `answer` an add or set answers "saved", a
 delete "deleted". "not found" never means stored or deleted.
+Where no value says that nothing was stored, `failed` is absent too
+(os-relayd): only `saved` then means something, every other answer is
+unknown unless it has validations.
 
 ## Consequences
 

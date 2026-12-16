@@ -61,6 +61,8 @@ func TestJudge(t *testing.T) {
 		{open, map[string]any{}, false, false},
 		{nil, map[string]any{"result": "saved"}, true, false},
 		{nil, map[string]any{"status": "ok"}, false, false},
+		{&Answer{Key: "status", Saved: "ok"}, map[string]any{"result": "failed", "status": "ok"}, true, false},
+		{&Answer{Key: "status", Saved: "ok"}, map[string]any{"result": "failed"}, false, false},
 		{open, map[string]any{"result": "not found"}, false, false},
 	} {
 		if s, r := tc.a.Judge(tc.resp); s != tc.saved || r != tc.refused {

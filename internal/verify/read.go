@@ -260,13 +260,13 @@ func unexplainedBySubset(r *Result) []string {
 }
 
 func checkSearch(c *Client, e *ir.Endpoint) *Result {
-	r := &Result{Path: e.Path, Method: "GET", Check: CheckShape}
-	code, v, raw, err := c.do("GET", e.Path+"?current=1&rowCount=-1", nil)
+	r := &Result{Path: e.Path, Method: searchMethod(e), Check: CheckShape}
+	code, v, raw, err := searchAll(c, e)
 	if err != nil || code != 200 {
 		return fail(r, code, raw, err)
 	}
 	r.HTTP = code
-	c.schema(e, "GET", e.Path, v)
+	c.schema(e, searchMethod(e), e.Path, v)
 	obj, _ := v.(map[string]any)
 	for _, k := range []string{"rows", "total", "rowCount", "current"} {
 		if _, ok := obj[k]; !ok {

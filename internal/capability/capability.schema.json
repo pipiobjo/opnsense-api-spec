@@ -184,7 +184,7 @@
         "methods": {"$ref": "#/$defs/strings"},
         "params": {"$ref": "#/$defs/strings"},
         "wrapper": {"type": "string", "description": "key around the object in request and response bodies"},
-        "outer": {"type": "string", "description": "additional key around the wrapper in the response"},
+        "outer": {"type": "string", "description": "additional key around the wrapper: in the response of a get, in the request of an add or set"},
         "forced": {"type": "object", "additionalProperties": {"type": "string"}, "description": "fields this endpoint sets to a fixed value whatever the request says"},
         "computed": {"type": "array", "items": {"type": "string"}, "description": "fields this endpoint fills itself"},
         "transformed": {"type": "array", "items": {"type": "string"}, "description": "fields stored in another form than sent (writable; they read back differently)"},
@@ -193,11 +193,11 @@
           "type": "object",
           "description": "how the endpoint says whether it stored (or deleted) the entry, when it does not answer {\"result\": \"saved\"} (delete: \"deleted\")",
           "additionalProperties": false,
-          "required": ["key", "failed"],
+          "required": ["key"],
           "properties": {
             "key": {"type": "string", "description": "key of the answer that holds the verdict"},
             "saved": {"type": "string", "description": "value that says the values were stored; absent: every other value than failed does"},
-            "failed": {"type": "string", "description": "value that says they were not stored"}
+            "failed": {"type": "string", "description": "value that says they were not stored; absent: no value does"}
           }
         },
         "source": {"enum": ["base", "base-call", "signature-only"]},

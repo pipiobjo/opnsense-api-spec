@@ -61,23 +61,32 @@ func chainPath(chain string) string {
 
 // itemKey: the request key every setNodes call of the action takes
 // (requestKey's rule for the argument; the receiver is the entry here, not
-// the model), "" when the code does not show one.
-func itemKey(body string) string {
-	key := ""
+// the model), "" when the code does not show one. outer is the key around
+// it when the code takes the entry out of a larger object
+// (getPost('relayd')['host']).
+func itemKey(body string) (key, outer string) {
 	for _, m := range setNodesRe.FindAllStringSubmatchIndex(body, -1) {
 		open := m[1] - 1
 		cl := php.Match(body, open, '(', ')')
 		if cl < 0 {
-			return ""
+			return "", ""
 		}
-		k, ok := postKey(body, strings.TrimSpace(body[open+1:cl]))
-		if !ok || (key != "" && k != key) {
-			return ""
+		arg := strings.TrimSpace(body[open+1 : cl])
+		k, ok := postKey(body, arg)
+		o := ""
+		if s := subKeyRe.FindStringSubmatch(arg); s != nil {
+			k, o = s[1], k
 		}
-		key = k
+		if !ok || (key != "" && (k != key || o != outer)) {
+			return "", ""
+		}
+		key, outer = k, o
 	}
-	return key
+	return key, outer
 }
+
+// subKeyRe: the one literal subscript of getPost('relayd')['host']
+var subKeyRe = regexp.MustCompile(`\)\s*\[\s*['"](\w+)['"]\s*\]$`)
 
 // legacyCall reads a hand-written item action (see above); ok is false for
 // any other action.
@@ -85,7 +94,9 @@ func legacyCall(name string, params []Param, body string) (BaseCall, bool) {
 	saved := legacySaveRe.MatchString(body) && legacySavedRe.MatchString(body)
 	var own *Answer
 	if !saved {
-		own = reloadAnswer(body)
+		if own = reloadAnswer(body); own == nil {
+			own = statusAnswer(body)
+		}
 	}
 	switch {
 	case strings.HasPrefix(name, "search"):
@@ -97,16 +108,21 @@ func legacyCall(name string, params []Param, body string) (BaseCall, bool) {
 		if ref != nil && ret != nil {
 			return BaseCall{Func: "getBase", Key: ret[1], Path: ref[1], Legacy: true}, true
 		}
+		if set := legacyGetSetRe.FindStringSubmatch(body); ref != nil && set != nil {
+			return BaseCall{Func: "getBase", Key: set[2], Outer: set[1], Path: ref[1], Legacy: true}, true
+		}
 	case strings.HasPrefix(name, "add"):
-		add, key := legacyAddRe.FindStringSubmatch(body), itemKey(body)
+		add := legacyAddRe.FindStringSubmatch(body)
+		key, outer := itemKey(body)
 		if add != nil && key != "" && (saved || own != nil) {
-			return BaseCall{Func: "addBase", Key: key, Path: chainPath(add[1]), Legacy: true, Answer: own,
+			return BaseCall{Func: "addBase", Key: key, Outer: outer, Path: chainPath(add[1]), Legacy: true, Answer: own,
 				NoID: !legacyUUIDRe.MatchString(body)}, true
 		}
 	case strings.HasPrefix(name, "set"):
-		ref, key := legacyRefRe.FindStringSubmatch(body), itemKey(body)
+		ref := legacyRefRe.FindStringSubmatch(body)
+		key, outer := itemKey(body)
 		if ref != nil && key != "" && (saved || own != nil) {
-			bc := BaseCall{Func: "setBase", Key: key, Path: ref[1], Legacy: true, Answer: own}
+			bc := BaseCall{Func: "setBase", Key: key, Outer: outer, Path: ref[1], Legacy: true, Answer: own}
 			// os-tinc: without a uuid the same action adds an entry
 			if add := legacyAddRe.FindStringSubmatch(body); add != nil && chainPath(add[1]) == ref[1] &&
 				len(params) == 1 && params[0].Optional {

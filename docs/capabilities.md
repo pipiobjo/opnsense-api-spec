@@ -273,7 +273,8 @@ A kind a reader does not know must be left to the firewall, not refused.
 `operations` holds one endpoint per operation of a resource. `wrapper`
 is the key around the object in request and response bodies
 (`{"network": {...}}`); `outer`, where present, is one more key around it
-in the response (three os-squid PAC endpoints today). The key is always
+in the response of a get (three os-squid PAC endpoints) or in the request of
+an add or set and the response of a get (os-relayd). The key is always
 derived: the first argument of a generic helper (`addBase('network', ...)`),
 `$internalModelName` for the generic settings `get`/`set`, and for a
 settings action the controller writes itself, the key its code uses
@@ -297,7 +298,8 @@ write says how the endpoint reports success when it is not
 `failed` refused. Without `saved`, every value other than `failed` means
 stored (ZeroTier's settings answer with the output of the service they
 start), except "not found". An `add` may have the path of the `set`: called
-without the uuid it adds an entry (os-tinc). Any other answer is unknown: the values may or may not be stored
+without the uuid it adds an entry (os-tinc). Without `failed`, no value says that nothing was
+stored (os-relayd). Any other answer is unknown: the values may or may not be stored
 ([ADR 0028](adr/0028-write-answers.md)). An overlay kept in
 a variable counts when every use of the variable before the call is an
 assignment with a literal key (the interface controllers' `laggif`,
@@ -508,7 +510,8 @@ rather than guess:
   `limits` (generator 0.15.0); `write` in `limits` (generator 0.16.0);
   `filters` in `relations`, a `sample` for settings, `adds` of get
   operations (generator 0.17.0); `apply_more` (generator 0.18.0); `empty_filled` (generator 0.22.0); `answer` of set
-  operations (generator 0.23.0), of add and delete (generator 0.24.0); from
+  operations (generator 0.23.0), of add and delete (generator 0.24.0); `outer` of add and set (generator
+  0.25.0); from
   0.13.0 on, `constraints` lists only settings that reach the field's class. With 0.10.0 settings `write` changed from writing back the
   current value to writing a different one; older results of settings
   have `steps` [set, read-back] only.
