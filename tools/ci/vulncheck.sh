@@ -30,6 +30,7 @@ GOV=$(cd "$ROOT" && go env GOVERSION)
 out=$(mktemp)
 trap 'rm -f "$out"' EXIT
 
+go_image_pull
 podman run --rm --userns=keep-id --cap-drop=all --security-opt=no-new-privileges --network=slirp4netns \
   -v "$ROOT:/work:ro,Z" -v "$PINS_DIR:/pins:ro,Z" -v sbom-gomod:/gomod:U -w /work \
   -e HOME=/tmp -e GOPATH=/tmp/go -e GOMODCACHE=/gomod -e GOCACHE=/tmp/gocache -e GOFLAGS=-mod=mod \

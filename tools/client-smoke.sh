@@ -32,6 +32,7 @@ if [ "$RUN" = "--run" ]; then
   env=(-e "OPN_URL=$URL" -e "OPN_KEY=$(jq -r .key "$ROOT/.cache/vm/apikey.json")" -e "OPN_SECRET=$(jq -r .secret "$ROOT/.cache/vm/apikey.json")")
 fi
 
+go_image_pull
 podman run --rm --userns=keep-id --cap-drop=all --security-opt=no-new-privileges --network="$net" \
   -v "$ROOT:/work:Z" -v "$PINS_DIR:/pins:ro,Z" -v opnsense-api-spec-gomod:/gomod:U -w /work/test/consumer-go \
   -e HOME=/tmp -e GOPATH=/tmp/go -e GOMODCACHE=/gomod -e GOCACHE=/tmp/gocache -e GOFLAGS=-mod=mod \

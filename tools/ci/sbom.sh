@@ -42,6 +42,7 @@ name=$(basename "$OUT")
 # the repository's .git must be inside the mount for the version
 [ -d "$ROOT/.git" ] || { echo "error: $ROOT/.git is not a directory (a worktree?); the module version comes from git" >&2; exit 1; }
 
+go_image_pull
 podman run --rm --userns=keep-id --cap-drop=all --security-opt=no-new-privileges --network=slirp4netns \
   -v "$ROOT:/work:ro,Z" -v "$PINS_DIR:/pins:ro,Z" -v "$outdir:/out:Z" -v sbom-gomod:/gomod:U -w /work \
   -e GOTOOLCHAIN="$GOV" \

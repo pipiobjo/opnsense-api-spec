@@ -54,6 +54,28 @@ rm "$W/dl.json"
 out=$(run)
 check "unreadable source: fails, not 'up to date'" "$out" "pins.sh exited"
 
+# go_image_pull (tools/pins/versions.sh) with a podman that refuses some sources
+mkdir -p "$T/bin"
+cat > "$T/bin/podman" <<'EOS'
+#!/usr/bin/env bash
+[ "$1" = image ] && exit 1
+echo "$*" >> "$PULL_LOG"
+case "$PULL_OK" in
+  mirror) [[ "$*" == *mirror.gcr.io* ]] ;;
+  anonymous) [[ "$*" == *--authfile* && "$*" == *docker.io* ]] ;;
+  *) false ;;
+esac
+EOS
+chmod +x "$T/bin/podman"
+pull() { : > "$T/pulls"; env PATH="$T/bin:$PATH" PULL_OK="$1" PULL_LOG="$T/pulls" PULL_WAIT=0 bash -euc '. "$1"; go_image_pull; echo "uses $GO_IMAGE"' _ "$HERE/../pins/versions.sh" 2>&1 || echo "pull exited $?"; }
+out=$(pull anonymous)
+check "registry denies the sign-in: pulled without one" "$out" "uses docker.io/library/golang:"
+out=$(pull mirror)
+check "registry down: pulled from the mirror" "$out" "uses mirror.gcr.io/library/golang@sha256:"
+check "every source is asked for the same digest" "$(grep -vcF "$(sed -n 's/^FROM .*@//p' "$HERE/../pins/Dockerfile")" "$T/pulls")" "0"
+out=$(pull none)
+check "no source: fails" "$out" "pull exited 1"
+
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails failed"; exit 1; fi
 echo "all passed"
