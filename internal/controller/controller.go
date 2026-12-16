@@ -56,6 +56,8 @@ type BaseCall struct {
 	Answer *Answer `json:"answer,omitempty"`
 	// Fills: fields the action fills itself when they are stored empty
 	Fills []string `json:"fills,omitempty"`
+	// Rows: a field the action reads or writes as rows of another list
+	Rows *Rows `json:"rows,omitempty"`
 }
 
 // Overlay is one field a helper call forces. Literal values are known;
@@ -260,6 +262,7 @@ func ParseFile(src, relFile string) []*Class {
 		}
 		lists := listParam(body)
 		addsBySet := map[string]string{} // add action -> the set action it only calls
+		code := map[string]string{}      // action -> its body
 		for _, fm := range funcRe.FindAllStringSubmatchIndex(body, -1) {
 			name := body[fm[2]:fm[3]]
 			pOpen := fm[1] - 1
@@ -287,6 +290,7 @@ func ParseFile(src, relFile string) []*Class {
 			}
 			fbody := body[fOpen : fClose+1]
 			a.read(fbody)
+			code[strings.ToLower(name)] = fbody
 			if m := addsBySetRe.FindStringSubmatch(fbody); m != nil {
 				addsBySet[name] = m[1]
 			}
@@ -301,6 +305,7 @@ func ParseFile(src, relFile string) []*Class {
 		for add, set := range addsBySet {
 			delegateAdd(cl.Actions[strings.ToLower(add)], cl.Actions[strings.ToLower(set)])
 		}
+		markRows(cl, code, body)
 		if cl.ModelClass == "" && hasLegacy(cl) {
 			// a controller without $internalModelClass (os-ftp-proxy)
 			cl.ModelClass = header.Qualify(instantiatedModel(body))

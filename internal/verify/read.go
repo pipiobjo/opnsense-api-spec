@@ -134,6 +134,8 @@ func compareNode(n *model.Node, v any, path string, template bool, out *[]shapeD
 			}
 		case model.KindField:
 			switch ch.Shape {
+			case model.ShapeRows:
+				compareRows(ch, val, p, template, out)
 			case model.ShapeSelect:
 				// map, or a JSON array when PHP keys are 0..n-1
 				_, isMap := val.(map[string]any)

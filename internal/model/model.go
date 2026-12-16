@@ -35,6 +35,7 @@ type Shape string
 const (
 	ShapeString  Shape = "string"  // plain string value
 	ShapeSelect  Shape = "select"  // {key: {value, selected}} map (list fields)
+	ShapeRows    Shape = "rows"    // list of objects (Rows)
 	ShapeUnknown Shape = "unknown" // field type could not be resolved
 )
 
@@ -74,7 +75,9 @@ type Node struct {
 	// Relations: the entry lists a ModelRelationField refers to (its keys
 	// are UUIDs of entries there).
 	Relations []Relation `json:"relations,omitempty"`
-	Children  []*Node    `json:"children,omitempty"`
+	// Rows: the value is a list of objects, not the text the type says
+	Rows     *Rows   `json:"rows,omitempty"`
+	Children []*Node `json:"children,omitempty"`
 	// write: the conversion setValue applies (writeRule), moved into
 	// Rules by validation
 	write string
@@ -87,6 +90,30 @@ type Node struct {
 type List struct {
 	Separator string `json:"separator"`
 	Ordered   bool   `json:"ordered"`
+}
+
+// Rows describes a field the controller reads and writes as a list of
+// objects, in the order written: each is stored as an entry of the list
+// Items of the same model, with the members Fields. A member is a plain
+// string in both directions, whatever its own type reads like. Every object
+// carries every member: the controller refuses one without, and applies no
+// default.
+type Rows struct {
+	Items  string  `json:"items"`
+	Fields []*Node `json:"fields"`
+}
+
+// Members: the members as the rows show them: plain strings, read as they
+// are written, without a default.
+func (r *Rows) Members() []*Node {
+	out := make([]*Node, len(r.Fields))
+	for i, f := range r.Fields {
+		m := *f
+		m.Shape, m.Default = ShapeString, nil
+		m.Gaps = slices.DeleteFunc(slices.Clone(f.Gaps), func(g gap.Gap) bool { return g.Code == gap.CustomReadShape })
+		out[i] = &m
+	}
+	return out
 }
 
 // Relation is one target of a ModelRelationField: model class (dotted, as

@@ -25,6 +25,9 @@ func writeValue(v any) any {
 	case string:
 		return t
 	case []any:
+		if text, ok := rowsText(t); ok {
+			return text
+		}
 		var keys []string
 		for i, o := range t {
 			if sel, _ := o.(map[string]any)["selected"].(float64); sel == 1 {
@@ -200,6 +203,7 @@ type added struct {
 	tried    map[string]int  // generated fields -> candidate index
 	runtime  []string        // fields rejected with server defaults
 	notes    []string
+	late     []string          // notes of the cleanups
 	cleanups []func() []string // delete prerequisites, newest first
 	err      *Result           // set when the add failed or was skipped
 }
@@ -237,6 +241,7 @@ func (w *writer) add(f *family, extra *need, depth int) *added {
 		writeOnlyValues(f.entry, body, res)
 	}
 	w.applySample(f, tmpl, body, extra, depth, res)
+	w.rowValues(f, body, depth, res)
 	prefix := f.add.Root() + "."
 	related := map[string]bool{}
 	// an add that answers without the new uuid (gap id-not-returned, the
@@ -251,7 +256,7 @@ func (w *writer) add(f *family, extra *need, depth int) *added {
 		}
 	}
 	for round := 0; ; round++ {
-		code, v, raw, err = c.do("POST", f.add.Path, f.add.Request(body))
+		code, v, raw, err = c.do("POST", f.add.Path, f.add.Request(wireBody(f.entry, body)))
 		if err != nil || code != 200 {
 			res.err = fail(r, code, raw, err)
 			return res
@@ -422,7 +427,7 @@ func (w *writer) cycle(f *family) *Result {
 		}
 	}
 	sort.Strings(r.Generated)
-	r.Sample = a.body
+	r.Sample = wireBody(f.entry, a.body)
 	r.Steps = append(r.Steps, "add")
 	uuid, body := a.uuid, a.body
 
@@ -463,7 +468,7 @@ func (w *writer) cycle(f *family) *Result {
 		if f.entry != nil {
 			listGaps = f.entry.Gaps
 		}
-		w.probes = append(w.probes, c.noted(probeResult(f.set, entryTarget(c, f.get, f.set, uuid), f.entry, f.set.Gaps, w.modelGaps(f.add.Model), listGaps)))
+		w.probes = append(w.probes, c.noted(probeResult(f.set, entryTarget(c, f.get, f.set, uuid, f.entry), f.entry, f.set.Gaps, w.modelGaps(f.add.Model), listGaps)))
 	}
 
 	code, v, raw, err := c.do("POST", f.del.Path+"/"+uuid, map[string]any{})
@@ -489,7 +494,7 @@ func (w *writer) cycle(f *family) *Result {
 				back[k] = s
 			}
 		}
-		if left := restore(entryTarget(c, f.get, f.set, uuid), back); len(left) == 0 {
+		if left := restore(entryTarget(c, f.get, f.set, uuid, f.entry), back); len(left) == 0 {
 			if c3, v3, raw3, err3 := c.do("POST", f.del.Path+"/"+uuid, map[string]any{}); err3 == nil && c3 == 200 && deleted(f.del, asMap(v3)) {
 				r.Notes = append(r.Notes, fmt.Sprintf("delete refused after the entry was changed (%s; the update step changed %s); deleted after writing it back", trunc(raw), changedField))
 				code, v, raw, err = c3, v3, raw3, err3
@@ -512,6 +517,7 @@ func (w *writer) cycle(f *family) *Result {
 		r.Findings = append(r.Findings, cl()...)
 	}
 	a.cleanups = nil
+	r.Notes = append(r.Notes, a.late...)
 	r.Status = status(r.Findings)
 	if setRefused && len(r.Findings) == 1 {
 		// trust/cert: without "action": "manual" a change means to issue
@@ -652,6 +658,9 @@ func getEntry(c *Client, get *ir.Endpoint, uuid string) (map[string]any, error) 
 func sameValue(a, b string) bool {
 	if a == b {
 		return true
+	}
+	if decodeRows(a) != nil {
+		return false // rows keep their order
 	}
 	if !strings.Contains(a, ",") && !strings.Contains(b, ",") {
 		return false

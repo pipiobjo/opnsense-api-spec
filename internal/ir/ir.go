@@ -22,7 +22,7 @@ import (
 // v<GeneratorVersion> (tools/ci/publish.sh).
 const (
 	GeneratorName    = "opnsense-api-spec"
-	GeneratorVersion = "0.25.0"
+	GeneratorVersion = "0.26.0"
 )
 
 // Source says how an endpoint description was derived.
@@ -297,6 +297,34 @@ func markFilled(mdl *model.Model, path string, fields []string) {
 	}
 }
 
+// markRows gives the field of the list at path the shape its controller
+// reads and writes it in, with the members as the list of the rows defines
+// them.
+func markRows(mdl *model.Model, path string, r *controller.Rows) (marked bool) {
+	if mdl == nil || r == nil {
+		return false
+	}
+	list, items := mdl.Find(path), mdl.Find(r.Items)
+	if list == nil || items == nil {
+		return false
+	}
+	rows := &model.Rows{Items: r.Items}
+	for _, c := range items.Children {
+		if c.Kind == model.KindField && slices.Contains(r.Fields, c.Name) {
+			rows.Fields = append(rows.Fields, c)
+		}
+	}
+	if len(rows.Fields) != len(r.Fields) {
+		return false // a member the model does not know
+	}
+	for _, c := range list.Children {
+		if c.Kind == model.KindField && c.Name == r.Field {
+			c.Shape, c.Rows, marked = model.ShapeRows, rows, true
+		}
+	}
+	return marked
+}
+
 func isMutation(k Kind) bool {
 	switch k {
 	case KindModelSet, KindItemAdd, KindItemSet, KindItemDel, KindItemToggle:
@@ -489,6 +517,11 @@ func classify(e *Endpoint, c *controller.Controller, a *controller.Action, mdl *
 		e.ModelPath, e.Wrapper, e.Outer = bc.Path, bc.Key, bc.Outer
 		e.Answer, e.Creates = bc.Answer, bc.Creates
 		markFilled(mdl, bc.Path, bc.Fills)
+		if markRows(mdl, bc.Path, bc.Rows) && bc.Func == "setBase" {
+			// the rows are deleted while the entry still names them, which
+			// the base class refuses, and the refusal is dropped
+			e.Gaps = append(e.Gaps, gap.New(gap.RowsLeft, "replacing %s leaves the old entries of %s stored; an entry they refer to can no longer be deleted", bc.Rows.Field, bc.Rows.Items))
+		}
 		if e.Kind == KindItemGet {
 			e.Adds = notFields(mdl, bc.Path, a.Adds)
 		}

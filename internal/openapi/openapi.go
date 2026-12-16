@@ -591,7 +591,34 @@ func readShapeUncertain(n *model.Node) bool {
 	return gap.Has(n.Gaps, gap.CustomReadShape)
 }
 
+// rowsSchema: a list of objects whose members are plain strings in both
+// directions. The get of the whole model shows the stored text, the uuids
+// of the rows, so a read allows both.
+func rowsSchema(n *model.Node, dir string) M {
+	props := M{}
+	var required []string
+	for _, c := range n.Rows.Members() {
+		props[c.Name] = fieldSchema(c, "Write")
+		required = append(required, c.Name)
+	}
+	rows := M{"type": "array", "items": M{"type": "object", "properties": props, "required": required}}
+	if dir == "Write" {
+		rows["description"] = "Every object carries every member; a missing or invalid one is answered with HTTP 500, not with validation messages."
+		if n.Required {
+			rows["minItems"] = 1
+		}
+	} else {
+		rows = M{"oneOf": []M{rows, {"type": "string"}},
+			"description": "The entry's own get returns the objects; a get of the whole model returns the uuids of the entries of " + n.Rows.Items + " instead."}
+	}
+	rows["x-opnsense-type"], rows["x-opnsense-rows"] = n.Type, n.Rows.Items
+	return rows
+}
+
 func fieldSchema(n *model.Node, dir string) M {
+	if n.Rows != nil {
+		return rowsSchema(n, dir)
+	}
 	s := M{"x-opnsense-type": n.Type}
 	if n.BaseType != "" && n.BaseType != n.Type {
 		s["x-opnsense-base-type"] = n.BaseType

@@ -68,6 +68,13 @@ func describe(n *model.Node) string {
 		}
 		parts = append(parts, "options="+strings.Join(o, "|"))
 	}
+	if n.Rows != nil {
+		var f []string
+		for _, c := range n.Rows.Fields {
+			f = append(f, c.Name)
+		}
+		parts = append(parts, "rows="+n.Rows.Items+"("+strings.Join(f, "|")+")")
+	}
 	return strings.Join(parts, " ")
 }
 

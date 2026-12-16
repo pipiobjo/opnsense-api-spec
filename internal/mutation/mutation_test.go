@@ -28,6 +28,21 @@ type mutant struct {
 // the contract test's verdicts (S4, S8), the version order (S5) and the
 // rule that nothing is guessed (S2).
 var mutants = []mutant{
+	{"rows count although the set does not agree with the get", "internal/controller/rows.go",
+		"!found[bc].equal(found[all[0]])", "found[bc].equal(found[all[0]]) && false",
+		"./internal/controller/", "^TestRows$"},
+	{"an unknown statement in the loop that stores rows is skipped", "internal/controller/rows.go",
+		"			r.Fields = append(r.Fields, m[2])\n			continue\n		}\n		return nil", "			r.Fields = append(r.Fields, m[2])\n		}",
+		"./internal/controller/", "^TestRows$"},
+	{"rows compare as a set", "internal/verify/write.go",
+		"return false // rows keep their order", "_ = a // rows keep their order",
+		"./internal/verify/", "^TestSameValue$"},
+	{"any refused cleanup passes as rows left over", "internal/verify/rows.go",
+		"if len(fs) == 0 || !strings.Contains(fs[0], \".\"+items+\".\") {", "if len(fs) == 0 {",
+		"./internal/verify/", "^TestRowsFaults$"},
+	{"rows left over pass without the gap", "internal/verify/rows.go",
+		"if f.set != nil && gap.Has(f.set.Gaps, gap.RowsLeft) {", "if f.set != nil {",
+		"./internal/verify/", "^TestRowsFaults$"},
 	{"hand-written item actions stay untyped", "internal/controller/controller.go",
 		"	if len(a.Calls) == 0 {\n		if bc, ok := legacyCall(name, a.Params, fbody); ok {",
 		"	if false && len(a.Calls) == 0 {\n		if bc, ok := legacyCall(name, a.Params, fbody); ok {",

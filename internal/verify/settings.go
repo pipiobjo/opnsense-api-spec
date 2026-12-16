@@ -108,7 +108,7 @@ func settingsWriteBack(c *Client, get, set *ir.Endpoint, m *model.Model) *Result
 	// write sends one field; others are the fields of the validation
 	// messages that are not the written one
 	write := func(path, val string) (setAnswer, []string) {
-		a := postFields(c, set.Path, set, map[string]string{path: val})
+		a := postFields(c, set.Path, set, nil, map[string]string{path: val})
 		switch {
 		case a.nonJSON != nil:
 			r.HTTP, r.Status, r.Findings = a.code, StatusSkipped, []string{"set does not save configuration, it answers with " + a.nonJSON.Error()}
@@ -139,7 +139,7 @@ func settingsWriteBack(c *Client, get, set *ir.Endpoint, m *model.Model) *Result
 	var given map[string]string
 	if s := samples[resourceID(set)]; s != nil {
 		given = s.Values
-		if a := postFields(c, set.Path, set, given); !a.saved {
+		if a := postFields(c, set.Path, set, nil, given); !a.saved {
 			r.HTTP, r.Status, r.Findings = a.code, StatusSkipped, []string{"sample not accepted: " + trunc(a.raw)}
 			return r
 		}

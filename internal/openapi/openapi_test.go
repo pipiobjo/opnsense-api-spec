@@ -290,3 +290,37 @@ func TestSetWithoutUUIDAdds(t *testing.T) {
 		}
 	}
 }
+
+// TestRowsSchema: a field that holds objects is a list in requests, every
+// member required and none with a default; a read also allows the UUIDs the
+// get of the whole model shows.
+func TestRowsSchema(t *testing.T) {
+	def := "deny"
+	n := &model.Node{Name: "data", Kind: model.KindField, Type: "TextField", Shape: model.ShapeRows, Required: true,
+		Rows: &model.Rows{Items: "acl_item", Fields: []*model.Node{
+			{Name: "network", Kind: model.KindField, Type: "NetworkField", Shape: model.ShapeString, Required: true},
+			{Name: "action", Kind: model.KindField, Type: "OptionField", BaseType: "BaseListField", Shape: model.ShapeSelect, Required: true,
+				Default: &def, Options: []model.Option{{Value: "deny"}, {Value: "allow"}}}}}}
+	maps := func(s M) map[string]any {
+		b, err := json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out map[string]any
+		if err := json.Unmarshal(b, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	w := maps(fieldSchema(n, "Write"))
+	action := dig(t, w, "items", "properties", "action").(map[string]any)
+	if w["type"] != "array" || w["minItems"] != float64(1) || len(dig(t, w, "items", "required").([]any)) != 2 ||
+		action["type"] != "string" || len(action["enum"].([]any)) != 2 || action["default"] != nil {
+		t.Errorf("write: %v", w)
+	}
+	r := maps(fieldSchema(n, "Read"))
+	either, _ := r["oneOf"].([]any)
+	if len(either) != 2 || either[0].(map[string]any)["type"] != "array" || either[1].(map[string]any)["type"] != "string" {
+		t.Errorf("read: %v", r)
+	}
+}

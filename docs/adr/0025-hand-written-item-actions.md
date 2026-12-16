@@ -109,7 +109,7 @@ set on a resource that has add and delete was not checked either.
   pair) are `empty_filled`, as if the field type did it.
 - Unwritten lists of 26.7.11: 14 -> 10. Left are five of os-relayd (the
   list is a path parameter), two of os-nginx (written inside another
-  entry), and three the system fills.
+  entry), and three that were taken for filled by the system (corrected under 0.26.0).
 
 ## Update 2026-12-16 (generator 0.25.0)
 
@@ -125,6 +125,31 @@ set on a resource that has add and delete was not checked either.
 - It keeps `"result": "failed"` after a store and adds `"status": "ok"`:
   `answer` has no `failed`.
 - Unwritten lists of 26.7.11: 10 -> 5.
+
+## Update 2026-12-16 (generator 0.26.0)
+
+- os-nginx keeps the rules of an access list and the host names of an SNI
+  map in lists of their own. Private methods of its controller turn objects
+  of the request into entries of that list and back
+  (`regenerate_ipacl`, `convert_ipacl_for_client`); the model only shows a text
+  field with a comment that the relation field is broken. The generator reads
+  both methods and gives the field the read shape `rows` with the members the
+  code names, typed as the other list defines them
+  (`internal/controller/rows.go`).
+- The field counts only when every get, add and set of the list names the
+  same members, and every statement of the loop that writes is known. Anything
+  else stays text.
+- Not chosen: the other list as a resource of its own. It has no endpoint.
+- What the code does not show but the firewall does: a member's default is
+  not applied, an invalid member is answered with HTTP 500, and a set leaves
+  the replaced entries behind (gap `rows-left`). A refused set keeps
+  the stored objects.
+- Unwritten lists of 26.7.11: 5 -> 3. An earlier version of this record called
+  them filled by the system; that was wrong, users configure all three: which
+  IDS rulesets are on (`ids/settings/setRuleset/{filename}`), their
+  properties (`setRulesetproperties`) and the OpenVPN export presets
+  (`openvpn/export/storePresets/{vpnid}`). Their entries have a fixed key instead
+  of a UUID and cannot be added or deleted. Not described yet.
 
 ## Evidence
 

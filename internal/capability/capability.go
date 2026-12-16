@@ -191,7 +191,7 @@ type Operation struct {
 
 // Field is one variant of a field.
 type Field struct {
-	In        any    `json:"in"`
+	In        any    `json:"in,omitempty"`
 	Type      string `json:"type"`
 	Base      string `json:"base,omitempty"`
 	ReadShape string `json:"read_shape,omitempty"`
@@ -201,6 +201,8 @@ type Field struct {
 	// List: the value is a list of elements (multiple, AsList, a type
 	// that splits its value on read); nil for single values.
 	List *model.List `json:"list,omitempty"`
+	// Rows: the value is a list of objects (read_shape "rows")
+	Rows *Rows `json:"rows,omitempty"`
 	// ServerSet: the firewall fills the field itself or discards a value
 	// sent; WriteOnly: get returns it empty (search may not); EmptyIgnored:
 	// writing "" does not clear it; EmptyFilled: for "" the firewall
@@ -217,6 +219,14 @@ type Field struct {
 	// Limits: the derived limits of a non-empty value (model.Limits)
 	Limits *model.Limits `json:"limits,omitempty"`
 	Gaps   []string      `json:"gaps,omitempty"`
+}
+
+// Rows is a list of objects as the value of a field: every object has
+// every member of Fields, as a plain string (model.Rows). The variants of a
+// member are those of the field, so a member has no "in" of its own.
+type Rows struct {
+	Items  string            `json:"items"`
+	Fields map[string]*Field `json:"fields"`
 }
 
 // Action is an endpoint that is not a resource operation (service
@@ -734,6 +744,12 @@ func (d *Doc) field(n *model.Node) *Field {
 	if f.Default != nil && *f.Default == "" {
 		f.Default = nil
 	}
+	if n.Rows != nil {
+		f.Rows = &Rows{Items: n.Rows.Items, Fields: map[string]*Field{}}
+		for _, c := range n.Rows.Members() {
+			f.Rows.Fields[c.Name] = d.field(c)
+		}
+	}
 	for k, v := range n.Props {
 		if model.IsUIText(k) {
 			continue
@@ -943,10 +959,11 @@ func (d *Doc) verdicts(ps []verify.Probe) map[string]*Verdicts {
 		if !d.confirmed(p.Forms) {
 			continue // the field's limits are not published: nothing to check them against
 		}
-		v := out[p.Field]
+		field, value := p.Subject()
+		v := out[field]
 		if v == nil {
 			v = &Verdicts{}
-			out[p.Field] = v
+			out[field] = v
 		}
 		for _, k := range p.Offered {
 			if !slices.Contains(v.Offered, k) {
@@ -954,11 +971,11 @@ func (d *Doc) verdicts(ps []verify.Probe) map[string]*Verdicts {
 			}
 		}
 		if p.Accepted() {
-			if !slices.Contains(v.Accepted, p.Value) {
-				v.Accepted = append(v.Accepted, p.Value)
+			if !slices.Contains(v.Accepted, value) {
+				v.Accepted = append(v.Accepted, value)
 			}
-		} else if !slices.Contains(v.Rejected, p.Value) {
-			v.Rejected = append(v.Rejected, p.Value)
+		} else if !slices.Contains(v.Rejected, value) {
+			v.Rejected = append(v.Rejected, value)
 		}
 	}
 	if len(out) == 0 {

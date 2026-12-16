@@ -36,6 +36,7 @@ const (
 	MethodUnknown         Code = "http-method-unknown"      // HTTP method not derivable
 	CustomAction          Code = "custom-action"            // request and response not derived
 	IDNotReturned         Code = "id-not-returned"          // an add answers "saved" without the new entry's uuid
+	RowsLeft              Code = "rows-left"                // a set of a rows field leaves the replaced rows stored
 )
 
 // Field-level codes.

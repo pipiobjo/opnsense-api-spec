@@ -1,4 +1,3 @@
-| `empty_filled` | for the empty value the firewall stores a value of its own (the type's `setValue` or the controller makes one up: OpenVPN's `vpnid` gets the next free number, a tinc network its key pair). Such a field may be left out or empty even when it is `required`. Reading it returns the value the firewall chose; writing the empty value again can choose another one, so a consumer sends the value it read |
 # Capability data (format 1)
 
 Status: accepted (2026-11-15). The format is the contract between this
@@ -207,12 +206,14 @@ documents keep them.
 |---|---|
 | `type` | field class as written in the model XML (`OptionField`, `NetworkField`, a plugin's own class) |
 | `base` | the core base class it resolves to; decides validation and shape |
-| `read_shape` | `string`, or `select` (a read returns `{key: {value, selected}}`, a write takes the keys joined by the list separator); `unknown` when the class could not be resolved |
+| `read_shape` | `string`, or `select` (a read returns `{key: {value, selected}}`, a write takes the keys joined by the list separator); `rows`, a JSON list of objects in both directions; `unknown` when the class could not be resolved |
 | `multiple`, `required`, `volatile` | as in the model; `volatile` fields are not stored |
 | `list` | the value is a list of elements (see [List fields](#list-fields)): `separator` joins the elements on the wire, `ordered` says whether the firewall keeps the order written. Absent for single values |
+| `rows` | with `read_shape` `rows`: the value is a JSON list of objects, see [Lists of objects](#lists-of-objects) |
 | `server_set` | the firewall fills the field itself (base `UniqueIdField`, `AutoNumberField`, `JsonAuditField`) or its type discards every value written (`LegacyLinkField`, whose value comes from the legacy configuration); a value sent has no effect |
 | `write_only` | `get` returns it empty, because the type's `__toString` returns an empty string (`UpdateOnlyTextField`, `ApiKeyField`: passwords, API keys). Not a secrecy guarantee: from OPNsense 26.1.8 on, `search` returns the stored value (a password hash, the API key blob), and a raw API call sees it. A consumer that must hide it drops it from search rows itself |
 | `empty_ignored` | a write of the empty value leaves the stored value unchanged (the type's `setValue` stores only non-empty values; with PHP's `empty()`, `"0"` counts as empty too). Such a field cannot be cleared through the API; a consumer should refuse the attempt instead of reporting success |
+| `empty_filled` | for the empty value the firewall stores a value of its own (the type's `setValue` or the controller makes one up: OpenVPN's `vpnid` gets the next free number, a tinc network its key pair). Such a field may be left out or empty even when it is `required`. Reading it returns the value the firewall chose; writing the empty value again can choose another one, so a consumer sends the value it read |
 | `default` | the model default; absent means empty |
 | `options` | static options from the model. They are the complete list of accepted values only for the core `OptionField` without the gap `options-dynamic`; every other select field accepts what the firewall offers (`limits.offered`) |
 | `relations` | entry lists a relation field points to: `source` is the model class as written in the model, with dots and in any case (`OPNsense.quagga.ospf` for `OPNsense\Quagga\OSPF`; PHP class names are case-insensitive), `items` the list path; `filters`, where the model has them: an entry of the list is offered only when every filter's pattern matches the value of its `field` (preg_match: any match counts) or that value is empty or "0" (OPNsense skips a filter whose value PHP reads as false), `php` as the model writes it, `pattern` the same in Go regexp syntax where Go can express it (not lookaround) |
@@ -222,6 +223,39 @@ documents keep them.
 
 An enum value's availability follows from the variants: an option exists
 in the fragments of the variants that list it.
+
+### Lists of objects
+
+A field with `rows` is written and read as a JSON list of objects, although
+its `type` says text: the controller stores each object as an entry of
+another list of the same model, `items`, and keeps only their UUIDs in the
+field (os-nginx: the rules of an access list, the host names of an SNI map).
+
+```json
+"data": {"type": "TextField", "read_shape": "rows", "required": true, "rows": {
+  "items": "ip_acl_item",
+  "fields": {
+    "network": {"type": "NetworkField", "read_shape": "string", "required": true, "limits": {"...": "..."}},
+    "action": {"type": "OptionField", "read_shape": "string", "required": true, "options": ["..."]}}}}
+```
+
+- `fields` describes the members like fields, without `in`. A member is a
+  plain string in both directions, also when its `type` is a select.
+- Every object carries every member. The controller refuses one without it and
+  applies no default, so a member has no `default` even where the model
+  names one.
+- The firewall keeps the order. A set without the field leaves the objects as
+  they are; a set with it replaces all of them.
+- An invalid member is answered with HTTP 500 and an `errorMessage` that does
+  not name it, not with `validations`. The stored objects stay as they were. A
+  consumer should check members itself before it writes.
+- `search` and the `get` of the whole model show the UUIDs, joined by ",".
+- The gap `rows-left` of a `set`: the replaced objects stay stored in `items`,
+  unused and out of reach of the API. Where a member refers to an entry of
+  another list (an SNI map's `upstream`), that entry can no longer be deleted
+  once an object that named it was replaced (upstream error, seen on
+  os-nginx with 26.7.11: the plugin deletes the old entries while the list
+  still names them, OPNsense refuses that, and the plugin drops the refusal).
 
 ### List fields
 
@@ -511,7 +545,8 @@ rather than guess:
   `filters` in `relations`, a `sample` for settings, `adds` of get
   operations (generator 0.17.0); `apply_more` (generator 0.18.0); `empty_filled` (generator 0.22.0); `answer` of set
   operations (generator 0.23.0), of add and delete (generator 0.24.0); `outer` of add and set (generator
-  0.25.0); from
+  0.25.0); `rows`, the `read_shape` `rows`, probes of members (`field[].member`)
+  and the gap `rows-left` (generator 0.26.0); from
   0.13.0 on, `constraints` lists only settings that reach the field's class. With 0.10.0 settings `write` changed from writing back the
   current value to writing a different one; older results of settings
   have `steps` [set, read-back] only.
@@ -543,7 +578,7 @@ rather than guess:
 | resource `kind` | `settings`, `entries` | closed | (does not occur: a new kind is a new format) |
 | operation names in `api[].operations` | `get`, `set`, `search`, `add`, `del`, `toggle` | open | does not use the operation |
 | operation and action `source` | `base`, `base-call`, `signature-only` | open | treats it as `signature-only`, the least derived |
-| field `read_shape` | `string`, `select`, `unknown` | open | treats it as `unknown` |
+| field `read_shape` | `string`, `select`, `rows`, `unknown` | open | treats it as `unknown` |
 | `limits.format.kind` | `network`, `hostname`, `mac`, `ip-port`, `url`, `port` | open | does not check the value itself; the firewall checks it, as for the gap `validation-unknown` |
 | `limits.format.family` | `ipv4`, `ipv6` | closed | (does not occur) |
 | `limits.format.netmask` | `forbidden`, `allowed`, `required` | closed | (does not occur) |

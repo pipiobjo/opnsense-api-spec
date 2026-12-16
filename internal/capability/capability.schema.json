@@ -211,7 +211,16 @@
         "in": {"$ref": "#/$defs/in"},
         "type": {"type": "string"},
         "base": {"type": "string"},
-        "read_shape": {"enum": ["string", "select", "unknown"]},
+        "read_shape": {"enum": ["string", "select", "unknown", "rows"]},
+        "rows": {
+          "type": "object",
+          "required": ["items", "fields"],
+          "description": "with read_shape rows: the value is a JSON list of objects, in the order written; every object carries every member of fields as a plain string. items: the list of the same model the firewall keeps them in",
+          "properties": {
+            "items": {"type": "string", "minLength": 1},
+            "fields": {"type": "object", "minProperties": 1, "additionalProperties": {"$ref": "#/$defs/rowField"}}
+          }
+        },
         "multiple": {"type": "boolean"},
         "required": {"type": "boolean"},
         "volatile": {"type": "boolean"},
@@ -278,6 +287,30 @@
         "gaps": {"$ref": "#/$defs/gaps"}
       }
     },
+    "rowField": {
+      "type": "object",
+      "description": "a member of the objects of a rows field: a field without in, read_shape always string, and without a default (the firewall applies none)",
+      "required": ["type", "read_shape"],
+      "properties": {
+        "read_shape": {"const": "string"},
+        "type": {"$ref": "#/$defs/field/properties/type"},
+        "base": {"$ref": "#/$defs/field/properties/base"},
+        "multiple": {"$ref": "#/$defs/field/properties/multiple"},
+        "required": {"$ref": "#/$defs/field/properties/required"},
+        "volatile": {"$ref": "#/$defs/field/properties/volatile"},
+        "list": {"$ref": "#/$defs/field/properties/list"},
+        "server_set": {"$ref": "#/$defs/field/properties/server_set"},
+        "write_only": {"$ref": "#/$defs/field/properties/write_only"},
+        "empty_ignored": {"$ref": "#/$defs/field/properties/empty_ignored"},
+        "empty_filled": {"$ref": "#/$defs/field/properties/empty_filled"},
+        "options": {"$ref": "#/$defs/field/properties/options"},
+        "relations": {"$ref": "#/$defs/field/properties/relations"},
+        "constraints": {"$ref": "#/$defs/field/properties/constraints"},
+        "limits": {"$ref": "#/$defs/field/properties/limits"},
+        "gaps": {"$ref": "#/$defs/field/properties/gaps"}
+      },
+      "additionalProperties": false
+    },
     "action": {
       "type": "object",
       "required": ["in", "kind", "methods", "source"],
@@ -311,7 +344,7 @@
         "probe": {"$ref": "#/$defs/status", "description": "status of the field probes (ADR 0017); absent when none ran"},
         "probes": {
           "type": "object",
-          "description": "per field (dotted path in write form): the values the firewall accepted and rejected when written alone to a valid object",
+          "description": "per field (dotted path in write form): the values the firewall accepted and rejected when written alone to a valid object. A rows field: its lists as JSON text; its members as field[].member, each value tried in an otherwise valid object",
           "additionalProperties": {
             "type": "object",
             "properties": {"accepted": {"$ref": "#/$defs/strings"}, "rejected": {"$ref": "#/$defs/strings"}, "offered": {"$ref": "#/$defs/strings"}},

@@ -80,6 +80,9 @@ func TestSameValue(t *testing.T) {
 	if !sameValue("b,a", "a,b") || sameValue("a", "b") || !sameValue("", "") {
 		t.Error("lists compare as sets, scalars exactly")
 	}
+	if sameValue(`[{"a":"1"},{"a":"2"},{"a":"3"},{"a":"4"}]`, `[{"a":"1"},{"a":"3"},{"a":"2"},{"a":"4"}]`) {
+		t.Error("objects keep their order")
+	}
 }
 
 // fakeInstance behaves like an OPNsense entry controller for one entry

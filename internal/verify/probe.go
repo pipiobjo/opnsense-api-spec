@@ -67,6 +67,11 @@ const (
 	// a field no other claim gives an accepted value: the data names no
 	// limit an ordinary text or number would break, so one is accepted
 	ClaimPlain Claim = "plain"
+	// a list of objects (model.Rows): the same objects in another order are
+	// accepted and read back in that order; an object without one of its
+	// members is rejected
+	ClaimOrder  Claim = "order"
+	ClaimMember Claim = "member"
 )
 
 // Outcome of one probe.
@@ -92,6 +97,7 @@ const (
 // Probe is one value written to one field.
 type Probe struct {
 	Field   string  `json:"field"`
+	Member  string  `json:"member,omitempty"` // of a rows field: the member the claim is about
 	Value   string  `json:"value"`
 	Claim   Claim   `json:"claim"`
 	Accept  bool    `json:"accept"`         // the data's prediction
@@ -450,10 +456,14 @@ type answer struct {
 }
 
 // postFields writes fields (dotted paths below the wrapper) to path,
-// the set endpoint's (with an id for an entry).
-func postFields(c *Client, path string, set *ir.Endpoint, vals map[string]string) answer {
-	code, v, raw, err := c.do("POST", path, set.Request(setBody(set, vals)))
+// the set endpoint's (with an id for an entry, whose model node is root).
+func postFields(c *Client, path string, set *ir.Endpoint, root *model.Node, vals map[string]string) answer {
+	code, v, raw, err := c.do("POST", path, set.Request(wireBody(root, setBody(set, vals))))
 	a := answer{code: code, raw: raw}
+	if f, ok := hasRows(root, vals); ok && rowRefused(code, v) {
+		a.own = map[string]bool{f: true}
+		return a
+	}
 	if errors.As(err, &a.nonJSON) {
 		a.err = "answers with " + err.Error()
 		return a
@@ -498,7 +508,7 @@ type target struct {
 func settingsTarget(c *Client, get, set *ir.Endpoint) target {
 	return target{
 		opaqueRead: gap.Has(get.Gaps, gap.OverrideNotDerived),
-		write:      func(vals map[string]string) answer { return postFields(c, set.Path, set, vals) },
+		write:      func(vals map[string]string) answer { return postFields(c, set.Path, set, nil, vals) },
 		read: func() (map[string]any, error) {
 			code, v, raw, err := c.do("GET", get.Path, nil)
 			if err != nil || code != 200 {
@@ -513,10 +523,10 @@ func settingsTarget(c *Client, get, set *ir.Endpoint) target {
 	}
 }
 
-func entryTarget(c *Client, get, set *ir.Endpoint, uuid string) target {
+func entryTarget(c *Client, get, set *ir.Endpoint, uuid string, entry *model.Node) target {
 	return target{
 		opaqueRead: gap.Has(get.Gaps, gap.OverrideNotDerived),
-		write:      func(vals map[string]string) answer { return postFields(c, set.Path+"/"+uuid, set, vals) },
+		write:      func(vals map[string]string) answer { return postFields(c, set.Path+"/"+uuid, set, entry, vals) },
 		read:       func() (map[string]any, error) { return getEntry(c, get, uuid) },
 	}
 }
@@ -604,6 +614,9 @@ func probeRun(t target, fields []probeField) (done []Probe, findings, explained,
 	var order []string
 	for _, f := range fields {
 		ps, up := probes(f.path, f.node, optionKeys(lookup(orig, f.path)))
+		if f.node.Rows != nil {
+			ps, up = rowProbes(f.path, f.node, wireString(lookup(orig, f.path)))
+		}
 		for _, k := range up {
 			unprobed[k]++
 		}
@@ -951,6 +964,10 @@ func readBackProbe(p Probe, n *model.Node, got map[string]any) Probe {
 	switch {
 	case p.Claim == ClaimKeepsEmpty, p.Claim == ClaimFillsEmpty:
 		if s == "" {
+			p.Outcome, p.Read = OutcomeNotReadBack, &s
+		}
+	case n.Rows != nil && p.Value != "":
+		if rowsAsStored(n, p.Value) != s {
 			p.Outcome, p.Read = OutcomeNotReadBack, &s
 		}
 	case !sameValue(n.Limits().Stored(p.Value), s):

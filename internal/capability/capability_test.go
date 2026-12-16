@@ -732,3 +732,30 @@ func TestVerificationPerSeries(t *testing.T) {
 		t.Errorf("tested only on the frozen series: its own result: %s", js(v))
 	}
 }
+
+// The members of a field that holds objects reach the data as plain
+// strings, and the verdicts of their probes are named after them.
+func TestRowsInData(t *testing.T) {
+	def := "deny"
+	n := &model.Node{Name: "data", Kind: model.KindField, Type: "TextField", BaseType: "TextField", Shape: model.ShapeRows, Required: true,
+		Rows: &model.Rows{Items: "acl_item", Fields: []*model.Node{{Name: "action", Kind: model.KindField, Type: "OptionField",
+			BaseType: "BaseListField", Shape: model.ShapeSelect, Required: true, Default: &def, Options: []model.Option{{Value: "deny"}}}}}}
+	f := (&Doc{}).field(n)
+	if f.ReadShape != "rows" || f.Rows == nil || f.Rows.Items != "acl_item" {
+		t.Fatalf("field %s", js(f))
+	}
+	if m := f.Rows.Fields["action"]; m == nil || m.ReadShape != "string" || m.Default != nil || len(m.Options) != 1 || !m.Required || m.In != nil {
+		t.Errorf("member %s", js(m))
+	}
+	v := (&Doc{}).verdicts([]verify.Probe{
+		{Field: "data", Value: "", Claim: verify.ClaimRequired, Outcome: verify.OutcomeAgreed},
+		{Field: "data", Member: "action", Value: `[{"action":"deny","network":"a"}]`, Claim: verify.ClaimOption, Accept: true, Outcome: verify.OutcomeAgreed},
+		{Field: "data", Member: "action", Value: `[{"action":"x","network":"a"}]`, Claim: verify.ClaimComplete, Outcome: verify.OutcomeAgreed},
+		{Field: "data", Member: "action", Value: `[{"network":"a"}]`, Claim: verify.ClaimMember, Outcome: verify.OutcomeAgreed},
+	})
+	m, l := v["data[].action"], v["data"]
+	if len(v) != 2 || m == nil || l == nil || !slices.Equal(m.Accepted, []string{"deny"}) || !slices.Equal(m.Rejected, []string{"x"}) ||
+		!slices.Equal(l.Rejected, []string{"", `[{"network":"a"}]`}) {
+		t.Errorf("verdicts %s", js(v))
+	}
+}

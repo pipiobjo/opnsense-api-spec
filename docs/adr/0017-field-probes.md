@@ -1,6 +1,3 @@
-| the empty value (unless `empty_ignored` or `empty_filled`) |
-   | `empty_filled` | the empty value; a value must be read back | |
-   | text or number without limits (`plain`) | an ordinary value | |
 # 0017: Field probes: every claim about a field is tried on the firewall
 
 Status: accepted 2026-11-27, implemented (generator 0.12.0)
@@ -38,11 +35,14 @@ never tested, and never an undetected error of the data or the client.
    |---|---|---|
    | options (not `options-dynamic`) | every option | a key that is not an option, where the list is complete |
    | `multiple` | two options together | two options together, when not multiple |
-   | `required` | | the empty value (unless `empty_ignored`) |
+   | `required` | | the empty value (unless `empty_ignored` or `empty_filled`) |
+   | `empty_filled` | the empty value; a value must be read back | |
    | not required | the empty value | |
    | boolean | `0`, `1` | `2` |
    | integer, `MinimumValue`, `MaximumValue` | the limits | one below, one above, a non-number |
    | `Mask` | a value matching it | a value not matching it |
+   | text or number without limits (`plain`) | an ordinary value | |
+   | a list of objects (`rows`) | the same objects in another order; every claim about a member, in one object | no object, when required; an object without one of its members |
 
    An accepted value must read back as sent (the existing read-back rule:
    not for `custom-write`, `write_only`, `server_set`).
