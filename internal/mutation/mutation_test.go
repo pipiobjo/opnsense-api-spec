@@ -28,6 +28,9 @@ type mutant struct {
 // the contract test's verdicts (S4, S8), the version order (S5) and the
 // rule that nothing is guessed (S2).
 var mutants = []mutant{
+	{"a section under the name of another counts", "internal/controller/settings.go",
+		"m != nil && m[1] == m[2] {\n\t\treturn m[1]", "m != nil {\n\t\treturn m[1]",
+		"./internal/controller/", "^TestSectionGet$"},
 	{"a lost field goes unseen", "internal/verify/lost.go",
 		"if !hasFields[p][f] && !meant(p, f) {", "if hasFields[p] == nil && !meant(p, f) {",
 		"./internal/verify/", "^TestLost$"},

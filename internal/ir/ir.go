@@ -22,7 +22,7 @@ import (
 // v<GeneratorVersion> (tools/ci/publish.sh).
 const (
 	GeneratorName    = "opnsense-api-spec"
-	GeneratorVersion = "0.30.0"
+	GeneratorVersion = "0.31.0"
 )
 
 // Source says how an endpoint description was derived.
@@ -72,7 +72,10 @@ type Endpoint struct {
 	Wrapper    string             `json:"wrapper,omitempty"`    // JSON root key of request/response
 	Outer      string             `json:"outer,omitempty"`      // extra key around the wrapper: in the response of a get, in the request of an add or set
 	ModelPath  string             `json:"model_path,omitempty"` // item path for item.* kinds
-	Apply      string             `json:"apply,omitempty"`      // endpoint that activates changes
+	// Section: a settings get that answers with this section of the model only,
+	// or a set that takes only it
+	Section string `json:"section,omitempty"`
+	Apply   string `json:"apply,omitempty"` // endpoint that activates changes
 	// ApplyMore: further actions of the module's service controller that
 	// activate changes of this model, called after Apply in this order: one
 	// named after the model ("dnsbl" for Bind's Dnsbl model) or after the
@@ -306,6 +309,24 @@ func ownKey(a *controller.Action, c *controller.Controller) string {
 	return k
 }
 
+// Shown is the part of the model a settings endpoint answers with or takes.
+func (e *Endpoint) Shown(m *model.Model) *model.Node {
+	if m == nil {
+		return nil
+	}
+	if e.Section == "" || m.Root == nil {
+		return m.Root
+	}
+	root := *m.Root
+	root.Children = nil
+	for _, c := range m.Root.Children {
+		if c.Name == e.Section {
+			root.Children = append(root.Children, c)
+		}
+	}
+	return &root
+}
+
 // markFilled notes on the entry fields of the list at path that the
 // firewall stores a value of its own for "": the controller does it, not
 // the field type, but for whoever writes the list it is the same.
@@ -506,7 +527,9 @@ func classify(e *Endpoint, c *controller.Controller, a *controller.Action, mdl *
 				// names it, or it stays unknown
 				e.Source = SourceSignature
 				e.Wrapper = ownKey(a, c)
-				if e.Wrapper == "" {
+				if mdl != nil && e.Wrapper != "" && mdl.Find(a.Section) != nil && a.Section != "" {
+					e.Source, e.Section = SourceBaseCall, a.Section
+				} else if e.Wrapper == "" {
 					e.Gaps = append(e.Gaps, gap.New(gap.OverrideNotDerived, "overrides %sAction without calling the parent; shape and root key not derived", a.Name))
 				} else {
 					e.Gaps = append(e.Gaps, gap.New(gap.OverrideNotDerived, "overrides %sAction without calling the parent; root key %q read from its code, shape not derived", a.Name, e.Wrapper))

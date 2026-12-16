@@ -126,6 +126,9 @@ type Action struct {
 	// wrapper ($result['connection']['uuid'] = ...) (getAdds); the IR
 	// keeps those that are not fields of the model (ir.Endpoint.Adds)
 	Adds []string `json:"adds,omitempty"`
+	// Section: an own get or set action that shows or takes this section of the
+	// model only, under the root key (sectionGet, lists.go)
+	Section string `json:"section,omitempty"`
 	// Answer: how a set action with its own code says that it stored
 	// (answer.go); nil when that is the base class's or not recognised
 	Answer *Answer `json:"answer,omitempty"`
@@ -397,6 +400,9 @@ func (a *Action) read(fbody string) {
 	switch name {
 	case "get":
 		a.RespKey = responseKey(fbody)
+		if a.RespKey != "" {
+			a.Section = sectionGet(fbody)
+		}
 	case "set":
 		a.ReqKey, a.ReqNew = requestKey(fbody)
 		a.Answer = setAnswer(fbody)

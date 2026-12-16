@@ -185,6 +185,8 @@ type Operation struct {
 	// -> the value of the field MapField (ir.Endpoint.Map)
 	Map      bool   `json:"map,omitempty"`
 	MapField string `json:"map_field,omitempty"`
+	// Section: a settings get or set that shows or takes this section only
+	Section string `json:"section,omitempty"`
 	// IDField, Needs: the id of an update is a key of the body, which must have
 	// these keys; Replaces: an add with an existing value of this field updates
 	// that entry. Takes: the parameters of an add without a body are the values
@@ -717,6 +719,7 @@ func operation(e *ir.Endpoint) *Operation {
 	o := &Operation{Path: e.Path, Methods: e.Methods, Params: params(e), Wrapper: e.Wrapper, Outer: e.Outer, Key: e.Key, Map: e.Map, MapField: e.MapField,
 		Forced: e.Forced, Computed: e.Computed, Transformed: e.Transformed, Adds: e.Adds, Answer: e.Answer,
 		Source: string(e.Source), Gaps: gapCodes(e.Gaps),
+		Section: e.Section,
 		IDField: e.IDField, Needs: e.Needs, Takes: e.Takes, Returns: e.Returns, Once: e.Once}
 	if e.Kind == ir.KindItemAdd {
 		o.Replaces = e.Replaces

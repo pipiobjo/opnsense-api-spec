@@ -70,7 +70,8 @@ back, 1 not testable, 4278 of 4899 fields confirmed.
   unnoticed when the generator changes.
 ** It found one: `redirect` of the nginx error pages, unconfirmed since 0.24.0
    because the sample always sent a page content. Fixed.
-* [ ] `relayd/settings`: 1 of 5 fields confirmed, read "differs". Find out why.
+* [*] (0.31.0) `relayd/settings`: 1 of 5 fields confirmed, read "differs": the get shows the
+  section `general` only. New attribute `section`, also for os-stunnel and source NAT.
 * [ ] Values judged otherwise than described (for example
   `interfaces/vip_settings#vip`, `relayd/settings#virtualserver`): for each, fix
   the rule or name the reason.

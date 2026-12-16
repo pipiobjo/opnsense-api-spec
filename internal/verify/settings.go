@@ -53,6 +53,14 @@ func settingsWriteBacks(c *Client, rel *ir.Release, models map[string]*model.Mod
 			continue
 		}
 		m := models[e.Model]
+		if m != nil && g.Section+e.Section != "" {
+			part := *m // what is not shown cannot be read back
+			part.Root = g.Shown(m)
+			if e.Section != "" {
+				part.Root = e.Shown(&part)
+			}
+			m = &part
+		}
 		out = append(out, c.noted(settingsWriteBack(c, g, e, m)))
 		var root *model.Node
 		var mgaps []gap.Gap

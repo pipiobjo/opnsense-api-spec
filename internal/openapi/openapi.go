@@ -289,10 +289,10 @@ func (r *renderer) operation(e *ir.Endpoint, v variant, method string) M {
 	switch kind {
 	case ir.KindModelGet:
 		op["summary"] = "Get all settings of the model"
-		op["responses"] = okJSON(wrap(e.Wrapper, ref(base, "Read", "")))
+		op["responses"] = okJSON(wrap(e.Wrapper, r.settings(e, base, "Read")))
 	case ir.KindModelSet:
 		op["summary"] = "Update settings of the model (partial updates allowed)"
-		op["requestBody"] = jsonBody(wrap(e.Wrapper, ref(base, "Write", "")))
+		op["requestBody"] = jsonBody(wrap(e.Wrapper, r.settings(e, base, "Write")))
 		op["responses"] = okJSON(M{"$ref": "#/components/schemas/MutationResult"})
 	case ir.KindItemSearch:
 		if e.Map {
@@ -399,6 +399,15 @@ func okJSON(schema M) M {
 
 func jsonBody(schema M) M {
 	return M{"required": true, "content": M{"application/json": M{"schema": schema}}}
+}
+
+// settings is the object of a settings get or set: the model, or the one
+// section the action shows or takes.
+func (r *renderer) settings(e *ir.Endpoint, base, dir string) M {
+	if m := r.models[e.Model]; m != nil && e.Section != "" {
+		return r.containerSchema(m, e.Shown(m), base, "", dir)
+	}
+	return ref(base, dir, "")
 }
 
 // keyedWrite is the body of a set whose path takes the key of the entry: the

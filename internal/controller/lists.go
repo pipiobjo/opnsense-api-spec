@@ -105,11 +105,11 @@ func (l *listNames) variants(a *Action, body string) []*Action {
 			continue
 		case a.Name == "get":
 			if m := legacyGetSetRe.FindStringSubmatch(code); m != nil && m[2] == n {
-				v.RespKey = m[1]
+				v.RespKey, v.Section = m[1], n
 			}
 		case a.Name == "set":
 			if key, outer := itemKey(code); key == n {
-				v.ReqKey, v.Answer = outer, statusAnswer(code)
+				v.ReqKey, v.Answer, v.Section = outer, statusAnswer(code), n
 			}
 		}
 		if v.RespKey+v.ReqKey != "" {

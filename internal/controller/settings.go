@@ -227,3 +227,19 @@ func modelVar(body string, recv []string) (string, bool) {
 	}
 	return m[1], true
 }
+
+// sectionGetRe: the whole body of a get action that answers with one section
+// of the model under the root key, in two spellings:
+//
+//	return [self::$internalModelName => ['general' => $this->getModel()->general->getNodes()]];
+//	$result = array(); $result[static::$internalModelName] = ["general" => $this->getModel()->general->getNodes()]; return $result;
+var sectionGetRe = ws(`^\{ (?:return \[ [\w:$'"]+ =>|(?:\$\w+ = (?:array \( \)|\[ \]) ; )?\$\w+ \[ [\w:$'"]+ \] =) ` +
+	`\[ ['"](\w+)['"] => \$this->getModel \( \) -> (\w+) -> getNodes \( \) ,? \] (?:,? \] ; |; return \$\w+ ; )\}$`)
+
+// sectionGet is the section such an action answers with, "" for other code.
+func sectionGet(body string) string {
+	if m := sectionGetRe.FindStringSubmatch(body); m != nil && m[1] == m[2] {
+		return m[1]
+	}
+	return ""
+}

@@ -319,7 +319,9 @@ a `mismatch`, whatever gaps the operation has. Operations with
 for `map` and `map_field` see [Lists read as one object](#lists-read-as-one-object).
 For `id_field`, `needs`, `replaces`, `takes`, `returns` and `once` see
 [Adds and updates of their own form](#adds-and-updates-of-their-own-form).
-`forced` names
+`section` of a settings `get` or `set`: the endpoint shows or takes only this
+section of the model, still under the `wrapper` (os-relayd, os-stunnel, source NAT:
+`general`). `forced` names
 fields the endpoint sets to a fixed value whatever the request says, and
 `computed` fields it fills itself; a value sent for them is overwritten.
 Examples: the bind endpoints `addPrimaryDomain`/`addForwardDomain` force

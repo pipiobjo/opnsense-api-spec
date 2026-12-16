@@ -201,7 +201,7 @@ func checkModelGet(c *Client, e *ir.Endpoint, m *model.Model) *Result {
 		r.Status, r.Findings = StatusSkipped, []string{"model unknown"}
 		return r
 	}
-	compareNode(m.Root, inner, "", false, &r.diffs)
+	compareNode(e.Shown(m), inner, "", false, &r.diffs)
 	r.Findings, r.Notes = messages(r.diffs)
 	r.Status = status(r.Findings)
 	return r

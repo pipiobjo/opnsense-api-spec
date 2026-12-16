@@ -188,6 +188,7 @@
         "key": {"type": "string", "minLength": 1, "description": "the entry is addressed by the value of this field, not by a uuid: the path takes it, search rows carry it. Without wrapper: the object is the whole body of requests and responses. Never send the field itself"},
         "map": {"type": "boolean", "description": "the answer (of a search) or the body (of a set) is an object, under wrapper if there is one, whose keys are the values of the field in key: each holds the entry, or with map_field the value of that one field. A set with map writes the entries it is sent and takes no key in the path"},
         "map_field": {"type": "string", "minLength": 1, "description": "with map: each key holds the value of this field instead of an entry"},
+        "section": {"type": "string", "minLength": 1, "description": "a settings get that answers with this section of the model only, or a set that takes only it; fields outside it cannot be read (written) here"},
         "id_field": {"type": "string", "minLength": 1, "description": "an update takes the uuid as this key of the body, next to the fields, and none in the path"},
         "needs": {"$ref": "#/$defs/strings", "description": "fields every body of this update must have; without one nothing is stored. Send the stored value when it stays"},
         "replaces": {"type": "string", "minLength": 1, "description": "adding an entry whose value of this field exists updates that entry, without a word: search for it first"},
