@@ -4,7 +4,9 @@
 package capability
 
 import (
+	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/pipiobjo/opnsense-api-spec/internal/ir"
@@ -44,5 +46,22 @@ func TestUnconfirmedList(t *testing.T) {
 			t.Errorf("%+v: incomplete, or twice", e)
 		}
 		seen[e.Resource+" "+e.Field] = true
+	}
+}
+
+// The overview names them by reason.
+func TestUnconfirmedInOverview(t *testing.T) {
+	var out []string
+	p := func(format string, a ...any) { out = append(out, fmt.Sprintf(format, a...)) }
+	writeUnconfirmed(p, map[string][]row{"p": {{id: "a/b", unconfirmed: map[string]string{"x": "no card", "w": "no card", "y": "no account"}}, {id: "c/d"}}})
+	text := strings.Join(out, "\n")
+	for _, want := range []string{"3 settings", "- **no card**\n  - `a/b`: w, x", "- **no account**\n  - `a/b`: y"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in\n%s", want, text)
+		}
+	}
+	out = nil
+	if writeUnconfirmed(p, map[string][]row{"p": {{id: "c/d"}}}); out != nil {
+		t.Errorf("nothing to name: %q", out)
 	}
 }

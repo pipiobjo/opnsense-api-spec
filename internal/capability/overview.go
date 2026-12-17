@@ -57,15 +57,17 @@ var levels = []struct {
 
 // row is one resource in the overview.
 type row struct {
-	id, kind   string
-	level      Level
-	read       verify.Status
-	confirmed  int // writable fields that held a value and read it back
-	writable   int // fields that are settings
-	readOnly   int // fields that only show what the firewall determines
-	fields     int
-	note       string
-	activation activation
+	id, kind  string
+	level     Level
+	read      verify.Status
+	confirmed int // writable fields that held a value and read it back
+	writable  int // fields that are settings
+	readOnly  int // fields that only show what the firewall determines
+	// unconfirmed: the settings without a confirmation, and why
+	unconfirmed map[string]string
+	fields      int
+	note        string
+	activation  activation
 }
 
 // activation is what the contract test saw of a resource's activation.
@@ -183,6 +185,7 @@ func Overview(cat *Catalog, docs map[string]*Doc, release string) (string, error
 		p("lists %s (model and path).", strings.Join(undescribed, ", "))
 		p("")
 	}
+	writeUnconfirmed(p, rows)
 	for _, pkg := range slices.Sorted(maps.Keys(rows)) {
 		rs := rows[pkg]
 		written, writable := 0, 0
@@ -269,6 +272,41 @@ func activationOf(res *Resource, v *ResVerify, hash string) activation {
 	return activationAnswered
 }
 
+// writeUnconfirmed lists every setting that was tested and not confirmed, by
+// reason.
+func writeUnconfirmed(p func(string, ...any), rows map[string][]row) {
+	by := map[string][]string{}
+	n := 0
+	for _, pkg := range slices.Sorted(maps.Keys(rows)) {
+		for _, r := range rows[pkg] {
+			fields := map[string][]string{}
+			for f, why := range r.unconfirmed {
+				fields[why] = append(fields[why], f)
+				n++
+			}
+			for why, fs := range fields {
+				slices.Sort(fs)
+				by[why] = append(by[why], code(r.id)+": "+strings.Join(fs, ", "))
+			}
+		}
+	}
+	if n == 0 {
+		return
+	}
+	p("### Settings that are not confirmed, and why")
+	p("")
+	p("In resources that were tested, %d settings:", n)
+	p("")
+	whys := slices.Sorted(maps.Keys(by))
+	for _, why := range whys {
+		p("- **%s**", why)
+		for _, l := range by[why] {
+			p("  - %s", l)
+		}
+	}
+	p("")
+}
+
 // readOnly: the field shows what the firewall determines and is no setting: it
 // works the value out or gives it itself, or the write endpoint always fills it.
 func readOnly(res *Resource, name string, f *Field, hash string) bool {
@@ -318,6 +356,7 @@ func newRow(id string, res *Resource, hash string, rel *Release, noConfig bool) 
 		}
 	}
 	r.activation = activationOf(res, v, hash)
+	r.unconfirmed = v.Unconfirmed
 	var notes []string
 	switch r.level {
 	case LevelWritten:

@@ -452,6 +452,14 @@ jobs:
       # it was tested (ADR 0027)
       - name: Test overview per release
         run: go run ./cmd/opnsense-api-spec overview
+      # no failure: a release with a new setting is published all the same, and the
+      # data says that it is not confirmed (ADR 0031)
+      - name: Settings neither confirmed nor explained
+        run: |
+          if ! out=$(go run ./cmd/opnsense-api-spec unconfirmed); then
+            echo "::warning::settings neither confirmed nor explained: $(wc -l <<<"$out"), see the summary"
+            { echo "## Settings neither confirmed nor explained"; echo; sed "s/^/- /" <<<"$out"; } >> "$GITHUB_STEP_SUMMARY"
+          fi
       # Reads GitHub (which releases exist, their checksums and asset
       # names; read-only token) and stages what upload will publish. The
       # generator SBOM inside runs in an isolated container without the
