@@ -216,7 +216,7 @@ documents keep them.
 | `numbered` | an entry added without this field gets a number of its own (base `AutoNumberField`: the next free one, or the highest plus a step: the order of firewall rules, WireGuard's `instance`). A number sent is checked against `limits` and stored, on an add and on a set, so a consumer offers the field and takes the firewall's number where none is given. Up to generator 0.33.0 these fields were `server_set`, which was wrong |
 | `write_only` | `get` returns it empty, because the type's `__toString` returns an empty string (`UpdateOnlyTextField`, `ApiKeyField`: passwords, API keys). Not a secrecy guarantee: from OPNsense 26.1.8 on, `search` returns the stored value (a password hash, the API key blob), and a raw API call sees it. A consumer that must hide it drops it from search rows itself |
 | `empty_ignored` | a write of the empty value leaves the stored value unchanged (the type's `setValue` stores only non-empty values; with PHP's `empty()`, `"0"` counts as empty too). Such a field cannot be cleared through the API; a consumer should refuse the attempt instead of reporting success |
-| `empty_filled` | for the empty value the firewall stores a value of its own (the type's `setValue` or the controller makes one up: OpenVPN's `vpnid` gets the next free number, a tinc network its key pair). Such a field may be left out or empty even when it is `required`. Reading it returns the value the firewall chose; writing the empty value again can choose another one, so a consumer sends the value it read |
+| `empty_filled` | for the empty value the firewall stores a value of its own (the type's `setValue` or the controller makes one up: OpenVPN's `vpnid` gets the next free number, a tinc network its key pair). Such a field may be empty even when it is `required`, but it has to be in an add: OpenVPN refuses an instance without `vpnid` ("A value is required") and takes one with an empty one. So send it empty when there is no value. Reading it returns the value the firewall chose; writing the empty value again can choose another one, so a consumer sends the value it read |
 | `default` | the model default; absent means empty |
 | `options` | static options from the model. They are the complete list of accepted values only for the core `OptionField` without the gap `options-dynamic`; every other select field accepts what the firewall offers (`limits.offered`) |
 | `relations` | entry lists a relation field points to: `source` is the model class as written in the model, with dots and in any case (`OPNsense.quagga.ospf` for `OPNsense\Quagga\OSPF`; PHP class names are case-insensitive), `items` the list path; `filters`, where the model has them: an entry of the list is offered only when every filter's pattern matches the value of its `field` (preg_match: any match counts) or that value is empty or "0" (OPNsense skips a filter whose value PHP reads as false), `php` as the model writes it, `pattern` the same in Go regexp syntax where Go can express it (not lookaround) |
@@ -339,7 +339,11 @@ fields the endpoint sets to a fixed value whatever the request says, and
 user's password when one is sent): a value is taken, and can read back changed.
 `needs` of a set names fields **every change must send**, with the stored value when
 they stay: the controller reads them from the request, and without them they are
-lost (a WireGuard peer leaves its instances) or the change is refused. `sends`
+lost (a WireGuard peer leaves its instances) or the change is refused. `joins`
+names fields that go and come as one value under a key of its own: the address of a
+virtual IP is `subnet` and `subnet_bits`, and its endpoints take and show
+`"network": "192.0.2.10/24"`. Join the fields in a request (with the stored value of
+the one that stays: both are in `needs`), split the value that is read. `sends`
 has values every change must send unless the caller means something else
 (`action` `manual`, or a certificate is issued again).
 Examples: the bind endpoints `addPrimaryDomain`/`addForwardDomain` force
@@ -453,6 +457,9 @@ operations have `key`, the field that names an entry:
 - Never send the key field itself: the controller stores it, which renames the
   stored entry, and the ruleset falls back to its default.
 - A `get` of a key no entry has answers `[]`, a `set` answers "failed".
+- A relation to such a list takes the UUID of the stored entry, not its key (a
+  policy's `rulesets`), and only entries that were written once are stored: read what
+  the firewall offers for the field.
 - A consumer that stops managing such an entry cannot delete it; it can only
   write the values it had before, or the defaults.
 - For rulesets, `apply` activates the stored choice. The rules of a newly enabled
@@ -704,7 +711,8 @@ rather than guess:
   `empty-not-shown` (generator 0.28.0); `not_stored` and `numbered`, which replaces a wrong `server_set` (generator 0.34.0); `done` and
   `service` of actions, `activation` and `activation_steps` (generator 0.35.0); `stored_in`,
   `input`, `may_compute`, `sends`, and `needs` of ordinary sets (generator 0.36.0); `unconfirmed`
-  (generator 0.37.0); `missing` of a document (generator 0.38.0); from
+  (generator 0.37.0); `missing` of a document (generator 0.38.0); `joins` (generator
+  0.39.0); from
   0.13.0 on, `constraints` lists only settings that reach the field's class. With 0.10.0 settings `write` changed from writing back the
   current value to writing a different one; older results of settings
   have `steps` [set, read-back] only.

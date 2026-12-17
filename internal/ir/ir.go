@@ -22,7 +22,7 @@ import (
 // v<GeneratorVersion> (tools/ci/publish.sh).
 const (
 	GeneratorName    = "opnsense-api-spec"
-	GeneratorVersion = "0.38.0"
+	GeneratorVersion = "0.39.0"
 )
 
 // Source says how an endpoint description was derived.
@@ -125,6 +125,8 @@ type Endpoint struct {
 	// Needs: keys such a body must have, also when their value stays
 	IDField string   `json:"id_field,omitempty"`
 	Needs   []string `json:"needs,omitempty"`
+	// Joins: fields the endpoint takes and shows as one value (joins.go).
+	Joins []Join `json:"joins,omitempty"`
 	// Replaces: adding an entry whose value of this field exists updates that
 	// entry instead
 	Replaces string `json:"replaces,omitempty"`
@@ -304,6 +306,7 @@ func Build(models []*model.Model, ctls []*controller.Controller) []*Endpoint {
 	markTaken(out, byClass)
 	addFollowUps(out)
 	addRequestNeeds(out)
+	addJoins(out)
 	addServices(out, ctls)
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out

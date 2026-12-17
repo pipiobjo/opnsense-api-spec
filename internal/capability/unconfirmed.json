@@ -2,8 +2,6 @@
  "about": "Settings whose value the contract test cannot confirm, and why. Also what no resource describes: settings <model>, list <model> <path>, call <endpoint> of a web page. The data names them with this reason (verified.unconfirmed), so that a consumer can warn. A setting that is neither confirmed nor listed here fails 'opnsense-api-spec unconfirmed'. field: a name, or * for all of the resource.",
  "entries": [
   {"resource":"interfaces/wireless_settings#clone","field":"*","reason":"the test VM has no wireless card"},
-  {"resource":"interfaces/vip_settings#vip","field":"subnet","reason":"written and shown as part of network"},
-  {"resource":"interfaces/vip_settings#vip","field":"subnet_bits","reason":"written and shown as part of network"},
   {"resource":"interfaces/gif_settings#gif","field":"ipaddr","reason":"written and shown as local-addr"},
   {"resource":"interfaces/gre_settings#gre","field":"ipaddr","reason":"written and shown as local-addr"},
   {"resource":"interfaces/gif_settings#gif","field":"if","reason":"written and shown as local-addr"},

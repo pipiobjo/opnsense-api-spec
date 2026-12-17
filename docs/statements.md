@@ -27,6 +27,7 @@ reason why it has none.
 | `operation.forced` | fields the endpoint sets to a fixed value | `inert` | refuse a value for them |
 | `operation.computed` | read only in this operation: the endpoint always fills them itself | `inert` | refuse a value for them; offer what is read as an output |
 | `operation.may_compute` | fields the endpoint fills under a condition only | `plain` | offer them, and accept another value than the one sent |
+| `operation.joins` | several fields go and come as one value under a key of its own | `write-cycle` | join them in a request, split the value that is read |
 | `operation.needs` | fields every change must send | `omit` | send the stored value with every change that does not set them |
 | `operation.sends` | values every change must send unless the caller has others | `write-cycle` | add them to every change |
 | `operation.transformed` | fields stored in another form than sent | `write-cycle` | do not compare them on read-back |
@@ -64,7 +65,7 @@ reason why it has none.
 | `field.numbered` | an entry without it gets a number of its own | `minimum` | offer it, and take the firewall's number where none is given |
 | `field.write_only` | get returns it empty | `write-cycle` | do not compare it on read-back; treat it as a secret |
 | `field.empty_ignored` | the empty value leaves the stored one | `empty-kept` | refuse to clear it |
-| `field.empty_filled` | for the empty value the firewall makes one up | `empty-filled` | allow it to be left out, keep the value read |
+| `field.empty_filled` | for the empty value the firewall makes one up | `empty-filled` | send it empty with an add that has no value for it, keep the value read |
 | `field.default` | value of a new entry | `shape` | use it for a plan, not for a request |
 | `field.options` | the static options | `option` | refuse others only where the list is complete |
 | `field.relations` | lists whose entries it names | `offered` | resolve references, and send an id the firewall offers |

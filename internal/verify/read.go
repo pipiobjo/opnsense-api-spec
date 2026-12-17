@@ -297,6 +297,9 @@ func checkItemGet(c *Client, e *ir.Endpoint, m *model.Model) *Result {
 		r.Status, r.Findings, r.rootMissing = StatusMismatch, []string{fmt.Sprintf("root key %q missing", strings.TrimPrefix(e.Outer+"."+e.Wrapper, "."))}, true
 		return r
 	}
+	if o, isObject := inner.(map[string]any); isObject {
+		inner = e.Split(o)
+	}
 	if m != nil {
 		if n := m.Find(e.ModelPath); n != nil {
 			compareNode(&model.Node{Kind: model.KindContainer, Children: n.Children}, inner, e.ModelPath, true, &r.diffs)

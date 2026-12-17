@@ -22,7 +22,7 @@ var requestNeeds = map[string][]string{
 	// a peer whose request lacks "servers" is taken out of every instance
 	"/api/wireguard/client/setClient": {"servers"},
 	// the address is split into two fields, and refused when neither is there
-	"/api/interfaces/vip_settings/setItem": {"network"},
+	"/api/interfaces/vip_settings/setItem": {"subnet", "subnet_bits"},
 	// the device is named after both
 	"/api/interfaces/vlan_settings/setItem": {"if", "tag", "vlanif"},
 	// the page content is converted from the request, also when it is missing

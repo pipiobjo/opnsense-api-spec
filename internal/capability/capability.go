@@ -194,12 +194,14 @@ type Operation struct {
 	// that entry. Takes: the parameters of an add without a body are the values
 	// of these fields; Returns, Once: fields, and values shown nowhere else, in
 	// its answer (ir.Endpoint)
-	IDField  string   `json:"id_field,omitempty"`
-	Needs    []string `json:"needs,omitempty"`
-	Replaces string   `json:"replaces,omitempty"`
-	Takes    []string `json:"takes,omitempty"`
-	Returns  []string `json:"returns,omitempty"`
-	Once     []string `json:"once,omitempty"`
+	IDField string   `json:"id_field,omitempty"`
+	Needs   []string `json:"needs,omitempty"`
+	// Joins: fields that go and come as one value (ir.Join)
+	Joins    []ir.Join `json:"joins,omitempty"`
+	Replaces string    `json:"replaces,omitempty"`
+	Takes    []string  `json:"takes,omitempty"`
+	Returns  []string  `json:"returns,omitempty"`
+	Once     []string  `json:"once,omitempty"`
 	// Forced: fields this endpoint sets to a fixed value; Computed: fields
 	// it fills itself. A value sent for them is overwritten.
 	Forced   map[string]string `json:"forced,omitempty"`
@@ -708,7 +710,7 @@ func operation(e *ir.Endpoint) *Operation {
 		Forced: e.Forced, Computed: e.Computed, MayCompute: e.MayCompute, Sends: e.Sends, Transformed: e.Transformed, Adds: e.Adds, Answer: e.Answer,
 		Source: string(e.Source), Gaps: gapCodes(e.Gaps),
 		Section: e.Section,
-		IDField: e.IDField, Needs: e.Needs, Takes: e.Takes, Returns: e.Returns, Once: e.Once}
+		IDField: e.IDField, Joins: e.Joins, Needs: e.Needs, Takes: e.Takes, Returns: e.Returns, Once: e.Once}
 	if e.Kind == ir.KindItemAdd {
 		o.Replaces = e.Replaces
 	}

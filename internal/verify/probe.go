@@ -576,7 +576,7 @@ func postObject(c *Client, path string, set *ir.Endpoint, root *model.Node, body
 	}
 	a.own = map[string]bool{}
 	for k := range msgs {
-		f := strings.TrimPrefix(k, set.Root()+".")
+		f := set.Named(strings.TrimPrefix(k, set.Root()+"."))
 		if _, written := vals[f]; written {
 			a.own[f] = true
 		} else {

@@ -313,7 +313,7 @@ func (r *renderer) operation(e *ir.Endpoint, v variant, method string) M {
 		} else {
 			op["summary"] = "Get one entry of " + e.ModelPath
 		}
-		op["responses"] = okJSON(wrap(e.Outer, wrap(e.Wrapper, ref(base, "Read", e.ModelPath))))
+		op["responses"] = okJSON(wrap(e.Outer, wrap(e.Wrapper, r.entry(e, base, "Read"))))
 	case ir.KindItemAdd:
 		op["summary"] = "Add an entry to " + e.ModelPath
 		if len(e.Takes) > 0 {
@@ -321,11 +321,11 @@ func (r *renderer) operation(e *ir.Endpoint, v variant, method string) M {
 			op["responses"] = okJSON(issuedResult(e))
 			break
 		}
-		op["requestBody"] = jsonBody(wrap(e.Outer, wrap(e.Wrapper, ref(base, "Write", e.ModelPath))))
+		op["requestBody"] = jsonBody(wrap(e.Outer, wrap(e.Wrapper, r.entry(e, base, "Write"))))
 		op["responses"] = okJSON(M{"$ref": "#/components/schemas/MutationResult"})
 	case ir.KindItemSet:
 		op["summary"] = "Update an entry of " + e.ModelPath
-		op["requestBody"] = jsonBody(wrap(e.Outer, wrap(e.Wrapper, ref(base, "Write", e.ModelPath))))
+		op["requestBody"] = jsonBody(wrap(e.Outer, wrap(e.Wrapper, r.entry(e, base, "Write"))))
 		if e.Map {
 			op["requestBody"] = jsonBody(wrap(e.Wrapper, r.mapped(e, base)))
 		} else if e.Key != "" {
@@ -952,6 +952,26 @@ func Refs(doc M) ([]string, map[string]bool) {
 		}
 	}
 	return refs, defined
+}
+
+// entry is the schema of an entry in a request or answer: that of the model, or
+// for an endpoint that joins fields (ir.Join) with their one value instead.
+func (r *renderer) entry(e *ir.Endpoint, base, kind string) M {
+	m := r.models[e.Model]
+	if len(e.Joins) == 0 || m == nil || m.Find(e.ModelPath) == nil {
+		return ref(base, kind, e.ModelPath)
+	}
+	node := &model.Node{Kind: model.KindContainer}
+	for _, c := range m.Find(e.ModelPath).Children {
+		if !slices.ContainsFunc(e.Joins, func(j ir.Join) bool { return slices.Contains(j.Fields, c.Name) }) {
+			node.Children = append(node.Children, c)
+		}
+	}
+	s := r.containerSchema(m, node, base, e.ModelPath, kind)
+	for _, j := range e.Joins {
+		s["properties"].(M)[j.Key] = M{"type": "string", "description": strings.Join(j.Fields, " and ") + ", joined by " + j.Separator}
+	}
+	return s
 }
 
 // mapped is the object of a Map endpoint: the key of an entry -> the entry,

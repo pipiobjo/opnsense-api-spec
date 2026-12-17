@@ -210,6 +210,7 @@ func (w *writer) add(f *family, extra *need, depth int) *added {
 		root, _ = root[f.get.Outer].(map[string]any)
 	}
 	tmpl, _ := root[f.get.Wrapper].(map[string]any)
+	tmpl = f.get.Split(tmpl)
 	body, _ := writeValue(tmpl).(map[string]any)
 	if body == nil {
 		body = map[string]any{}
@@ -304,7 +305,7 @@ func (w *writer) add(f *family, extra *need, depth int) *added {
 		}
 		var fields []string
 		for k := range vals {
-			fields = append(fields, strings.TrimPrefix(k, prefix))
+			fields = append(fields, f.add.Named(strings.TrimPrefix(k, prefix)))
 		}
 		sort.Strings(fields)
 		if round == 0 {
@@ -711,7 +712,7 @@ func getEntry(c *Client, get *ir.Endpoint, uuid string) (map[string]any, error) 
 	if !ok {
 		return nil, fmt.Errorf("root key %s missing", get.Wrapper)
 	}
-	return got, nil
+	return get.Split(got), nil
 }
 
 // sameValue compares written and read values; comma-separated lists are

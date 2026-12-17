@@ -16,5 +16,13 @@
     ],
     "generator": "0.38.0",
     "reason": "OPNsense keeps the setup assistant in memory only: the set stores nothing, and the values only happened to equal those the form always shows"
+  },
+  {
+    "path": "/api/interfaces/vip_settings/addItem",
+    "fields": [
+      "network"
+    ],
+    "generator": "0.39.0",
+    "reason": "no field of the model: the address is subnet and subnet_bits, which go and come joined as network (joins); both are confirmed since"
   }
 ]

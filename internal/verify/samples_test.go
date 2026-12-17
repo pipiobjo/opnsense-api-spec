@@ -16,9 +16,6 @@ import (
 	"github.com/pipiobjo/opnsense-api-spec/internal/model"
 )
 
-// shownByGet: sample fields that the controller has and the model has not.
-var shownByGet = map[string]string{"interfaces/vip_settings#vip": "network"}
-
 // Every sample says why it exists, names fields its model has (a renamed
 // field would silently leave the test without its value) and holds
 // documentation addresses only.
@@ -103,7 +100,7 @@ func TestSamples(t *testing.T) {
 			root = m.Find(path)
 		}
 		for _, f := range s.unknownFields(root) {
-			if shownByGet[id] != f && !(id == "kea/dhcpv4#subnets.subnet4" && slices.Contains(newerFields, f)) {
+			if !(id == "kea/dhcpv4#subnets.subnet4" && slices.Contains(newerFields, f)) {
 				t.Errorf("%s: the model has no field %s", id, f)
 			}
 		}

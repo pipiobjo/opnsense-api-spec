@@ -200,6 +200,7 @@ func (e *Endpoint) Root() string {
 // Request wraps the object an add or set sends in its keys; an endpoint
 // without a wrapper takes the object as it is.
 func (e *Endpoint) Request(object map[string]any) map[string]any {
+	object = e.Join(object)
 	if e.Wrapper == "" {
 		return object
 	}

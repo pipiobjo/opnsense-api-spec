@@ -74,7 +74,8 @@ func confirmedByPath(r *Report) (written map[string]bool, fields map[string]map[
 		case CheckFieldProbe:
 			fs = ConfirmedFields(res.Probes)
 		case CheckActivation:
-			if res.Status == StatusOK {
+			// a service known not to stop always (unsteady) cannot be lost
+			if res.Status == StatusOK && unsteady[res.Path] == "" {
 				written[res.Path] = true
 			}
 		}

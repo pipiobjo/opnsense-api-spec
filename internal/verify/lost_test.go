@@ -79,3 +79,14 @@ func TestLostActivation(t *testing.T) {
 		}
 	}
 }
+
+// TestUnsteadyIsNotLost: a service that does not always stop on a busy machine is
+// confirmed in one run and not in the next; that is no loss.
+func TestUnsteadyIsNotLost(t *testing.T) {
+	report := func(s Status) *Report {
+		return &Report{Composition: "c", Results: []*Result{{Path: "/api/maltrail/service/reconfigure", Check: CheckActivation, Status: s}}}
+	}
+	if got, ok := Lost(report(StatusOK), report(StatusSkipped), nil); len(got) != 0 || !ok {
+		t.Errorf("lost %v, compared %v", got, ok)
+	}
+}
