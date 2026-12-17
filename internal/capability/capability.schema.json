@@ -334,6 +334,8 @@
         "params": {"$ref": "#/$defs/strings"},
         "model": {"type": "string"},
         "source": {"enum": ["base", "base-call", "signature-only"]},
+        "done": {"type": "object", "required": ["key", "done"], "additionalProperties": false, "properties": {"key": {"type": "string"}, "done": {"type": "array", "minItems": 1, "items": {"type": "string"}, "description": "every value that means success"}}, "description": "how an activation answers success, where that is not \"ok\""},
+        "service": {"type": "object", "required": ["status"], "additionalProperties": false, "properties": {"status": {"type": "string", "pattern": "^/api/"}, "get": {"type": "string", "pattern": "^/api/"}, "set": {"type": "string", "pattern": "^/api/"}, "wrapper": {"type": "string"}, "enabled": {"type": "string", "description": "the field, dotted, that switches the service on"}, "switch": {"type": "string", "pattern": "^/api/", "description": "where no settings field switches it: POST to this path with /1 or /0 behind it"}, "switched": {"type": "string", "pattern": "^/api/", "description": "answers {\"enabled\": true or false}"}}, "description": "what an activation starts and stops: where its state is read and what switches it on"},
         "gaps": {"$ref": "#/$defs/gaps"}
       }
     },
@@ -355,6 +357,8 @@
         "generated": {"$ref": "#/$defs/strings"},
         "runtime_required": {"$ref": "#/$defs/strings"},
         "findings": {"$ref": "#/$defs/strings"},
+        "activation": {"$ref": "#/$defs/status", "description": "worst status of the activations (apply, apply_more); absent when one was not called"},
+        "activation_steps": {"type": "array", "items": {"enum": ["answered", "on", "off", "effect"]}, "description": "answered: it says that it did its work; on, off: the service followed its switch; effect: what only it makes appeared and went. Several activations: the steps of the weakest"},
         "probe": {"$ref": "#/$defs/status", "description": "status of the field probes (ADR 0017); absent when none ran"},
         "probes": {
           "type": "object",

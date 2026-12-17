@@ -57,13 +57,24 @@ var levels = []struct {
 
 // row is one resource in the overview.
 type row struct {
-	id, kind  string
-	level     Level
-	read      verify.Status
-	confirmed int // fields that held a value and read it back, of all fields
-	fields    int
-	note      string
+	id, kind   string
+	level      Level
+	read       verify.Status
+	confirmed  int // fields that held a value and read it back, of all fields
+	fields     int
+	note       string
+	activation activation
 }
+
+// activation is what the contract test saw of a resource's activation.
+type activation int
+
+const (
+	activationNone activation = iota // has none
+	activationOpen
+	activationAnswered
+	activationShown
+)
 
 // Overview renders the overview of one release (its current composition).
 func Overview(cat *Catalog, docs map[string]*Doc, release string) (string, error) {
@@ -89,6 +100,7 @@ func Overview(cat *Catalog, docs map[string]*Doc, release string) (string, error
 	rows := map[string][]row{}
 	count := map[Level]int{}
 	total, confirmed, fields, others := 0, 0, 0, 0
+	shown, answered, untried := 0, 0, 0 // resources by what their activation showed
 	var none, undescribed []string
 	for _, pkg := range slices.Sorted(maps.Keys(comp.Fragments)) {
 		d, hash := docs[pkg], comp.Fragments[pkg]
@@ -111,6 +123,14 @@ func Overview(cat *Catalog, docs map[string]*Doc, release string) (string, error
 				rows[pkg] = append(rows[pkg], r)
 				count[r.level]++
 				total++
+				switch r.activation {
+				case activationShown:
+					shown++
+				case activationAnswered:
+					answered++
+				case activationOpen:
+					untried++
+				}
 				if r.level != LevelNoConfig {
 					confirmed += r.confirmed
 					fields += r.fields
@@ -141,12 +161,17 @@ func Overview(cat *Catalog, docs map[string]*Doc, release string) (string, error
 	}
 	p("")
 	p("\"Written\" means stored in the configuration and read back. It does not mean")
-	p("that every field was tested, nor that the service took the setting over: the")
-	p("test never applies a change. The column \"Fields confirmed\" counts the fields")
+	p("that every field was tested. The column \"Fields confirmed\" counts the fields")
 	p("that held a value and read it back: %d of %d in this release. A field for which", confirmed, fields)
 	p("only the empty value or refused values were tried does not count. Not in the")
 	p("tables: %d further endpoints that are not resources, such as service restarts,", others)
 	p("status and diagnostics.")
+	p("")
+	p("Stored changes take effect when an activation endpoint is called. The test calls")
+	p("it and, where a service is behind it, switches the service on and off: it has to")
+	p("run and to stop. That was shown for the activation of %d resources. For %d it is", shown, answered)
+	p("only known that the endpoint reports success, for %d the test VM could not tell.", untried)
+	p("Whether a service takes over each single field is not tested.")
 	p("")
 	if len(undescribed) > 0 {
 		p("Not in the tables either, because no operation on them is described yet: the")
@@ -225,6 +250,20 @@ func filledBySystem(d *Doc, id string, res *Resource, hash string) bool {
 
 // newRow: noConfig says that the resource holds no configuration a user
 // manages.
+// activationOf: what is known about how changes of res take effect.
+func activationOf(res *Resource, v *ResVerify, hash string) activation {
+	has := slices.ContainsFunc(res.API, func(a *API) bool { return applies(a.In, hash) && a.Apply != "" })
+	switch {
+	case !has:
+		return activationNone
+	case v.Activation != verify.StatusOK:
+		return activationOpen
+	case verify.ShowsEffect(v.ActivationSteps):
+		return activationShown
+	}
+	return activationAnswered
+}
+
 func newRow(id string, res *Resource, hash string, rel *Release, noConfig bool) row {
 	r := row{id: id, kind: res.Kind}
 	for _, vs := range res.Fields {
@@ -245,6 +284,7 @@ func newRow(id string, res *Resource, hash string, rel *Release, noConfig bool) 
 		return r
 	}
 	r.read, r.confirmed = v.Read, len(v.confirmed)
+	r.activation = activationOf(res, v, hash)
 	var notes []string
 	switch r.level {
 	case LevelWritten:

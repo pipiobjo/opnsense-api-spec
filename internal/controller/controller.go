@@ -150,8 +150,11 @@ type Class struct {
 	ModelClass string `json:"model_class,omitempty"` // $internalModelClass
 	// ServiceClass: $internalServiceClass of a service controller, the
 	// model its reconfigure activates
-	ServiceClass string             `json:"service_class,omitempty"`
-	Actions      map[string]*Action `json:"-"`
+	ServiceClass string `json:"service_class,omitempty"`
+	// ServiceEnabled: $internalServiceEnabled, the field of that model that
+	// switches the service on
+	ServiceEnabled string             `json:"service_enabled,omitempty"`
+	Actions        map[string]*Action `json:"-"`
 	// protected hooks of ApiMutableModelControllerBase this class overrides
 	Hooks []string `json:"hooks,omitempty"`
 	// HookSets: fields its setBaseHook assigns ($node->updated->time = ...),
@@ -179,16 +182,18 @@ type Controller struct {
 	ModelClass string   `json:"model_class,omitempty"`
 	// ServiceClass: the model a service controller's reconfigure
 	// activates ($internalServiceClass), "" for other controllers
-	ServiceClass string    `json:"service_class,omitempty"`
-	Hooks        []string  `json:"hooks,omitempty"`     // overridden hooks (getModelNodes, ...)
-	HookSets     []string  `json:"hook_sets,omitempty"` // fields setBaseHook assigns (Class.HookSets)
-	SaveSets     []string  `json:"save_sets,omitempty"` // fields save() assigns (Class.SaveSets)
-	Actions      []*Action `json:"actions"`
-	Gaps         []gap.Gap `json:"gaps,omitempty"`
+	ServiceClass string `json:"service_class,omitempty"`
+	// ServiceEnabled: the field of that model that switches the service on
+	ServiceEnabled string    `json:"service_enabled,omitempty"`
+	Hooks          []string  `json:"hooks,omitempty"`     // overridden hooks (getModelNodes, ...)
+	HookSets       []string  `json:"hook_sets,omitempty"` // fields setBaseHook assigns (Class.HookSets)
+	SaveSets       []string  `json:"save_sets,omitempty"` // fields save() assigns (Class.SaveSets)
+	Actions        []*Action `json:"actions"`
+	Gaps           []gap.Gap `json:"gaps,omitempty"`
 }
 
 var (
-	propRe   = regexp.MustCompile(`static\s+\$(internalModelName|internalModelClass|internalServiceClass)\s*=\s*['"]([^'"]*)['"]`)
+	propRe   = regexp.MustCompile(`static\s+\$(internalModelName|internalModelClass|internalServiceClass|internalServiceEnabled)\s*=\s*['"]([^'"]*)['"]`)
 	funcRe   = regexp.MustCompile(`public\s+function\s+(\w+)Action\s*\(`)
 	callRe   = regexp.MustCompile(`\$this->(searchBase|getBase|addBase|setBase|delBase|toggleBase)\s*\(`)
 	returnRe = regexp.MustCompile(`return\s*$`)
@@ -290,6 +295,8 @@ func ParseFile(src, relFile string) []*Class {
 				cl.ModelName = m[2]
 			case "internalModelClass":
 				cl.ModelClass = class
+			case "internalServiceEnabled":
+				cl.ServiceEnabled = m[2]
 			default:
 				cl.ServiceClass = class
 			}
@@ -690,6 +697,9 @@ func Resolve(classes map[string]*Class) []*Controller {
 			}
 			if cl.ServiceClass != "" {
 				ctl.ServiceClass = cl.ServiceClass
+			}
+			if cl.ServiceEnabled != "" {
+				ctl.ServiceEnabled = cl.ServiceEnabled
 			}
 			if !strings.HasPrefix(cl.Name, `OPNsense\Base\`) {
 				ctl.Hooks = append(ctl.Hooks, cl.Hooks...)

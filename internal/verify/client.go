@@ -33,6 +33,7 @@ type Client struct {
 	// must not fail when the web server cuts the large firmware/info answer
 	// over HTTP/1.1 (seen again 2026-11-17 on 26.7.9_3).
 	pkgHTTP *http.Client
+	slow    *http.Client // activations (activationTimeout)
 
 	// Schema, when set, validates every decoded response against the
 	// rendered OpenAPI document (what generated clients will decode).
@@ -49,6 +50,10 @@ type Client struct {
 // RequestTimeout is the time limit of one request on an instance with
 // hardware acceleration; ScaleTimeouts stretches it for software emulation.
 const RequestTimeout = 60 * time.Second
+
+// activationTimeout: an activation waits until the service has stopped, which
+// takes the Zabbix proxy two minutes.
+const activationTimeout = 5 * time.Minute
 
 // Validator checks a response body against the document's 200 response
 // schema of an operation (path template, e.g. ".../getDnsbl/{uuid}").
@@ -107,6 +112,7 @@ func NewClient(base, key, secret string, allowed []string) (*Client, error) {
 	}
 	return &Client{BaseURL: strings.TrimRight(base, "/"), Key: key, Secret: secret, AllowedHosts: allowed,
 		HTTP:       &http.Client{Timeout: RequestTimeout, Transport: tr},
+		slow:       &http.Client{Timeout: activationTimeout, Transport: tr},
 		pkgHTTP:    &http.Client{Timeout: RequestTimeout, Transport: tr2},
 		retryPause: 3 * time.Second}, nil
 }
@@ -122,6 +128,9 @@ func (c *Client) ScaleTimeouts(factor int) {
 		if hc != nil {
 			hc.Timeout = RequestTimeout * time.Duration(factor)
 		}
+	}
+	if c.slow != nil {
+		c.slow.Timeout = activationTimeout * time.Duration(factor)
 	}
 }
 

@@ -6,8 +6,8 @@ first, then the client (`opnsense-api-go/todo.adoc`) in one go, then the
 provider. A finished item is ticked with its commit and generator version and
 removed once it is published. Decisions and evidence belong in `docs/adr/`.
 
-Numbers: OPNsense 26.7.11, generator 0.34.0: 324 resources written and read
-back, 1 not testable, 4661 of 4899 fields confirmed.
+Numbers: OPNsense 26.7.11, generator 0.35.0: 324 resources written and read
+back, 1 not testable, 4664 of 4899 fields confirmed.
 
 == Done means
 
@@ -76,12 +76,12 @@ back, 1 not testable, 4661 of 4899 fields confirmed.
   otherwise than described (for example
   `interfaces/vip_settings#vip`, `relayd/settings#virtualserver`): for each, fix
   the rule or name the reason.
-* [ ] The fields not confirmed (238 on 26.7.11), by reason. Reachable, in this order:
+* [ ] The fields not confirmed (235 on 26.7.11), by reason. Reachable, in this order:
 ** [*] (0.33.0) relations to another list: two entries are created and named. The
    uncertain read shape was an error of ours: the class only orders its options.
-** relations whose entries are made another way: captive portal zone `template`
+** [*] (0.35.0) relations whose entries are made another way: captive portal zone `template`
    (`saveTemplate`), IDS policy `rulesets` (an enabled ruleset), the cron jobs the
-   HAProxy settings name (made by the plugin only).
+   HAProxy settings name (made by `fetchCronIntegration`, shown by the activation test).
 ** [*] (0.34.0) free lists of text (`CSVListField`): two elements, also in the order written.
 ** [*] (0.34.0) numbers with checks of their own (`NumericField`), Base64, and classes whose
    checks stay undescribed: one value read from the class.
@@ -101,10 +101,13 @@ back, 1 not testable, 4661 of 4899 fields confirmed.
 == 4. Activation
 
 [%interactive]
-* [ ] `ids/service/updateRules`: a newly enabled ruleset needs it in addition to
-  `apply`; the data does not link the two.
-* [ ] Contract test of `apply` as a step of its own: so far "written" means
-  stored, not active.
+* [*] (0.35.0) `ids/service/updateRules` in `apply_more` of the rulesets; on the way, by
+  comparing with the calls of all web pages: `proxy/service/fetchacls`, and
+  `fetchCronIntegration` of ACME and HAProxy, without which no job is created.
+* [*] (0.35.0) Contract test of `apply` (ADR 0029): services switched on and off, their status
+  has to follow. `done` and `service` in the data; os-hw-probe has no `apply`.
+* [ ] Activations not shown: Monit on 25.7 and 26.1 does not start on the VM, reason unknown.
+* [*] (0.35.0) IPsec is switched by `ipsec/connections/toggle`, not by its settings.
 
 == 5. Publish
 

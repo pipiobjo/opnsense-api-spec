@@ -31,7 +31,7 @@ func TestLost(t *testing.T) {
 	}{
 		"nothing":              {report("2", "c", StatusOK, "x", "y", "z"), nil, "[]", true},
 		"a field":              {report("2", "c", StatusOK, "x"), nil, "[/a/set: no longer confirmed: y]", true},
-		"the write":            {report("2", "c", StatusSkipped, "x", "y"), nil, "[/a/add: the write is no longer confirmed]", true},
+		"the write":            {report("2", "c", StatusSkipped, "x", "y"), nil, "[/a/add: no longer confirmed]", true},
 		"other software":       {report("2", "d", StatusOK), nil, "[]", false},
 		"a meant field":        {report("2", "c", StatusOK, "x"), []Withdrawn{{Path: "/a/set", Fields: []string{"y"}, Generator: "2"}}, "[]", true},
 		"meant for an earlier": {report("3", "c", StatusOK, "x"), []Withdrawn{{Path: "/a/set", Fields: []string{"y"}, Generator: "2"}}, "[/a/set: no longer confirmed: y]", true},

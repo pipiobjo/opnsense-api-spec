@@ -17,7 +17,7 @@ import (
 	"strings"
 )
 
-// Loss is an endpoint whose write is no longer confirmed, or (Fields) some
+// Loss is an endpoint whose write or activation is no longer confirmed, or (Fields) some
 // fields of it.
 type Loss struct {
 	Path   string   `json:"path"`
@@ -26,7 +26,7 @@ type Loss struct {
 
 func (l Loss) String() string {
 	if len(l.Fields) == 0 {
-		return l.Path + ": the write is no longer confirmed"
+		return l.Path + ": no longer confirmed"
 	}
 	return l.Path + ": no longer confirmed: " + strings.Join(l.Fields, ", ")
 }
@@ -59,7 +59,7 @@ func LoadWithdrawn(file string) ([]Withdrawn, error) {
 	return out, nil
 }
 
-// confirmedByPath: the paths with a passed write cycle, and the fields each
+// confirmedByPath: the paths with a passed write cycle or activation, and the fields each
 // path confirmed.
 func confirmedByPath(r *Report) (written map[string]bool, fields map[string]map[string]bool) {
 	written, fields = map[string]bool{}, map[string]map[string]bool{}
@@ -73,6 +73,8 @@ func confirmedByPath(r *Report) (written map[string]bool, fields map[string]map[
 			fs = WrittenFields(res)
 		case CheckFieldProbe:
 			fs = ConfirmedFields(res.Probes)
+		case CheckActivation:
+			written[res.Path] = written[res.Path] || res.Status == StatusOK
 		}
 		for _, f := range fs {
 			if fields[res.Path] == nil {

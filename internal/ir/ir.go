@@ -22,7 +22,7 @@ import (
 // v<GeneratorVersion> (tools/ci/publish.sh).
 const (
 	GeneratorName    = "opnsense-api-spec"
-	GeneratorVersion = "0.34.0"
+	GeneratorVersion = "0.35.0"
 )
 
 // Source says how an endpoint description was derived.
@@ -82,6 +82,10 @@ type Endpoint struct {
 	// first segment of the model path ("dnsbl" for dnsbl.blocklist,
 	// "reconfigureGeneral" for general.*)
 	ApplyMore []string `json:"apply_more,omitempty"`
+	// Done: how an activation answers that it did its work, where not "ok"
+	Done *ApplyAnswer `json:"done,omitempty"`
+	// Service: what an activation starts and stops
+	Service *Service `json:"service,omitempty"`
 	// Forced: fields the endpoint sets to a fixed value whatever the request
 	// says; Computed: fields it sets to a value of its own (both from the
 	// overlay argument of addBase/setBase).
@@ -195,6 +199,7 @@ func Build(models []*model.Model, ctls []*controller.Controller) []*Endpoint {
 	for _, c := range ctls {
 		for _, a := range c.Actions {
 			switch {
+			case noActivation["/api/"+c.Module+"/"+c.Name+"/"+a.Name]:
 			case c.Name == "service" && a.Name == "reconfigure":
 				apply[c.Module] = "/api/" + c.Module + "/service/reconfigure"
 			case a.Name == "apply":
@@ -207,6 +212,7 @@ func Build(models []*model.Model, ctls []*controller.Controller) []*Endpoint {
 			}
 			p := "/api/" + c.Module + "/" + c.Name + "/" + a.Name
 			switch {
+			case noActivation[p]:
 			case a.Name == "reconfigure":
 				k := strings.ToLower(c.ServiceClass)
 				serviceOf[k] = append(serviceOf[k], p)
@@ -282,6 +288,8 @@ func Build(models []*model.Model, ctls []*controller.Controller) []*Endpoint {
 			out = append(out, e)
 		}
 	}
+	addFollowUps(out)
+	addServices(out, ctls)
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out
 }

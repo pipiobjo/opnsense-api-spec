@@ -136,6 +136,9 @@ func Run(c *Client, rel *ir.Release, packages map[string]bool, write bool) *Repo
 		// defaults); the verdict must be the one a fresh firewall gives
 		rep.Results = append(rep.Results, settingsWriteBacks(c, rel, models, packages)...)
 		rep.Results = append(rep.Results, keyedCycles(c, rel, models, packages)...)
+		// before the entry cycles: what their many writes leave behind (rows-left)
+		// keeps nginx from starting
+		rep.Results = append(rep.Results, activations(c, rel, models, packages)...)
 		rep.Results = append(rep.Results, writeCycles(c, rel, models, packages)...)
 	}
 	rep.Results = append(rep.Results, c.schemaResults...)

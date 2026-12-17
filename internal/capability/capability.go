@@ -262,7 +262,11 @@ type Action struct {
 	Params  []string `json:"params,omitempty"`
 	Model   string   `json:"model,omitempty"`
 	Source  string   `json:"source"`
-	Gaps    []string `json:"gaps,omitempty"`
+	// Done: how an activation answers success, where that is not "ok"
+	Done *ir.ApplyAnswer `json:"done,omitempty"`
+	// Service: the switch and the status of what it starts and stops
+	Service *ir.Service `json:"service,omitempty"`
+	Gaps    []string    `json:"gaps,omitempty"`
 }
 
 // ResVerify is the contract test result of a resource in one fragment.
@@ -289,6 +293,12 @@ type ResVerify struct {
 	// SameDefinitionAs: this fragment was not tested; the result is the
 	// one of the named fragment, where the resource is defined identically.
 	SameDefinitionAs string `json:"same_definition_as,omitempty"`
+	// Activation: the worst status of the resource's activations (API.Apply,
+	// ApplyMore) when the test called them; ActivationSteps what they showed:
+	// "answered" (it says so), "on" and "off" (the service followed its switch)
+	// or "effect". With several, those of the weakest.
+	Activation      verify.Status `json:"activation,omitempty"`
+	ActivationSteps []string      `json:"activation_steps,omitempty"`
 	// Probe: status of the field probes (ADR 0017); absent when none ran.
 	Probe verify.Status `json:"probe,omitempty"`
 	// Probes: per field, the values the firewall accepted and rejected,
@@ -644,7 +654,7 @@ func (d *Doc) add(hash string, f *fragment.Fragment) {
 			acts[e.Path] = a
 		}
 		a.byHash[hash] = &Action{Kind: string(e.Kind), Methods: e.Methods, Params: params(e), Model: e.Model,
-			Source: string(e.Source), Gaps: gapCodes(e.Gaps)}
+			Source: string(e.Source), Gaps: gapCodes(e.Gaps), Done: e.Done, Service: e.Service}
 	}
 }
 
@@ -951,6 +961,7 @@ func (d *Doc) addVerification(hash string, c *fragment.Composition, rep *verify.
 				}
 			}
 		}
+		v.activation(api, byPath)
 		if v.Read == "" && v.Write == "" && v.Probe == "" {
 			continue
 		}
@@ -1047,10 +1058,10 @@ func (d *Doc) foldVerification() {
 	}
 }
 
-// worseResult compares two results by their write status, then read, then
+// worseResult compares two results by their write status, then read, activation,
 // probes: 1 when a is worse, -1 when b is, 0 when they are equal.
 func worseResult(a, b *ResVerify) int {
-	for _, p := range [][2]verify.Status{{a.Write, b.Write}, {a.Read, b.Read}, {a.Probe, b.Probe}} {
+	for _, p := range [][2]verify.Status{{a.Write, b.Write}, {a.Read, b.Read}, {a.Activation, b.Activation}, {a.Probe, b.Probe}} {
 		if p[0] == p[1] {
 			continue
 		}

@@ -33,7 +33,8 @@ blocklist or the server stayed inactive.
    `createkeytab`, which must not run after every change).
 
 The name rule follows OPNsense's convention; which page calls which
-action is in the views, which the generator does not read.
+action is in the views, which the generator does not read. They were compared once
+([ADR 0029](0029-activation-proven.md)).
 
 ## Consequences
 
@@ -45,9 +46,8 @@ action is in the views, which the generator does not read.
   service controller of the module before data with them is published
   (its path rule allowed only `service` and the resource's own
   controller).
-- Not verified: the contract test saves without activating (activating
-  sample values cut a test VM off on 2026-12-07); whether an activation
-  has the intended effect is not checked anywhere.
+- The contract test did not call them then. It does since 0.35.0
+  ([ADR 0029](0029-activation-proven.md)).
 
 ## Evidence
 

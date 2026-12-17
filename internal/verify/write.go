@@ -156,12 +156,13 @@ type family struct {
 }
 
 type writer struct {
-	c        *Client
-	byList   map[string]*family // model class + "#" + entry list path
-	byID     map[string]*family // resource id -> list
-	settings map[string]settingsPair
-	probes   []*Result // field-probe results of the cycles
-	models   map[string]*model.Model
+	otherwise map[string]family // lists whose entries no ordinary add makes (relations.go)
+	c         *Client
+	byList    map[string]*family // model class + "#" + entry list path
+	byID      map[string]*family // resource id -> list
+	settings  map[string]settingsPair
+	probes    []*Result // field-probe results of the cycles
+	models    map[string]*model.Model
 }
 
 // modelGaps: the gaps of the model class (nil if unknown).
@@ -847,7 +848,7 @@ func searchAll(c *Client, search *ir.Endpoint) (int, any, []byte, error) {
 
 // newWriter knows every list an entry can be created in.
 func newWriter(c *Client, rel *ir.Release, models map[string]*model.Model, packages map[string]bool) *writer {
-	w := &writer{c: c, byList: map[string]*family{}, byID: map[string]*family{}, settings: settingsPairs(rel), models: models}
+	w := &writer{c: c, byList: map[string]*family{}, byID: map[string]*family{}, settings: settingsPairs(rel), models: models, otherwise: madeOtherwise(rel)}
 	// prerequisites: the first family of a list (in key order) serves. The
 	// core is on every instance, so its lists serve also when the run does
 	// not test the core (a plugin group on one VM of a parallel run,

@@ -374,8 +374,29 @@ Unbound's blocklists and Bind's DNSBL, `reconfigureGeneral` for Unbound's
 settings. The code does not say which page calls which action, so this
 follows OPNsense's naming; an action that only reads the model (WireGuard's
 `show`) or does something else with it (ProxySSO's `createkeytab`) is not
-listed. Neither is verified by the contract test, which saves without
-activating ([ADR 0024](adr/0024-activation-endpoints.md)).
+listed. Four more are
+listed by hand, because only OPNsense's web pages show that they belong to a
+change: `fetchCronIntegration` of os-acme-client and os-haproxy (it makes the
+scheduled jobs the settings ask for), `ids/service/updateRules` and
+`proxy/service/fetchacls` (they download what was enabled)
+([ADR 0024](adr/0024-activation-endpoints.md), [ADR 0029](adr/0029-activation-proven.md)).
+
+An activation is described under `actions`, by its path:
+
+- It did its work when `status`, `result` or `response` is "ok" (any case, line
+  breaks around it). Where it answers otherwise, `done` has the `key` and every
+  value that means success; "no change" is one.
+- `service` says what it starts and stops: `status` is where the state is read
+  ("running", "stopped", "disabled", "unknown"); `get`, `set`, `wrapper` and
+  `enabled` name the settings field that switches it. IPsec has no such field:
+  POST to `switch` with `/1` or `/0` behind it, and read `switched`.
+- **"failed" does not always mean that a change failed.** With the service
+  switched off and not running, several answer "failed" because there is nothing
+  left to stop. Read the switch and the status before reporting an error.
+- **"ok" does not always mean that the service runs.** On 25.7 and 26.1
+  `reconfigure` answers it also when the start failed; the status tells.
+- It answers only when the service has stopped and started: up to two minutes
+  were measured.
 
 `gaps` on an API variant concerns the stored data as a whole: `custom-save`
 when the model saves or loads through its own code (`serializeToConfig`:
@@ -421,9 +442,9 @@ operations have `key`, the field that names an entry:
 - A `get` of a key no entry has answers `[]`, a `set` answers "failed".
 - A consumer that stops managing such an entry cannot delete it; it can only
   write the values it had before, or the defaults.
-- For rulesets, `apply` activates the stored choice. Downloading the rules of a
-  newly enabled ruleset is another action, `ids/service/updateRules`; the data
-  does not link the two, and the contract test calls neither.
+- For rulesets, `apply` activates the stored choice. The rules of a newly enabled
+  ruleset are downloaded by `ids/service/updateRules`, in `apply_more`. It needs
+  the internet, and answers "ok" also when a download failed.
 
 ### Lists read as one object
 
@@ -557,6 +578,12 @@ os-frr on 26.7.9:
   save configuration" (a job or action under the name `set`, such as
   `core/firmware`), "not a configuration resource", "no plain field" or
   "no other value accepted".
+- `activation`: the worst status of the resource's `apply` and `apply_more` when
+  the test called them ([ADR 0029](adr/0029-activation-proven.md)); absent when it
+  did not. `activation_steps`: `answered` (it reported success), `on` and `off`
+  (the service ran after it was switched on, and no longer after it was switched
+  off), `effect` (the scheduled job appeared and went). With several
+  activations, the steps of the weakest. It says nothing about single fields.
 - `probe`: the field probes ([ADR 0017](adr/0017-field-probes.md)):
   every field of the object (a settings model, or the entry the write
   cycle created) is set, alone, to the values the data predicts accepted
@@ -657,7 +684,8 @@ rather than guess:
   0.25.0); `rows`, the `read_shape` `rows`, probes of members (`field[].member`)
   and the gap `rows-left` (generator 0.26.0); `key` of operations
   (generator 0.27.0); `map` and `map_field` of operations and the gap
-  `empty-not-shown` (generator 0.28.0); `not_stored` and `numbered`, which replaces a wrong `server_set` (generator 0.34.0); from
+  `empty-not-shown` (generator 0.28.0); `not_stored` and `numbered`, which replaces a wrong `server_set` (generator 0.34.0); `done` and
+  `service` of actions, `activation` and `activation_steps` (generator 0.35.0); from
   0.13.0 on, `constraints` lists only settings that reach the field's class. With 0.10.0 settings `write` changed from writing back the
   current value to writing a different one; older results of settings
   have `steps` [set, read-back] only.
@@ -695,8 +723,9 @@ rather than guess:
 | `limits.format.netmask` | `forbidden`, `allowed`, `required` | closed | (does not occur) |
 | `limits.case` | `lower`, `upper` | closed | (does not occur) |
 | `limits.write` | `trim`, `lower-trim`, `port` | open | treats the field as having the gap `custom-write`: the stored value may differ from the written one in a way it cannot predict |
-| verification `status` (`read`, `write`) | `ok`, `accepted`, `skipped`, `known-gap`, `mismatch`, `error` | open | counts it as not passed: only `ok` passes |
+| verification `status` (`read`, `write`, `activation`) | `ok`, `accepted`, `skipped`, `known-gap`, `mismatch`, `error` | open | counts it as not passed: only `ok` passes |
 | verification `steps` | `add`, `read-back`, `set`, `read-back-set`, `list-order`, `del`, `restore`, `read-back-restore` | open | ignores the step: a result means what its known steps say |
+| verification `activation_steps` | `answered`, `on`, `off`, `effect` | open | ignores the step, as for `steps` |
 | catalog `releases[].status` | `provisional`, `final` | open | treats it as `provisional`: the release's data may still change |
 | gap codes in `gaps` ([concepts, section 8](concepts.md)) | not a list in the schema | open | treats the part as not fully described, as for any gap |
 

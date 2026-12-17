@@ -9,11 +9,14 @@ package verify
 
 import (
 	"fmt"
+	"maps"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/pipiobjo/opnsense-api-spec/internal/gap"
+	"github.com/pipiobjo/opnsense-api-spec/internal/ir"
 	"github.com/pipiobjo/opnsense-api-spec/internal/model"
 )
 
@@ -123,6 +126,12 @@ func (w *writer) nameable(n *model.Node) func() []string {
 	if n.Relations[0].Source == revocationLists {
 		return w.revocationList()
 	}
+	if e := w.otherwise[listKey(n.Relations[0].Source, n.Relations[0].Items)]; e.set != nil {
+		if e.set.Key != "" {
+			return w.switchedOn(e)
+		}
+		return w.saved(e)
+	}
 	id, _, cleanup := w.prerequisite(n, 1)
 	if id == "" {
 		return nil
@@ -160,6 +169,95 @@ func (w *writer) revocationList() func() []string {
 		}
 		return append(fs, drop()...)
 	}
+}
+
+// madeOtherwise: the lists of rel whose entries no ordinary add makes: the
+// firewall knows them by a fixed key (the intrusion detection's rulesets), or
+// one action adds and updates (captive portal templates).
+func madeOtherwise(rel *ir.Release) map[string]family {
+	out := map[string]family{}
+	for _, e := range rel.Endpoints {
+		if e.ModelPath == "" || e.Model == "" {
+			continue
+		}
+		k := listKey(e.Model, e.ModelPath)
+		f := out[k]
+		switch {
+		case e.Kind == ir.KindItemSet && !e.Map && (e.Key != "" || e.IDField != ""):
+			f.set = e
+		case e.Kind == ir.KindItemSearch && !e.Map:
+			f.search = e
+		case e.Kind == ir.KindItemDel:
+			f.del = e
+		}
+		out[k] = f
+	}
+	maps.DeleteFunc(out, func(_ string, f family) bool {
+		return f.set == nil || f.search == nil || f.set.Key == "" && f.del == nil
+	})
+	return out
+}
+
+// switchedOn enables the first entry of a list with a fixed key that is off.
+func (w *writer) switchedOn(f family) func() []string {
+	code, v, _, err := searchAll(w.c, f.search)
+	rows, _ := asMap(v)["rows"].([]any)
+	if err != nil || code != 200 {
+		return nil
+	}
+	for _, r := range rows {
+		key, _ := asMap(r)[f.set.Key].(string)
+		if key == "" || wireString(asMap(r)["enabled"]) != "0" {
+			continue
+		}
+		path := f.set.Path + "/" + url.PathEscape(key)
+		turn := func(v string) bool {
+			code, a, _, err := w.c.do("POST", path, f.set.Request(map[string]any{"enabled": v}))
+			return err == nil && code == 200 && stored(f.set, asMap(a))
+		}
+		if !turn("1") {
+			return nil
+		}
+		return func() []string {
+			if !turn("0") {
+				return []string{"not switched off again: " + path}
+			}
+			return nil
+		}
+	}
+	return nil
+}
+
+// saved makes an entry with the action that also updates, from its sample under
+// another name each time.
+func (w *writer) saved(f family) func() []string {
+	before, err := searchRows(w.c, f.search)
+	if err != nil {
+		return nil
+	}
+	body := map[string]any{}
+	w.applySample(&family{add: f.set, entry: &model.Node{}}, nil, body, nil, 0, &added{chosen: map[string]bool{}, injected: map[string]bool{}, tried: map[string]int{}})
+	name := wireString(body[f.set.Replaces])
+	if name == "" {
+		return nil
+	}
+	body[f.set.Replaces] = fmt.Sprintf("%s%d", name, len(before))
+	if code, _, _, err := w.c.do("POST", f.set.Path, f.set.Request(body)); err != nil || code != 200 {
+		return nil
+	}
+	after, _ := searchRows(w.c, f.search)
+	for id := range after {
+		if before[id] == nil {
+			return func() []string {
+				code, v, raw, err := w.c.do("POST", f.del.Path+"/"+id, map[string]any{})
+				if err != nil || code != 200 || !deleted(f.del, asMap(v)) {
+					return []string{"not deleted again: " + f.del.Path + " " + trunc(raw)}
+				}
+				return nil
+			}
+		}
+	}
+	return nil
 }
 
 // filterNeed: values for a new entry of list entry that the filters of a
