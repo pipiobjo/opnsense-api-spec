@@ -21,10 +21,20 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DIST="${1:?usage: roundtrip.sh DIST [RELEASE]}"
 REL="${2:-$(jq -r '.releases[-1].release' "$DIST/index.json")}"
 REPO="${GITHUB_REPOSITORY:-pipiobjo/opnsense-api-spec}"
-TAG="roundtrip-${GITHUB_RUN_ID:-local-$(date -u +%s)}"
+# a name per attempt: a draft an attempt left behind must not be taken for this one
+TAG="roundtrip-${GITHUB_RUN_ID:-local-$(date -u +%s)}-${GITHUB_RUN_ATTEMPT:-1}"
 WORK=$(mktemp -d)
+# every draft of a round trip, by id: deleting by tag removes one of several with
+# the same tag, and a create that fails can leave one behind (2026-12-17: the
+# two retries of a promotion failed on the rest of the first)
+drop_drafts() {
+  local id
+  for id in $(gh api "repos/$REPO/releases?per_page=100" --jq '.[] | select(.draft and (.tag_name | startswith("roundtrip-"))) | .id' 2>/dev/null); do
+    gh api -X DELETE "repos/$REPO/releases/$id" >/dev/null 2>&1 || true
+  done
+}
 cleanup() {
-  gh release delete "$TAG" -R "$REPO" --yes --cleanup-tag >/dev/null 2>&1 || true
+  drop_drafts
   rm -rf "$WORK"
 }
 trap cleanup EXIT
@@ -34,11 +44,12 @@ cp "$WORK/SHA256SUMS" "$WORK/stage/SHA256SUMS"
 mapfile -t files < <(find "$WORK/stage" -maxdepth 1 -type f | sort)
 # GitHub answers a request with HTTP 500 now and then (2026-12-17: after four
 # hours of passed tests); a draft that was begun is removed before the next try
+drop_drafts
 for try in 1 2 3; do
   if gh release create "$TAG" -R "$REPO" --draft --title "Round trip (deleted automatically)" \
   --notes "Temporary draft of promote.yml; deleted at the end of the job." "${files[@]}" >/dev/null; then break; fi
   [ "$try" -lt 3 ] || { echo "error: no draft release after $try tries" >&2; exit 1; }
-  gh release delete "$TAG" -R "$REPO" --yes --cleanup-tag >/dev/null 2>&1 || true
+  drop_drafts
   sleep $((try * ${ROUNDTRIP_PAUSE:-30}))
 done
 echo "draft $TAG: uploaded ${#files[@]} files of $REL"
@@ -59,8 +70,7 @@ if [ "$listed" != "$published" ]; then
   diff <(echo "$listed") <(echo "$published") >&2 || true
   exit 1
 fi
-# the download lags behind the list as well ("no assets to download" a second
-# after the list was complete, 2026-12-17)
+# GitHub may serve what it lists a little later only
 for try in $(seq 1 12); do
   rm -rf "$WORK/down"; mkdir "$WORK/down"
   if gh release download "$TAG" -R "$REPO" -D "$WORK/down" >/dev/null; then break; fi
