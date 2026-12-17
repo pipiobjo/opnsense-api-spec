@@ -735,6 +735,11 @@ func probeResult(set *ir.Endpoint, t target, root *model.Node, gaps ...[]gap.Gap
 			p.Context[k] = unmade(v)
 		}
 	}
+	r.Findings = slices.DeleteFunc(r.Findings, func(f string) bool {
+		// the data says that the endpoint can change it: a value that reads back
+		// otherwise is no contradiction, when another one did as sent
+		return slices.ContainsFunc(set.MayCompute, func(m string) bool { return strings.HasPrefix(f, m+"=") && takesValue(r.Probes, m) })
+	})
 	r.Inert = inertProbes(t, set, root)
 	r.Status = status(r.Findings)
 	if r.Status == StatusOK && len(explained) > 0 {

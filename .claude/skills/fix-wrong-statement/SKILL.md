@@ -41,9 +41,8 @@ Ask this before correcting anything. The answer decides what else is wrong.
 
 - Sources: `.cache/src/<release>/core+plugins/{controllers,models}/OPNsense`.
 - The web pages know what the API code does not say: which endpoint Apply calls,
-  and which further call follows a save. They are in the packages below
-  `mvc/app/views`. Comparing all of them with the data once found four missing
-  activations (ADR 0029).
+  and which further call follows a save. The generator compares them with the data
+  (ADR 0032); the sources have them below `views`.
 
 ## 4. Correct it at the root
 

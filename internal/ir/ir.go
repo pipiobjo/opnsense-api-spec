@@ -22,7 +22,7 @@ import (
 // v<GeneratorVersion> (tools/ci/publish.sh).
 const (
 	GeneratorName    = "opnsense-api-spec"
-	GeneratorVersion = "0.37.0"
+	GeneratorVersion = "0.38.0"
 )
 
 // Source says how an endpoint description was derived.
@@ -82,6 +82,9 @@ type Endpoint struct {
 	// first segment of the model path ("dnsbl" for dnsbl.blocklist,
 	// "reconfigureGeneral" for general.*)
 	ApplyMore []string `json:"apply_more,omitempty"`
+	// PageCalls: what the web page that edits this calls besides, when it saves
+	// or applies, and the data does not link (pagecalls.go)
+	PageCalls []string `json:"page_calls,omitempty"`
 	// Done: how an activation answers that it did its work, where not "ok"
 	Done *ApplyAnswer `json:"done,omitempty"`
 	// Service: what an activation starts and stops
@@ -246,6 +249,9 @@ func Build(models []*model.Model, ctls []*controller.Controller) []*Endpoint {
 			}
 		}
 		for _, a := range c.Actions {
+			if c.ModelBroken && a.DeclaredIn == baseModelCtl {
+				continue // it cannot create the model: HTTP 500, whatever is sent
+			}
 			if a.Generic || a.Moved {
 				continue // read once per list instead (controller/lists.go)
 			}
@@ -519,6 +525,15 @@ func classify(e *Endpoint, c *controller.Controller, a *controller.Action, mdl *
 		}
 	}
 
+	// 0. the same written out by a controller that names no model
+	if a.OwnModel != "" && mdl != nil {
+		e.Kind, e.Source, e.Methods, e.Wrapper = KindModelGet, SourceBaseCall, []string{"GET"}, a.RespKey
+		if a.OwnModel == "set" {
+			e.Kind, e.Methods, e.Wrapper, e.MayCompute = KindModelSet, []string{"POST"}, a.ReqKey, a.OwnSets
+		}
+		setModel()
+		return
+	}
 	// 1. generic model get/set from ApiMutableModelControllerBase
 	// (an override that only wraps a *Base helper, e.g. getAction($uuid)
 	// calling getBase, is an entry action and handled in step 3)

@@ -57,6 +57,8 @@
    "why": "without it every change issues the certificate again"},
   {"resource":"tailscale/authentication","values":{"preAuthKey":"tskey-auth-contracttest1"},
    "why":"required, empty by default"},
+  {"resource":"siproxd/general","values":{"if_inbound":"lan","if_outbound":"wan","use_rport":"0","plugin_fix_bogus_via_networks":"192.0.2.0/24","plugin_fbox_anoncall_networks":"192.0.2.0/24"},
+   "why":"both interfaces are required, empty by default, on 25.7 two networks too; the default Option1 of use_rport is none of the options (upstream)"},
   {"resource":"core/firmware","with":[{"fields":["subscription"],"values":{"mirror":"https://mirror.example.com","flavour":"a/b"},"value":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"},{"fields":["subscription"],"values":{"mirror":"https://opnsense-update.deciso.com","flavour":"a/b"},"value":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"},{"fields":["type"],"values":{},"value":"devel"}],
    "why":"a subscription is checked unless the mirror is an own one; the types are those of the firmware"},
   {"resource":"zerotier/network#networks.network","settings":[{"resource":"zerotier/settings","values":{"enabled":"1"}}],

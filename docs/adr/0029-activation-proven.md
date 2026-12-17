@@ -29,6 +29,8 @@ exactly; the others are mostly pages without one), and what they cannot show:
 
 ## Decision
 
+0. Since 0.38.0 the generator compares the pages itself
+   ([ADR 0032](0032-web-pages-as-a-source.md)), which found two more follow-ups.
 1. The four follow-ups are listed in `internal/ir/followup.go` and appended to
    `apply_more`. They are reviewed by hand: nothing in the API code ties them to
    the stored values, and the pages are not part of the input of the generator.

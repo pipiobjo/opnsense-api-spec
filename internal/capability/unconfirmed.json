@@ -1,5 +1,5 @@
 {
- "about": "Settings whose value the contract test cannot confirm, and why. The data names them with this reason (verified.unconfirmed), so that a consumer can warn. A setting that is neither confirmed nor listed here fails 'opnsense-api-spec unconfirmed'. field: a name, or * for all of the resource.",
+ "about": "Settings whose value the contract test cannot confirm, and why. Also what no resource describes: settings <model>, list <model> <path>, call <endpoint> of a web page. The data names them with this reason (verified.unconfirmed), so that a consumer can warn. A setting that is neither confirmed nor listed here fails 'opnsense-api-spec unconfirmed'. field: a name, or * for all of the resource.",
  "entries": [
   {"resource":"interfaces/wireless_settings#clone","field":"*","reason":"the test VM has no wireless card"},
   {"resource":"interfaces/vip_settings#vip","field":"subnet","reason":"written and shown as part of network"},
@@ -19,6 +19,26 @@
   {"resource":"tailscale/settings","field":"useExitNode","reason":"offers the nodes of an account with the vendor"},
   {"resource":"ipsec/settings","field":"charon.plugins.eap-radius.servers","reason":"names an authentication server, which no API creates"},
   {"resource":"ipsec/key_pairs","field":"charon.plugins.eap-radius.servers","reason":"names an authentication server, which no API creates"},
-  {"resource":"ipsec/pre_shared_keys","field":"charon.plugins.eap-radius.servers","reason":"names an authentication server, which no API creates"}
+  {"resource":"ipsec/pre_shared_keys","field":"charon.plugins.eap-radius.servers","reason":"names an authentication server, which no API creates"},
+  {"resource":"call /api/acmeclient/service/configtest","field":"*","reason":"checks the configuration, changes nothing"},
+  {"resource":"call /api/haproxy/service/configtest","field":"*","reason":"checks the configuration, changes nothing"},
+  {"resource":"call /api/caddy/service/validate","field":"*","reason":"checks the configuration, changes nothing"},
+  {"resource":"call /api/syslog/service/reset","field":"*","reason":"a button of its own: deletes the logs"},
+  {"resource":"call /api/vnstat/service/resetdb","field":"*","reason":"a button of its own: deletes the recorded data"},
+  {"resource":"call /api/redis/service/resetdb","field":"*","reason":"a button of its own: deletes the database"},
+  {"resource":"call /api/proxy/service/downloadacls","field":"*","reason":"part of fetchacls, which is linked"},
+  {"resource":"call /api/ids/service/reloadRules","field":"*","reason":"part of reconfigure, which is linked"},
+  {"resource":"call /api/netbird/authentication/up","field":"*","reason":"a button of its own: connects to the account; saving the key does not"},
+  {"resource":"call /api/netbird/authentication/down","field":"*","reason":"a button of its own: disconnects"},
+  {"resource":"call /api/firewall/alias/update","field":"*","reason":"a button of its own: downloads the GeoIP and bogon lists again"},
+  {"resource":"call /api/firewall/alias/setGeoIP","field":"*","reason":"stores geoip.url, which firewall/alias has too"},
+  {"resource":"call /api/core/initial_setup/configure","field":"*","reason":"applies the setup assistant, a tool"},
+  {"resource":"call /api/diagnostics/ping/start","field":"*","reason":"starts a run of the tool"},
+  {"resource":"call /api/diagnostics/packet_capture/start","field":"*","reason":"starts a run of the tool"},
+  {"resource":"call /api/helloworld/service/test","field":"*","reason":"an example plugin: sends a test message"},
+  {"resource":"call /api/helloworld/service/reload","field":"*","reason":"an example plugin: writes its file"},
+  {"resource":"settings OPNsense\\Backup\\GitSettings","field":"*","reason":"no API: the page of the configuration backups is not one of its"},
+  {"resource":"settings OPNsense\\Backup\\NextcloudSettings","field":"*","reason":"no API: the page of the configuration backups is not one of its"},
+  {"resource":"settings OPNsense\\Backup\\SftpSettings","field":"*","reason":"no API: the page of the configuration backups is not one of its"}
  ]
 }

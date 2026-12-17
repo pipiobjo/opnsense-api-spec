@@ -6,8 +6,8 @@ first, then the client (`opnsense-api-go/todo.adoc`) in one go, then the
 provider. A finished item is ticked with its commit and generator version and
 removed once it is published. Decisions and evidence belong in `docs/adr/`.
 
-Numbers: OPNsense 26.7.11, generator 0.37.0: 324 resources written and read
-back, 1 not testable, 4727 of 4789 settings confirmed, every other one with a reason in the data.
+Numbers: OPNsense 26.7.11, generator 0.38.0: 332 resources written and read
+back, 1 not testable, 4939 of 5001 settings confirmed, every other one with a reason in the data.
 
 == Done means
 
@@ -50,8 +50,8 @@ back, 1 not testable, 4727 of 4789 settings confirmed, every other one with a re
    answers `error: null`.
 * [*] (0.31.0) `ids/settings#fileTags.tag` on 25.7.11 and 26.1.11: the core alone offers no
   property there. Tested next to os-etpro-telemetry, which brings one.
-* [ ] os-udpbroadcastrelay on 25.7.11: its list has no described operation there. 25.7
-  is frozen: decide whether it is worth it.
+* [*] (0.38.0) os-udpbroadcastrelay on 25.7.11: the code misspells the name of its model; the
+  list is described and confirmed.
 * [*] (0.29.0) `auth/user_api_key#apikey`: `auth/user/addApiKey/{username}` adds, without a
   body. Needs: an add with a parameter in the path and values in its answer.
   Tried on 26.7.11:

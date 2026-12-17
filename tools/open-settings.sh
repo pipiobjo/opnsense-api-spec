@@ -26,9 +26,13 @@ gen=$(jq -r .generator "$dir/catalog.json")
 if ! jq -en --arg g "$gen" '($g | split(".") | map(tonumber)) >= [0, 37, 0]' >/dev/null; then
   echo "the data is from generator $gen; settings are explained from 0.37.0 on" >&2; exit 2
 fi
-open=$(jq -r '.resources // {} | to_entries[] | .key as $id | .value.verified // {} | .[]
+open=$({ jq -r '.resources // {} | to_entries[] | .key as $id | .value.verified // {} | .[]
     | select(.same_definition_as == null and (.generator | split(".") | map(tonumber)) >= [0, 37, 0]) | .release as $r | .unconfirmed // {}
-    | to_entries[] | select(.value == "reason not known") | "\($r) \($id) \(.key)"' "$dir"/capabilities/*.json | sort -u)
+    | to_entries[] | select(.value == "reason not known") | "\($r) \($id) \(.key)"' "$dir"/capabilities/*.json
+  # what the newest release has and no resource describes
+  jq -r --slurpfile cat "$dir/catalog.json" '($cat[0].releases // [] | map(select(.current != null)) | group_by(.series) | map(last)) as $new
+    | .package as $p | .missing // {} | to_entries[] | .key as $h | .value | to_entries[] | select(.value == "reason not known") | .key as $w
+    | $new[] | . as $rel | .compositions[] | select(.id == $rel.current and .fragments[$p] == $h) | "\($rel.release) \($w)"' "$dir"/capabilities/*.json; } | sort -u)
 [ -n "$open" ] || { echo "generator $gen: every setting is confirmed or explained" >&2; exit 0; }
 echo "$open"
 exit 3

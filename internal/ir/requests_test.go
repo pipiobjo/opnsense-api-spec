@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/pipiobjo/opnsense-api-spec/internal/controller"
 	"github.com/pipiobjo/opnsense-api-spec/internal/model"
 )
 
@@ -51,5 +52,16 @@ func TestTakenWhenSent(t *testing.T) {
 	markTaken([]*Endpoint{e}, map[string]*model.Model{`opnsense\interfaces\vlan`: m})
 	if len(e.Computed) != 0 || !vlan.Children[1].EmptyFilled || vlan.Children[0].EmptyFilled {
 		t.Errorf("computed %v, filled when empty: vlanif %v, tag %v", e.Computed, vlan.Children[1].EmptyFilled, vlan.Children[0].EmptyFilled)
+	}
+}
+
+// Where the controller misspells its model the inherited get and set can only
+// fail; its own actions stay.
+func TestBrokenModelActions(t *testing.T) {
+	ctl := &controller.Controller{Class: `OPNsense\Demo\Api\SettingsController`, Module: "demo", Name: "settings", ModelClass: `OPNsense\Demo\Relay`, ModelBroken: true,
+		Actions: []*controller.Action{{Name: "get", DeclaredIn: baseModelCtl}, {Name: "set", DeclaredIn: baseModelCtl}, {Name: "getRelay", DeclaredIn: `OPNsense\Demo\Api\SettingsController`}}}
+	eps := Build(nil, []*controller.Controller{ctl})
+	if len(eps) != 1 || eps[0].Path != "/api/demo/settings/getRelay" {
+		t.Errorf("%d endpoints", len(eps))
 	}
 }

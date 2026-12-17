@@ -100,7 +100,20 @@ What is kept by hand, and how a missing entry shows:
 | `internal/verify/activation.go` | what a service needs to start; what the VM cannot start | a skipped activation |
 | `internal/model/elsewhere.go` | volatile fields that are kept elsewhere or used; fields own code always fills | a finding |
 | `internal/ir/requests.go` | fields every change must send | a finding |
-| `internal/ir/followup.go` | calls that make a change effective | **nothing**: compare with the web pages ([ADR 0029](adr/0029-activation-proven.md)) |
+| `internal/ir/followup.go` | calls that make a change effective | `call <endpoint>` in "Not described" ([ADR 0032](adr/0032-web-pages-as-a-source.md)) |
+
+### Something is not described
+
+`tools/open-settings.sh` and the release notes ("Not described") also name what no
+resource covers:
+
+- `call /api/...`: a web page calls it when it saves or applies. Read the action.
+  It makes a change effective: `internal/ir/followup.go`, and a test of the effect in
+  `internal/verify/activation.go`. It does something else (a test, a reset): a
+  reason in `unconfirmed.json`.
+- `settings <model>` or `list <model> <path>`: the generator does not read how its
+  controller stores it. Add the form to `internal/controller`; a reason only when
+  there is no API for it.
 
 ### Explain or confirm a setting
 

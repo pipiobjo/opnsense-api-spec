@@ -82,7 +82,7 @@ func activations(c *Client, rel *ir.Release, models map[string]*model.Model, pac
 		}
 		a := &activation{c: c, w: w, at: byPath, e: e, r: &Result{Path: p, Method: "POST", Check: CheckActivation}}
 		switch {
-		case cronEffects[p] != nil && byPath[cronEffects[p].set] != nil:
+		case cronEffects[p] != nil && byPath[cronEffects[p].set] != nil && (cronEffects[p].list == "" || byPath[cronEffects[p].list] != nil):
 			a.cron(cronEffects[p], byPath[cronEffects[p].set])
 		case e.Service != nil && (e.Service.Switch != "" || byPath[e.Service.Set] != nil):
 			a.service()
@@ -308,15 +308,19 @@ func (a *activation) service() {
 	a.end(StatusOK, "")
 }
 
-// cronEffect: settings that take effect as a scheduled job, which only the
-// activation makes.
+// cronEffect: settings that take effect as entries elsewhere, such as a scheduled
+// job, which only the activation makes.
 type cronEffect struct {
-	set     string
-	on, off map[string]string
-	origin  string // of the job
+	set         string
+	on, off     map[string]string
+	origin      string // of the job
+	list, field string // where the entries are; default: the scheduled jobs
+	kept        bool   // switching off leaves them
 }
 
 var cronEffects = map[string]*cronEffect{
+	"/api/acmeclient/settings/fetchHAProxyIntegration": {set: "/api/acmeclient/settings/set", origin: "find_acme_challenge", list: "/api/haproxy/settings/searchAcls", field: "name", kept: true,
+		on: map[string]string{"settings.enabled": "1", "settings.haproxyIntegration": "1"}, off: map[string]string{"settings.enabled": "0", "settings.haproxyIntegration": "0"}},
 	"/api/acmeclient/settings/fetchCronIntegration": {set: "/api/acmeclient/settings/set", origin: "AcmeClient",
 		on: map[string]string{"settings.enabled": "1", "settings.autoRenewal": "1"}, off: map[string]string{"settings.enabled": "0"}},
 	"/api/haproxy/maintenance/fetchCronIntegration": {set: "/api/haproxy/maintenance/set", origin: "HAProxy",
@@ -324,12 +328,13 @@ var cronEffects = map[string]*cronEffect{
 }
 
 func (a *activation) cron(x *cronEffect, set *ir.Endpoint) {
+	list, field := cmp.Or(x.list, "/api/cron/settings/searchJobs"), cmp.Or(x.field, "origin")
 	jobs := func() int {
 		n := 0
-		_, v, _, _ := a.c.do("GET", "/api/cron/settings/searchJobs", nil)
+		_, v, _, _ := a.c.do("GET", list, nil)
 		rows, _ := asMap(v)["rows"].([]any)
 		for _, r := range rows {
-			if asMap(r)["origin"] == x.origin {
+			if asMap(r)[field] == x.origin {
 				n++
 			}
 		}
@@ -339,7 +344,7 @@ func (a *activation) cron(x *cronEffect, set *ir.Endpoint) {
 		name         string
 		vals         map[string]string
 		before, then int
-	}{{"on", x.on, 0, 1}, {"off", x.off, 1, 0}} {
+	}{{"on", x.on, 0, 1}, {"off", x.off, 1, map[bool]int{true: 1}[x.kept]}} {
 		if w := postFields(a.c, set.Path, set, nil, turn.vals); !w.saved {
 			a.end(StatusSkipped, "switching "+turn.name+" refused: "+trunc(w.raw))
 			return

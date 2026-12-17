@@ -15,6 +15,7 @@ import (
 	"github.com/pipiobjo/opnsense-api-spec/internal/controller"
 	"github.com/pipiobjo/opnsense-api-spec/internal/ir"
 	"github.com/pipiobjo/opnsense-api-spec/internal/model"
+	"github.com/pipiobjo/opnsense-api-spec/internal/pages"
 	"github.com/pipiobjo/opnsense-api-spec/internal/quality"
 )
 
@@ -74,6 +75,11 @@ func Release(appDir string, owners *Owners, meta ir.Release) (*ir.Release, error
 	sort.Strings(rel.Conflicts)
 	rel.Generator.Name, rel.Generator.Version = ir.GeneratorName, ir.GeneratorVersion
 	rel.Endpoints = ir.Build(models, ctls)
+	views, err := pages.Load(appDir)
+	if err != nil {
+		return nil, err
+	}
+	ir.LinkPages(rel.Endpoints, views)
 	if rel.Framework, rel.FrameworkHash, err = quality.Fingerprint(appDir); err != nil {
 		return nil, err
 	}

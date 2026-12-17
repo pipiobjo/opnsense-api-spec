@@ -105,3 +105,20 @@ func TestNeverTaken(t *testing.T) {
 		t.Errorf("the data says that the endpoint can fill it: %q", r.Findings)
 	}
 }
+
+// A field the endpoint can change itself may read back otherwise, but at least
+// one value has to be taken.
+func TestMayComputeTakesOne(t *testing.T) {
+	set := &ir.Endpoint{Path: "/api/x/settings/set", MayCompute: []string{"general.mode"}}
+	o := honest()
+	o.readAs = map[string]string{"general.mode": "a"}
+	if r := probeResult(set, o.target(), probeModel()); r.Status != StatusOK {
+		t.Errorf("one of two values taken: %s %q", r.Status, r.Findings)
+	}
+	o = honest()
+	o.readAs = map[string]string{"general.mode": "c"}
+	o.validate["general.mode"] = oneOf("a", "b", "c")
+	if r := probeResult(set, o.target(), probeModel()); r.Status != StatusMismatch {
+		t.Errorf("no value taken: %s %q", r.Status, r.Findings)
+	}
+}

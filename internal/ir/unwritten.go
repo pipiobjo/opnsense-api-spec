@@ -57,3 +57,29 @@ func Unwritten(models []*model.Model, eps []*Endpoint) []string {
 	sort.Strings(out)
 	return out
 }
+
+// UnwrittenSettings lists the models that have settings (fields outside of
+// lists) and no derived set, by class, sorted: a whole page of settings the
+// data does not know (FreeRADIUS, Telegraf and others, up to generator 0.37.0).
+func UnwrittenSettings(models []*model.Model, eps []*Endpoint) []string {
+	written := map[string]bool{}
+	for _, e := range eps {
+		if e.Kind == KindModelSet {
+			written[e.Model] = true
+		}
+	}
+	var has func(n *model.Node) bool
+	has = func(n *model.Node) bool {
+		return slices.ContainsFunc(n.Children, func(c *model.Node) bool {
+			return c.Kind == model.KindField && !c.ServerSet() && !c.Volatile || c.Kind == model.KindContainer && has(c)
+		})
+	}
+	var out []string
+	for _, m := range models {
+		if m.Root != nil && m.Mount != model.MountMemory && !written[m.Class] && has(m.Root) {
+			out = append(out, m.Class)
+		}
+	}
+	slices.Sort(out)
+	return out
+}

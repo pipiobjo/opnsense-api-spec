@@ -177,7 +177,15 @@ func (h Header) Qualify(name string) string {
 		return name[1:]
 	}
 	first, rest, qualified := strings.Cut(name, `\`)
-	if imp, ok := h.Uses[first]; ok {
+	imp, ok := h.Uses[first]
+	if !ok { // PHP compares class names without case: use Eap, new EAP()
+		for alias, class := range h.Uses {
+			if strings.EqualFold(alias, first) {
+				imp, ok = class, true
+			}
+		}
+	}
+	if ok {
 		if qualified {
 			return imp + `\` + rest
 		}

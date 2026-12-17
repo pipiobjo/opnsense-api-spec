@@ -122,6 +122,11 @@ type Action struct {
 	RespKey string `json:"resp_key,omitempty"`
 	ReqKey  string `json:"req_key,omitempty"`
 	ReqNew  string `json:"req_new,omitempty"`
+	// OwnModel: "get" or "set" of a settings page whose controller creates the
+	// model itself (ownmodel.go); OwnSets: fields that set changes before it
+	// stores them
+	OwnModel string   `json:"own_model,omitempty"`
+	OwnSets  []string `json:"own_sets,omitempty"`
 	// Adds: keys a get action writes into the getBase result below its
 	// wrapper ($result['connection']['uuid'] = ...) (getAdds); the IR
 	// keeps those that are not fields of the model (ir.Endpoint.Adds)
@@ -153,8 +158,10 @@ type Class struct {
 	ServiceClass string `json:"service_class,omitempty"`
 	// ServiceEnabled: $internalServiceEnabled, the field of that model that
 	// switches the service on
-	ServiceEnabled string             `json:"service_enabled,omitempty"`
-	Actions        map[string]*Action `json:"-"`
+	ServiceEnabled string `json:"service_enabled,omitempty"`
+	// ModelBroken: $internalModelClass names no class; the inherited actions fail
+	ModelBroken bool               `json:"model_broken,omitempty"`
+	Actions     map[string]*Action `json:"-"`
 	// protected hooks of ApiMutableModelControllerBase this class overrides
 	Hooks []string `json:"hooks,omitempty"`
 	// HookSets: fields its setBaseHook assigns ($node->updated->time = ...),
@@ -189,6 +196,7 @@ type Controller struct {
 	ServiceClass string `json:"service_class,omitempty"`
 	// ServiceEnabled: the field of that model that switches the service on
 	ServiceEnabled string    `json:"service_enabled,omitempty"`
+	ModelBroken    bool      `json:"model_broken,omitempty"`
 	Hooks          []string  `json:"hooks,omitempty"`        // overridden hooks (getModelNodes, ...)
 	HookSets       []string  `json:"hook_sets,omitempty"`    // fields setBaseHook assigns (Class.HookSets)
 	HookMaySet     []string  `json:"hook_may_set,omitempty"` // and under a condition only
@@ -399,6 +407,17 @@ func ParseFile(src, relFile string) []*Class {
 		if cl.mapped = mappedUses(cl, code, body); len(cl.mapped) > 0 && cl.ModelClass == "" {
 			if m := mapModelRe.FindStringSubmatch(methods(body)["getModel"]); m != nil && m[1] == m[3] {
 				cl.ModelClass = header.Qualify(m[2])
+			}
+		}
+		if strings.HasSuffix(cl.ModelClass, ";") && hasLegacy(cl) {
+			// os-udpbroadcastrelay on 25.7 names its model with a semicolon inside the
+			// quotes: the inherited get and set cannot find it, the actions written
+			// here create it themselves and work
+			cl.ModelClass, cl.ModelBroken = "", true
+		}
+		if cl.ModelClass == "" && !hasLegacy(cl) {
+			if c := ownModel(cl, code); c != "" {
+				cl.ModelClass = header.Qualify(c)
 			}
 		}
 		if cl.ModelClass == "" && hasLegacy(cl) {
@@ -744,6 +763,7 @@ func Resolve(classes map[string]*Class) []*Controller {
 			if cl.ServiceClass != "" {
 				ctl.ServiceClass = cl.ServiceClass
 			}
+			ctl.ModelBroken = ctl.ModelBroken || cl.ModelBroken
 			if cl.ServiceEnabled != "" {
 				ctl.ServiceEnabled = cl.ServiceEnabled
 			}

@@ -113,6 +113,7 @@
             }
           }
         },
+        "missing": {"type": "object", "propertyNames": {"$ref": "#/$defs/hash"}, "additionalProperties": {"type": "object", "additionalProperties": {"type": "string"}}, "description": "per fragment what it has and no resource describes (list, settings, call of a web page), with the reason"},
         "select": {
           "type": "object",
           "description": "framework -> package version -> fragment",

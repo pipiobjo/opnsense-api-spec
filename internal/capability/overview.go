@@ -105,15 +105,14 @@ func Overview(cat *Catalog, docs map[string]*Doc, release string) (string, error
 	count := map[Level]int{}
 	total, confirmed, fields, outputs, others := 0, 0, 0, 0, 0
 	shown, answered, untried := 0, 0, 0 // resources by what their activation showed
-	var none, undescribed []string
+	var none []string
+	missing := map[string]string{}
 	for _, pkg := range slices.Sorted(maps.Keys(comp.Fragments)) {
 		d, hash := docs[pkg], comp.Fragments[pkg]
 		if d == nil {
 			return "", fmt.Errorf("release %s: no document for %s", release, pkg)
 		}
-		for _, l := range d.undescribed[hash] {
-			undescribed = append(undescribed, code(l))
-		}
+		maps.Copy(missing, d.Missing[hash])
 		for _, vs := range d.Actions {
 			for _, a := range vs {
 				if contains(a.In, hash) {
@@ -180,11 +179,7 @@ func Overview(cat *Catalog, docs map[string]*Doc, release string) (string, error
 	p("only known that the endpoint reports success, for %d the test VM could not tell.", untried)
 	p("Whether a service takes over each single field is not tested.")
 	p("")
-	if len(undescribed) > 0 {
-		p("Not in the tables either, because no operation on them is described yet: the")
-		p("lists %s (model and path).", strings.Join(undescribed, ", "))
-		p("")
-	}
+	writeMissing(p, missing)
 	writeUnconfirmed(p, rows)
 	for _, pkg := range slices.Sorted(maps.Keys(rows)) {
 		rs := rows[pkg]

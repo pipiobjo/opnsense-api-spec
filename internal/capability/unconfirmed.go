@@ -73,14 +73,25 @@ func (v *ResVerify) unconfirmed(id string, res *Resource, api *API, hash string)
 func WithoutReason(docs map[string]*Doc) []string {
 	found := map[string]bool{}
 	for _, d := range docs {
+		tested := map[string]string{} // fragment -> release
 		for id, res := range d.Resources {
-			for _, bySeries := range res.bySeries {
+			for hash, bySeries := range res.bySeries {
 				for _, v := range bySeries {
+					if v.Generator == ir.GeneratorVersion {
+						tested[hash] = v.Release
+					}
 					for name, why := range v.Unconfirmed {
 						if why == reasonNone && v.Generator == ir.GeneratorVersion {
 							found[fmt.Sprintf("%s %s %s", v.Release, id, name)] = true
 						}
 					}
+				}
+			}
+		}
+		for hash, r := range tested {
+			for w, why := range d.Missing[hash] {
+				if why == reasonNone {
+					found[r+" "+w] = true
 				}
 			}
 		}

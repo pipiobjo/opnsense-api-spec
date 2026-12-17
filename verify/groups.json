@@ -23,6 +23,13 @@
         "os-redis"
       ],
       "why": "ntopng needs a running Redis, which os-redis brings; the package does not depend on it. Seen on 2026-12-17: in nine results (three runs, three series) ntopng started in exactly the four in which the two shared a VM."
+    },
+    {
+      "packages": [
+        "os-acme-client",
+        "os-haproxy"
+      ],
+      "why": "the HAProxy integration of os-acme-client makes its entries in os-haproxy, and does nothing without it; its activation is tested by these entries (2026-12-17)."
     }
   ]
 }

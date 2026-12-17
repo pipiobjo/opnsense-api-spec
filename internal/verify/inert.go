@@ -231,3 +231,10 @@ func neverTaken(ps []Probe, mayCompute []string) []string {
 	}
 	return out
 }
+
+// takesValue: one value of the field was accepted and read back as sent.
+func takesValue(ps []Probe, field string) bool {
+	return slices.ContainsFunc(ps, func(p Probe) bool {
+		return p.Field == field && p.Accept && p.Value != "" && p.Outcome == OutcomeAgreed && !p.Unread
+	})
+}

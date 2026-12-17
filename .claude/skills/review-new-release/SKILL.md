@@ -13,7 +13,7 @@ add it there in the same change.
 ## 1. Look
 
 ```sh
-tools/open-settings.sh                                  # settings without confirmation and reason
+tools/open-settings.sh                                  # settings and parts without confirmation and reason
 gh issue list --label needs-you --state open            # something stopped for 7 days
 gh release list --limit 10                              # pre-release "not verified"?
 gh run list --workflow pipeline.yml --limit 3
@@ -31,6 +31,7 @@ what each means for a user. A list, never a share.
 | a setting the test could confirm with a better value or an entry that exists | section 3 |
 | a setting the test VM cannot confirm | a reason in `internal/capability/unconfirmed.json` |
 | no setting: own code always fills it | `internal/model/elsewhere.go`, `made` |
+| `call`, `settings` or `list`: something no resource describes | operations.md, "Something is not described" |
 | a finding: the firewall does otherwise than the data says | skill `fix-wrong-statement` |
 | a new way of saving that the data cannot express | an ADR first, then the generator |
 

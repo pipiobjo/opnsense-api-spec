@@ -113,8 +113,9 @@ type Doc struct {
 	Resources map[string]*Resource         `json:"resources"`
 	Actions   map[string][]*Action         `json:"actions,omitempty"`
 
-	// undescribed: fragment -> its models' entry lists no endpoint names
-	undescribed map[string][]string
+	// Missing: fragment -> what it has and no resource describes, with the reason
+	// (missing.go)
+	Missing map[string]map[string]string `json:"missing,omitempty"`
 
 	rawRes map[string]*rawResource
 	rawAct map[string]*rawAction
@@ -556,7 +557,7 @@ func (d *Doc) add(hash string, f *fragment.Fragment) {
 	for _, m := range f.Models {
 		models[m.Class] = m
 	}
-	d.noteUndescribed(hash, f)
+	d.noteMissing(hash, f)
 	// group endpoints per resource; prefer one endpoint per operation
 	groups := map[string][]cand{}
 	kinds := map[string]string{}
@@ -666,23 +667,6 @@ func (d *Doc) add(hash string, f *fragment.Fragment) {
 		}
 		a.byHash[hash] = &Action{Kind: string(e.Kind), Methods: e.Methods, Params: params(e), Model: e.Model,
 			Source: string(e.Source), Gaps: gapCodes(e.Gaps), Done: e.Done, Service: e.Service}
-	}
-}
-
-// noteUndescribed keeps the entry lists no operation writes and no endpoint
-// names at all: they have no resource, so nothing else would mention them.
-func (d *Doc) noteUndescribed(hash string, f *fragment.Fragment) {
-	named := map[string]bool{}
-	for _, e := range f.Endpoints {
-		named[e.Model+" "+e.ModelPath] = true
-	}
-	for _, l := range ir.Unwritten(f.Models, f.Endpoints) {
-		if !named[l] {
-			if d.undescribed == nil {
-				d.undescribed = map[string][]string{}
-			}
-			d.undescribed[hash] = append(d.undescribed[hash], l)
-		}
 	}
 }
 

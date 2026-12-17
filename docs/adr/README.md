@@ -33,6 +33,7 @@
 | [0029](0029-activation-proven.md) | Activations are called, and proven where a service is behind them | implemented |
 | [0030](0030-every-statement-refutable.md) | No statement without a check that can refute it | implemented |
 | [0031](0031-evidence-per-field.md) | Every setting is confirmed, or the data says why not | implemented |
+| [0032](0032-web-pages-as-a-source.md) | The web pages as a second source for what is missing | implemented |
 
 Format: context, decision, consequences, evidence. A superseded ADR stays
 and links to its successor.

@@ -204,7 +204,7 @@ func (p *Pipeline) Fetch(version string, plugins bool, dir string) (*Fetched, er
 			return nil, err
 		}
 		files, err := pkgrepo.ReadArchive(bytes.NewReader(data), func(n string) bool {
-			return strings.HasPrefix(n, mvcPrefix) && (strings.HasSuffix(n, ".xml") || strings.HasSuffix(n, ".php"))
+			return strings.HasPrefix(n, mvcPrefix) && (strings.HasSuffix(n, ".xml") || strings.HasSuffix(n, ".php") || strings.HasSuffix(n, ".volt"))
 		})
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", pk.Name, err)

@@ -187,8 +187,8 @@ func TestUndescribedLists(t *testing.T) {
 	f := &fragment.Fragment{Models: []*model.Model{{Class: "M", Root: &model.Node{Kind: model.KindContainer, Children: []*model.Node{list("seen"), list("read"), list("hidden")}}}},
 		Endpoints: []*ir.Endpoint{{Kind: ir.KindItemSet, Model: "M", ModelPath: "seen"}, {Kind: ir.KindItemSearch, Model: "M", ModelPath: "read"}}}
 	d := &Doc{}
-	d.noteUndescribed("h", f)
-	if got := d.undescribed["h"]; len(got) != 1 || got[0] != "M hidden" {
+	d.noteMissing("h", f)
+	if got := d.Missing["h"]; len(got) != 1 || got["list M hidden"] != reasonNone {
 		t.Errorf("got %v, want only the list nothing names", got)
 	}
 }

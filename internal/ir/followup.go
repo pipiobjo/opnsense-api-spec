@@ -39,6 +39,12 @@ type followUp struct {
 var cronAnswer = &ApplyAnswer{Key: "result", Done: []string{"deleted", "new", "no change"}}
 
 var followUps = []followUp{
+	// the entries in HAProxy that answer an ACME challenge, and their link to the
+	// frontends a validation names
+	{model: `OPNsense\AcmeClient\AcmeClient`, paths: []string{"", "validations.validation"}, path: "/api/acmeclient/settings/fetchHAProxyIntegration",
+		ans: &ApplyAnswer{Key: "result", Done: []string{"new", "no change", "repaired"}}},
+	// its reconfigure writes the configuration file only
+	{model: `OPNsense\Tinc\Tinc`, paths: []string{"", "networks.network", "hosts.host"}, path: "/api/tinc/service/restart"},
 	// a newly enabled ruleset has no rules until they are downloaded; the
 	// properties hold the credentials of the download
 	{model: `OPNsense\IDS\IDS`, paths: []string{"files.file", "fileTags.tag"}, path: "/api/ids/service/updateRules"},

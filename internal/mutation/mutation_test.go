@@ -28,6 +28,12 @@ type mutant struct {
 // the contract test's verdicts (S4, S8), the version order (S5) and the
 // rule that nothing is guessed (S2).
 var mutants = []mutant{
+	{"a call of a page the data does not have is not noted", "internal/ir/pagecalls.go",
+		"e.PageCalls = append(e.PageCalls, c.Path)", "_ = c",
+		"./internal/ir", "TestLinkPages"},
+	{"a whole page of settings is missing and nothing says so", "internal/ir/unwritten.go",
+		"m.Mount != model.MountMemory && !written[m.Class] && has(m.Root)", "m.Mount != model.MountMemory && !written[m.Class] && has(m.Root) && false",
+		"./internal/ir", "TestUnwrittenSettings"},
 	{"a setting that never takes a value passes", "internal/verify/inert.go",
 		"if !taken[f] && !slices.Contains(mayCompute, f) {", "if false && !slices.Contains(mayCompute, f) {",
 		"./internal/verify", "TestNeverTaken"},
@@ -148,7 +154,7 @@ var mutants = []mutant{
 	{"a key the firewall does not give is stored unseen", "internal/verify/mapped.go",
 		"obj[noSuchKey] != nil", "obj[noSuchKey] == 0",
 		"./internal/verify/", "^TestMappedCycle$"},
-	{"the overview leaves out lists nobody describes", "internal/capability/capability.go",
+	{"the overview leaves out lists nobody describes", "internal/capability/missing.go",
 		"if !named[l] {", "if named[l] {",
 		"./internal/capability/", "^TestUndescribedLists$"},
 	{"a finder that stores the key elsewhere counts", "internal/controller/keyed.go",
