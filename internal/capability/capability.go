@@ -1211,6 +1211,9 @@ func contains(list []string, v string) bool {
 // VersionOrderFile is the published test table of the version order.
 const VersionOrderFile = "version-order.json"
 
+// StatementsFile is the published list of what the data states.
+const StatementsFile = "statements.json"
+
 // Write stores catalog.json and capabilities/<package>.json below dir,
 // after validating every document against the JSON Schema.
 func Write(dir string, cat *Catalog, docs map[string]*Doc) error {
@@ -1242,7 +1245,7 @@ func Write(dir string, cat *Catalog, docs map[string]*Doc) error {
 // encodeAll returns the bytes of every file Write produces, with
 // catalog.json encoded without DataID.
 func encodeAll(cat *Catalog, docs map[string]*Doc) (map[string][]byte, error) {
-	files := map[string][]byte{"capability.schema.json": schemaJSON, VersionOrderFile: versionOrderJSON}
+	files := map[string][]byte{"capability.schema.json": schemaJSON, VersionOrderFile: versionOrderJSON, StatementsFile: statementsJSON}
 	c := *cat
 	c.DataID = ""
 	var err error

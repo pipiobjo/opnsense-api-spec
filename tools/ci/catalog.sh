@@ -97,8 +97,8 @@ Not an official OPNsense project.
 | Data state | \`$(jq -r .data_id "$OUT/catalog.json")\`; fixed copy: release \`$(state_tag)\`; newest: release \`$(pointer_tag)\` |
 
 Assets: \`catalog.json\` (releases, core versions, packages, \`data_id\`),
-\`capabilities.tar.zst\` (one document per package, the JSON Schema and the
-version-order test table),
+\`capabilities.tar.zst\` (one document per package, the JSON Schema, the
+version-order test table and \`statements.json\`: what each key means for a consumer),
 \`SHA256SUMS\`, and \`$PROVENANCE_ASSET\` (its build provenance attestation). $1
 
 Pre-release: the data format may still change before the provider that

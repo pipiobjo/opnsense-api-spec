@@ -22,6 +22,12 @@ var schemaJSON []byte
 //go:embed version-order.json
 var versionOrderJSON []byte
 
+// statementsJSON says for every key of the data what a consumer does because of
+// it (ADR 0030); published with the data, so that consumers can test against it.
+//
+//go:embed statements.json
+var statementsJSON []byte
+
 // Schema returns the compiled JSON Schema of the format.
 func Schema() (*jsonschema.Schema, error) {
 	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(schemaJSON))

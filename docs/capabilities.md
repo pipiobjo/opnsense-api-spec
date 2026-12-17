@@ -722,6 +722,10 @@ rather than guess:
 - Resource identifiers and field paths are OPNsense's own names. When
   OPNsense renames something, the old name stays with its fragments and the
   new one appears with the new fragments.
+- `statements.json` in the archive lists every key with what it states, the check
+  that tries to refute it, and what a consumer has to do because of it
+  ([statements.md](statements.md)). A consumer can require a test for each entry with
+  `consumer`, and so learns of a new duty before it ignores one.
 - Lists of values. The JSON Schema published with a data state lists the
   values that state uses: validate a state with its own schema, not with
   the schema of an older one. Some lists can grow within format 1 (open);

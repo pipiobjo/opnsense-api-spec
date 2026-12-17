@@ -115,7 +115,7 @@ back, 1 not testable, 4939 of 5001 settings confirmed, every other one with a re
 * [*] (0.36.0) Every key of the data has a check or a reason (`statements.json`, ADR 0030).
 * [*] (0.36.0) Fields said to take no value are written; fields left out of a change are
   looked at; toggles, forms and certificates are tested.
-* [ ] Publish `statements.json` with the data, so that consumers can hold themselves to it.
+* [*] (0.38.0, data only) Publish `statements.json` with the data, so that consumers can hold themselves to it.
 * [*] (0.37.0) ntopng started by chance: it needs os-redis on the same VM; now always together.
 * [ ] Filters of relations: an entry the filter leaves out must not be offered.
 
