@@ -1,0 +1,24 @@
+{
+ "about": "Settings whose value the contract test cannot confirm, and why. The data names them with this reason (verified.unconfirmed), so that a consumer can warn. A setting that is neither confirmed nor listed here fails 'opnsense-api-spec unconfirmed'. field: a name, or * for all of the resource.",
+ "entries": [
+  {"resource":"interfaces/wireless_settings#clone","field":"*","reason":"the test VM has no wireless card"},
+  {"resource":"interfaces/vip_settings#vip","field":"subnet","reason":"written and shown as part of network"},
+  {"resource":"interfaces/vip_settings#vip","field":"subnet_bits","reason":"written and shown as part of network"},
+  {"resource":"interfaces/gif_settings#gif","field":"ipaddr","reason":"written and shown as local-addr"},
+  {"resource":"interfaces/gre_settings#gre","field":"ipaddr","reason":"written and shown as local-addr"},
+  {"resource":"interfaces/gif_settings#gif","field":"if","reason":"written and shown as local-addr"},
+  {"resource":"interfaces/gre_settings#gre","field":"if","reason":"written and shown as local-addr"},
+  {"resource":"firewall/filter#rules.rule","field":"sched","reason":"names a schedule, which no API creates"},
+  {"resource":"firewall/npt#npt.rule","field":"trackif","reason":"needs an interface that tracks another one with a delegated prefix"},
+  {"resource":"ids/settings#policies.policy","field":"content","reason":"offers what the downloaded rules contain; the test VM has no internet"},
+  {"resource":"proxy/settings#forward.acl.remoteACLs.blacklists.blacklist","field":"filter","reason":"offers what the downloaded list contains; the test VM has no internet"},
+  {"resource":"auth/user#user","field":"scrambled_password","reason":"accepted; up to 25.7 the entry does not show that the password changed"},
+  {"resource":"netbird/authentication","field":"setupKey","reason":"accepted, but shown masked or not at all; never write back what is read"},
+  {"resource":"captiveportal/template#templates.template","field":"content","reason":"stored repacked, so it never reads back as sent; that it is stored is tested"},
+  {"resource":"captiveportal/service#templates.template","field":"content","reason":"stored repacked, so it never reads back as sent; that it is stored is tested"},
+  {"resource":"tailscale/settings","field":"useExitNode","reason":"offers the nodes of an account with the vendor"},
+  {"resource":"ipsec/settings","field":"charon.plugins.eap-radius.servers","reason":"names an authentication server, which no API creates"},
+  {"resource":"ipsec/key_pairs","field":"charon.plugins.eap-radius.servers","reason":"names an authentication server, which no API creates"},
+  {"resource":"ipsec/pre_shared_keys","field":"charon.plugins.eap-radius.servers","reason":"names an authentication server, which no API creates"}
+ ]
+}

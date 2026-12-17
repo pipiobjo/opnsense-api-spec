@@ -534,6 +534,14 @@ func postObject(c *Client, path string, set *ir.Endpoint, root *model.Node, body
 		a.err = "answers with " + err.Error()
 		return a
 	}
+	if _, told := asMap(v)["errorMessage"]; code == 500 && told {
+		// own code that does not take the value, and does not say which
+		a.own = map[string]bool{}
+		for f := range vals {
+			a.own[f] = true
+		}
+		return a
+	}
 	if err != nil || code != 200 {
 		a.httpErr, a.err = err, fmt.Sprintf("HTTP %d %s", code, trunc(raw))
 		return a
@@ -544,7 +552,7 @@ func postObject(c *Client, path string, set *ir.Endpoint, root *model.Node, body
 		a.saved = true
 		return a
 	}
-	if no && set.Answer != nil && set.Answer.Error != "" {
+	if no && set.Answer != nil && len(asMap(out["validations"])) == 0 {
 		// the message names no field: it is about what was written
 		a.own = map[string]bool{}
 		for f := range vals {
@@ -553,6 +561,15 @@ func postObject(c *Client, path string, set *ir.Endpoint, root *model.Node, body
 		return a
 	}
 	msgs := asMap(out["validations"])
+	if len(msgs) == 0 {
+		// os-zerotier: another key, and the entry's path before the field
+		msgs = map[string]any{}
+		for k, m := range asMap(out["validation"]) {
+			if i := strings.LastIndex(k, "."); i >= 0 {
+				msgs[k[i+1:]] = m
+			}
+		}
+	}
 	if len(msgs) == 0 {
 		a.err = "answers " + trunc(raw)
 		return a
@@ -711,6 +728,13 @@ func probeResult(set *ir.Endpoint, t target, root *model.Node, gaps ...[]gap.Gap
 	r.HTTP = 200
 	var explained []string
 	r.Probes, r.Findings, explained, r.Notes, r.Unprobed = probeRun(t, fields)
+	for i := range r.Probes {
+		p := &r.Probes[i]
+		p.Value = unmade(p.Value)
+		for k, v := range p.Context {
+			p.Context[k] = unmade(v)
+		}
+	}
 	r.Inert = inertProbes(t, set, root)
 	r.Status = status(r.Findings)
 	if r.Status == StatusOK && len(explained) > 0 {
@@ -738,7 +762,7 @@ func probeResult(set *ir.Endpoint, t target, root *model.Node, gaps ...[]gap.Gap
 	}
 	// own code around the store (custom-save) explains a value that differs, not
 	// a statement that is wrong about what a value does
-	if wrong := append(inertFindings(r.Inert), t.omitFindings()...); len(wrong) > 0 {
+	if wrong := slices.Concat(inertFindings(r.Inert), t.omitFindings(), neverTaken(r.Probes, set.MayCompute)); len(wrong) > 0 {
 		r.Status, r.Findings = StatusMismatch, append(r.Findings, wrong...)
 	}
 	return r
@@ -1185,7 +1209,9 @@ func (t target) judge(round []Probe, nodes map[string]*model.Node) ([]Probe, str
 // readBack: readBackProbe, unless the get does not show the stored value.
 func (t target) readBack(p Probe, n *model.Node, got map[string]any) Probe {
 	if t.opaqueRead || t.hidesEmpty && p.Accept && p.Value == "" {
-		p.Outcome, p.Unread = OutcomeAgreed, true
+		// only a value that reads back as sent says something
+		same := p.Accept && p.Value != "" && n != nil && !n.WriteOnly() && fieldWire(n, lookup(got, p.Field)) == p.Value
+		p.Outcome, p.Unread = OutcomeAgreed, !same
 		return p
 	}
 	p = readBackProbe(p, n, got)
@@ -1209,11 +1235,20 @@ func (t target) readBack(p Probe, n *model.Node, got map[string]any) Probe {
 // probe cannot know, so only "not empty" is checked).
 func readBackProbe(p Probe, n *model.Node, got map[string]any) Probe {
 	p.Outcome = OutcomeAgreed
-	if !p.Accept || n == nil || n.WriteOnly() || defaultConverted(n) && p.Claim != ClaimFillsEmpty {
+	if !p.Accept || n == nil || n.WriteOnly() {
 		p.Unread = p.Accept
 		return p
 	}
 	s := fieldWire(n, lookup(got, p.Field))
+	// a class that converts values in a way the data does not describe: a value
+	// that reads back as sent confirms the field, another one says nothing
+	if defaultConverted(n) && p.Claim != ClaimFillsEmpty && !(p.Value != "" && strings.EqualFold(p.Value, s)) {
+		p.Unread = true
+		return p
+	}
+	if defaultConverted(n) && p.Claim != ClaimFillsEmpty {
+		return p
+	}
 	switch {
 	case p.Claim == ClaimKeepsEmpty, p.Claim == ClaimFillsEmpty:
 		if s == "" {

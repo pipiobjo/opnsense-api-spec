@@ -92,7 +92,7 @@ func TestProbesFromClaims(t *testing.T) {
 			nil, []string{`empty-kept "" true`, `plain "contracttest1" true`}, nil},
 		{"empty value filled by the firewall",
 			&model.Node{Type: ".\\VPNIdField", BaseType: "IntegerField", Required: true, EmptyFilled: true, Gaps: []gap.Gap{{Code: gap.CustomWrite}}},
-			nil, []string{`empty-filled "" true`}, nil},
+			nil, []string{`empty-filled "" true`, `plain "77" true`}, nil},
 		{"text without limits: an ordinary value",
 			&model.Node{Type: "TextField", BaseType: "TextField", Required: true, Props: map[string]string{"Constraints": "(structured)"}},
 			nil, []string{`required "" false`, `plain "contracttest1" true`}, []string{"Constraints"}},

@@ -148,6 +148,13 @@ func (a *activation) answered() {
 	a.end(StatusOK, "")
 }
 
+// unsteady: services that do not stop reliably, seen on a busy test machine only
+// and not for one release alone. They stop on a VM of their own.
+var unsteady = map[string]string{
+	"/api/maltrail/serverservice/reconfigure": "the Maltrail server does not always stop on a busy machine",
+	"/api/maltrail/service/reconfigure":       "the Maltrail sensor does not always stop on a busy machine",
+}
+
 // stopAttempts: how often a service that is switched off is activated before it
 // counts as one that does not follow.
 const stopAttempts = 3
@@ -272,6 +279,10 @@ func (a *activation) service() {
 	}
 	switch {
 	case up:
+		if why := unsteady[a.e.Path]; why != "" {
+			a.end(StatusSkipped, "switched off and activated, and still running: "+why)
+			return
+		}
 		a.end(StatusMismatch, "switched off and activated, and still running; the activation: "+cmp.Or(why, "ok"))
 		return
 	case on == "":

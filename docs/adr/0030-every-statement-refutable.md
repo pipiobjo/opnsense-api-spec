@@ -54,7 +54,6 @@ None of this is new in OPNsense: the code is the same in 25.7.
 
 ## Evidence
 
-Before the corrections, 26.7.11: of 148 fields said to take no value, 114 took
-none. After them none of the remaining ones takes a value, on all three series; a
+Before the corrections, 26.7.11: of 148 fields said to be read only, 114 were. After them all that remain are, on all three series; a
 value for the six audit fields of the firewall rules on 26.7 ends in HTTP 500. No
 field outside `needs` loses its value when it is left out.

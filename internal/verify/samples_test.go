@@ -35,7 +35,7 @@ func TestSamples(t *testing.T) {
 		"nginx/settings": `OPNsense\Nginx\Nginx`, "radsecproxy/tls": `OPNsense\RadSecProxy\RadSecProxy`, "beats/settings": `OPNsense\Beats\Filebeat`,
 		"cloudflared/settings": `OPNsense\Cloudflared\Cloudflared`, "helloworld/settings": `OPNsense\HelloWorld\HelloWorld`,
 		"captiveportal/template": `OPNsense\CaptivePortal\CaptivePortal`, "captiveportal/service": `OPNsense\CaptivePortal\CaptivePortal`, "auth/user_api_key": `OPNsense\Auth\ApiKey`,
-		"interfaces/wireless_settings": `OPNsense\Interfaces\Wireless`, "trust/cert": `OPNsense\Trust\Cert`, "zerotier/network": `OPNsense\Zerotier\Zerotier`,
+		"interfaces/wireless_settings": `OPNsense\Interfaces\Wireless`, "core/firmware": `OPNsense\Core\Firmware`, "tailscale/authentication": `OPNsense\Tailscale\Authentication`, "trust/cert": `OPNsense\Trust\Cert`, "zerotier/network": `OPNsense\Zerotier\Zerotier`,
 		"auth/user":                  `OPNsense\Auth\User`,
 		"ipsec/manual_spd":           `OPNsense\IPsec\Swanctl`,
 		"netflector/settings":        `OPNsense\Netflector\Netflector`,

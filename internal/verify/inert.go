@@ -157,6 +157,8 @@ func inertProbes(t target, set *ir.Endpoint, root *model.Node) []Inert {
 		switch {
 		case err != nil:
 			p.Effect, p.Why = "unknown", err.Error()
+		case w.code == 500:
+			p.Effect, p.Why = "unknown", "HTTP 500 "+trunc(w.raw)
 		case w.own[f]:
 			p.Effect, p.Why = "refused", trunc(w.raw)
 		case !w.saved:
@@ -201,6 +203,30 @@ func inertFindings(ps []Inert) []string {
 		case "refused":
 			// what is checked is used: the test knows no value the check takes
 			out = append(out, p.Field+" ("+p.Says+") is checked, so a value is not ignored: "+p.Why)
+		}
+	}
+	return out
+}
+
+// neverTaken: settings whose accepted values never read back as sent. Own code
+// fills them, so the data has to call them read only; a gap that explains a
+// differing value does not explain that.
+func neverTaken(ps []Probe, mayCompute []string) []string {
+	taken, read := map[string]bool{}, map[string]string{}
+	for _, p := range ps {
+		if !p.Accept || p.Value == "" {
+			continue
+		}
+		if p.Outcome == OutcomeNotReadBack && p.Read != nil {
+			read[p.Field] = *p.Read
+			continue
+		}
+		taken[p.Field] = true
+	}
+	var out []string
+	for _, f := range slices.Sorted(maps.Keys(read)) {
+		if !taken[f] && !slices.Contains(mayCompute, f) {
+			out = append(out, f+" never takes a value: it reads "+trunc([]byte(read[f])))
 		}
 	}
 	return out

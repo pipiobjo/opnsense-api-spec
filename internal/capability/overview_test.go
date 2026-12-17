@@ -158,7 +158,7 @@ func TestOverview(t *testing.T) {
 		"26.1.1": {"| **not tested** | 2 |", id + "not tested | **not tested** | 0 of 2 |  |", "<b>os-demo</b>: 0 of 3 written"},
 		"26.1.2": {"| **write not confirmed** | 1 |", id + "yes | **write not confirmed** | 0 of 2 | `no accepted value for: area \\| x` |"},
 		// 26.1.2 ships the same fragment and failed: that is not 26.7's result
-		"26.7.1": {"read it back: 1 of 3 in this release", "| **written** | 1 |", id + "yes | **written** | 0 of 2 | changing an entry not tested |", "<b>os-demo</b>: 1 of 3 written"},
+		"26.7.1": {"held a value that was read back: 1 of 3 in this release", "| **written** | 1 |", id + "yes | **written** | 0 of 2 | changing an entry not tested |", "<b>os-demo</b>: 1 of 3 written"},
 		"26.7.2": {id + "yes | **written** | 0 of 2 | changing an entry not tested; tested on 26.7.1 |"},
 	} {
 		md, err := Overview(cat, docs, rel)
@@ -190,5 +190,22 @@ func TestUndescribedLists(t *testing.T) {
 	d.noteUndescribed("h", f)
 	if got := d.undescribed["h"]; len(got) != 1 || got[0] != "M hidden" {
 		t.Errorf("got %v, want only the list nothing names", got)
+	}
+}
+
+// What only shows what the firewall determines is no setting, and no setting
+// that is missing a confirmation.
+func TestReadOnlyFields(t *testing.T) {
+	res := &Resource{API: []*API{{In: All, Operations: map[string]*Operation{"set": {Computed: []string{"made"}, Forced: map[string]string{"kind": "x"}, Key: "name"}}}}}
+	for name, c := range map[string]struct {
+		f    Field
+		want bool
+	}{
+		"descr": {Field{}, false}, "id": {Field{ServerSet: true}, true}, "hits": {Field{Volatile: true}, true},
+		"key_type": {Field{Volatile: true, Input: true}, false}, "made": {Field{}, true}, "kind": {Field{}, true}, "name": {Field{}, true},
+	} {
+		if got := readOnly(res, name, &c.f, "h"); got != c.want {
+			t.Errorf("%s: read only %v, want %v", name, got, c.want)
+		}
 	}
 }

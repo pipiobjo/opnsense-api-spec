@@ -60,7 +60,9 @@ type row struct {
 	id, kind   string
 	level      Level
 	read       verify.Status
-	confirmed  int // fields that held a value and read it back, of all fields
+	confirmed  int // writable fields that held a value and read it back
+	writable   int // fields that are settings
+	readOnly   int // fields that only show what the firewall determines
 	fields     int
 	note       string
 	activation activation
@@ -99,7 +101,7 @@ func Overview(cat *Catalog, docs map[string]*Doc, release string) (string, error
 
 	rows := map[string][]row{}
 	count := map[Level]int{}
-	total, confirmed, fields, others := 0, 0, 0, 0
+	total, confirmed, fields, outputs, others := 0, 0, 0, 0, 0
 	shown, answered, untried := 0, 0, 0 // resources by what their activation showed
 	var none, undescribed []string
 	for _, pkg := range slices.Sorted(maps.Keys(comp.Fragments)) {
@@ -133,7 +135,8 @@ func Overview(cat *Catalog, docs map[string]*Doc, release string) (string, error
 				}
 				if r.level != LevelNoConfig {
 					confirmed += r.confirmed
-					fields += r.fields
+					fields += r.writable
+					outputs += r.readOnly
 				}
 			}
 		}
@@ -161,9 +164,11 @@ func Overview(cat *Catalog, docs map[string]*Doc, release string) (string, error
 	}
 	p("")
 	p("\"Written\" means stored in the configuration and read back. It does not mean")
-	p("that every field was tested. The column \"Fields confirmed\" counts the fields")
-	p("that held a value and read it back: %d of %d in this release. A field for which", confirmed, fields)
-	p("only the empty value or refused values were tried does not count. Not in the")
+	p("that every field was tested. The column \"Settings confirmed\" counts the fields that")
+	p("can be changed and held a value that was read back: %d of %d in this release. A", confirmed, fields)
+	p("field for which only the empty value or refused values were tried does not count.")
+	p("%d more fields are read only and not counted: they show what the firewall", outputs)
+	p("determines, such as counters, ids and expiry dates. Not in the")
 	p("tables: %d further endpoints that are not resources, such as service restarts,", others)
 	p("status and diagnostics.")
 	p("")
@@ -199,7 +204,7 @@ func Overview(cat *Catalog, docs map[string]*Doc, release string) (string, error
 		}
 		p("<details><summary><b>%s</b>: %s</summary>", name, sum)
 		p("")
-		p("| Resource | Kind | Read | Result | Fields confirmed | Note |")
+		p("| Resource | Kind | Read | Result | Settings confirmed | Note |")
 		p("|---|---|---|---|---:|---|")
 		for _, r := range rs {
 			p("| %s | %s | %s | %s | %s | %s |", code(r.id), r.kind, readText(r.read), shortOf(r.level), fieldText(r), r.note)
@@ -264,12 +269,35 @@ func activationOf(res *Resource, v *ResVerify, hash string) activation {
 	return activationAnswered
 }
 
+// readOnly: the field shows what the firewall determines and is no setting: it
+// works the value out or gives it itself, or the write endpoint always fills it.
+func readOnly(res *Resource, name string, f *Field, hash string) bool {
+	if f.ServerSet || f.Volatile && !f.Input {
+		return true
+	}
+	for _, a := range res.API {
+		set := a.Operations["set"]
+		if !applies(a.In, hash) || set == nil {
+			continue
+		}
+		_, forced := set.Forced[name]
+		return forced || set.Key == name || slices.Contains(set.Computed, name)
+	}
+	return false
+}
+
 func newRow(id string, res *Resource, hash string, rel *Release, noConfig bool) row {
 	r := row{id: id, kind: res.Kind}
-	for _, vs := range res.Fields {
+	settings := map[string]bool{}
+	for name, vs := range res.Fields {
 		for _, f := range vs {
 			if applies(f.In, hash) {
 				r.fields++
+				if settings[name] = !readOnly(res, name, f, hash); settings[name] {
+					r.writable++
+				} else {
+					r.readOnly++
+				}
 			}
 		}
 	}
@@ -283,7 +311,12 @@ func newRow(id string, res *Resource, hash string, rel *Release, noConfig bool) 
 	if v == nil {
 		return r
 	}
-	r.read, r.confirmed = v.Read, len(v.confirmed)
+	r.read = v.Read
+	for f := range v.confirmed {
+		if settings[f] {
+			r.confirmed++
+		}
+	}
 	r.activation = activationOf(res, v, hash)
 	var notes []string
 	switch r.level {
@@ -375,10 +408,10 @@ func readText(s verify.Status) string {
 }
 
 func fieldText(r row) string {
-	if r.fields == 0 {
+	if r.writable == 0 {
 		return ""
 	}
-	return fmt.Sprintf("%d of %d", r.confirmed, r.fields)
+	return fmt.Sprintf("%d of %d", r.confirmed, r.writable)
 }
 
 // code renders text from the firewall or the sources as a code span that

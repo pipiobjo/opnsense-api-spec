@@ -207,12 +207,12 @@ documents keep them.
 | `type` | field class as written in the model XML (`OptionField`, `NetworkField`, a plugin's own class) |
 | `base` | the core base class it resolves to; decides validation and shape |
 | `read_shape` | `string`, or `select` (a read returns `{key: {value, selected}}`, a write takes the keys joined by the list separator); `rows`, a JSON list of objects in both directions; `unknown` when the class could not be resolved |
-| `multiple`, `required`, `volatile` | as in the model; a value sent for a `volatile` field is not stored and has no effect, unless `input` |
+| `multiple`, `required`, `volatile` | as in the model. A `volatile` field is **read only**: the firewall works its value out when it is read (the counters of an alias, the expiry date of a certificate) and ignores one that is sent, unless `input`. It is an output for a consumer, not a setting |
 | `stored_in` | the model calls the field volatile, but own code keeps the value in another place, which this names. It is written and read like any other field, and it can be the same data as a field of another resource (the `servers` of a WireGuard peer are the `peers` of the instances): manage it in one place only |
 | `input` | with `volatile`: the value is not stored, but used while the entry is: the data a certificate is issued with. Send it with an add; what reads back is what the result says, or nothing |
 | `list` | the value is a list of elements (see [List fields](#list-fields)): `separator` joins the elements on the wire, `ordered` says whether the firewall keeps the order written. Absent for single values |
 | `rows` | with `read_shape` `rows`: the value is a JSON list of objects, see [Lists of objects](#lists-of-objects) |
-| `server_set` | the firewall fills the field itself (base `UniqueIdField`, `JsonAuditField`) or its type discards every value written (`LegacyLinkField`, whose value comes from the legacy configuration); a value sent has no effect |
+| `server_set` | **read only**: the firewall fills the field itself (base `UniqueIdField`, `JsonAuditField`) or its type discards every value written (`LegacyLinkField`, whose value comes from the legacy configuration); a value sent has no effect |
 | `numbered` | an entry added without this field gets a number of its own (base `AutoNumberField`: the next free one, or the highest plus a step: the order of firewall rules, WireGuard's `instance`). A number sent is checked against `limits` and stored, on an add and on a set, so a consumer offers the field and takes the firewall's number where none is given. Up to generator 0.33.0 these fields were `server_set`, which was wrong |
 | `write_only` | `get` returns it empty, because the type's `__toString` returns an empty string (`UpdateOnlyTextField`, `ApiKeyField`: passwords, API keys). Not a secrecy guarantee: from OPNsense 26.1.8 on, `search` returns the stored value (a password hash, the API key blob), and a raw API call sees it. A consumer that must hide it drops it from search rows itself |
 | `empty_ignored` | a write of the empty value leaves the stored value unchanged (the type's `setValue` stores only non-empty values; with PHP's `empty()`, `"0"` counts as empty too). Such a field cannot be cleared through the API; a consumer should refuse the attempt instead of reporting success |
@@ -591,6 +591,10 @@ os-frr on 26.7.9:
   save configuration" (a job or action under the name `set`, such as
   `core/firmware`), "not a configuration resource", "no plain field" or
   "no other value accepted".
+- `unconfirmed`: the settings for which no value was written and read back, each with
+  the reason ([ADR 0031](adr/0031-evidence-per-field.md)). A consumer should warn when
+  one of them is written. Every other setting of a tested resource was confirmed;
+  fields that are read only are not mentioned.
 - `activation`: the worst status of the resource's `apply` and `apply_more` when
   the test called them ([ADR 0029](adr/0029-activation-proven.md)); absent when it
   did not. `activation_steps`: `answered` (it reported success), `on` and `off`
@@ -699,7 +703,8 @@ rather than guess:
   (generator 0.27.0); `map` and `map_field` of operations and the gap
   `empty-not-shown` (generator 0.28.0); `not_stored` and `numbered`, which replaces a wrong `server_set` (generator 0.34.0); `done` and
   `service` of actions, `activation` and `activation_steps` (generator 0.35.0); `stored_in`,
-  `input`, `may_compute`, `sends`, and `needs` of ordinary sets (generator 0.36.0); from
+  `input`, `may_compute`, `sends`, and `needs` of ordinary sets (generator 0.36.0); `unconfirmed`
+  (generator 0.37.0); from
   0.13.0 on, `constraints` lists only settings that reach the field's class. With 0.10.0 settings `write` changed from writing back the
   current value to writing a different one; older results of settings
   have `steps` [set, read-back] only.
@@ -751,4 +756,3 @@ rather than guess:
   cases. Consumers map moves themselves; the provider does it in its name
   table ([ADR 0014](adr/0014-attribute-identity-and-moves.md)). If it is
   ever added, it is an optional key and format 1 stays.
-- Per-field verification (today: per resource).

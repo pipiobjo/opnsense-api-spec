@@ -113,7 +113,7 @@ func TestStatementsDocument(t *testing.T) {
 		"Made from `internal/capability/statements.json`; change that file, then run\n" +
 		"`go test ./internal/capability -run Statements -update-statements`.\n\n" +
 		"A statement that nothing tries to refute can be wrong for months: up to\n" +
-		"generator 0.35.0 the test left out every field the data called ineffective, and\n" +
+		"generator 0.35.0 the test left out every field the data called read only, and\n" +
 		"some of them were not. So every key has a check of the contract test, or the\n" +
 		"reason why it has none.\n\n" +
 		"| Key | States | Refuted by | A consumer |\n|---|---|---|---|\n")

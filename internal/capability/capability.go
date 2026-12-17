@@ -307,6 +307,9 @@ type ResVerify struct {
 	// or "effect". With several, those of the weakest.
 	Activation      verify.Status `json:"activation,omitempty"`
 	ActivationSteps []string      `json:"activation_steps,omitempty"`
+	// Unconfirmed: the settings of the resource for which no value was written
+	// and read back, with the reason (verify/unconfirmed.json).
+	Unconfirmed map[string]string `json:"unconfirmed,omitempty"`
 	// Probe: status of the field probes (ADR 0017); absent when none ran.
 	Probe verify.Status `json:"probe,omitempty"`
 	// Probes: per field, the values the firewall accepted and rejected,
@@ -926,7 +929,7 @@ func (d *Doc) addVerification(hash string, c *fragment.Composition, rep *verify.
 	for _, r := range rep.Results {
 		byPath[r.Path] = append(byPath[r.Path], r)
 	}
-	for _, res := range d.Resources {
+	for id, res := range d.Resources {
 		if !contains(res.In, hash) {
 			continue
 		}
@@ -954,6 +957,8 @@ func (d *Doc) addVerification(hash string, c *fragment.Composition, rep *verify.
 					if r.Status != verify.StatusOK {
 						v.Findings = append(v.Findings, r.Findings...)
 					}
+				case op == "add" && r.Check == verify.CheckInput && r.Status == verify.StatusOK:
+					v.confirm(slices.Collect(maps.Keys(r.Sample)))
 				case op == "set" && r.Check == verify.CheckFieldProbe:
 					v.Probe = r.Status
 					if r.Status != verify.StatusOK && r.Status != verify.StatusSkipped {
@@ -973,6 +978,7 @@ func (d *Doc) addVerification(hash string, c *fragment.Composition, rep *verify.
 		if v.Read == "" && v.Write == "" && v.Probe == "" {
 			continue
 		}
+		v.unconfirmed(id, res, api, hash)
 		if res.bySeries == nil {
 			res.bySeries = map[string]map[string]*ResVerify{}
 		}

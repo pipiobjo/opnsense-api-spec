@@ -35,8 +35,30 @@ var inputs = map[string][]string{
 		"crt_payload", "csr_payload", "prv_payload"},
 }
 
+// inputUsedBy: inputs that only some releases use, and the class whose code shows
+// it. Up to 26.1 a certificate is issued without the OCSP address it was sent.
+var inputUsedBy = map[string]string{
+	`opnsense\trust\cert#cert.ocsp_uri`: `opnsense\trust\fieldtypes\certificatecontainerfield`,
+}
+
+// made: fields the model writes like a setting, but own code always fills: from
+// the date, from the key next to them, from the name of the entry. A value sent is
+// ignored, so they are read only (ServerSet). The contract test fails for a field
+// that never takes a value and is not listed here.
+var made = map[string]bool{
+	`opnsense\auth\group#group.gid`:                                 true,
+	`opnsense\auth\user#user.uid`:                                   true,
+	`opnsense\bind\domain#domains.domain.serial`:                    true,
+	`opnsense\core\firmware#plugins`:                                true,
+	`opnsense\firewall\dnat#rule.associated-rule-id`:                true, // its class stores "" for whatever is sent
+	`opnsense\interfaces\networkinterface#interface.identifier`:     true,
+	`opnsense\interfaces\networkinterface#interface.pending_action`: true,
+	`opnsense\ipsec\ipsec#keypairs.keypair.keysize`:                 true,
+	`opnsense\ipsec\ipsec#keypairs.keypair.keyfingerprint`:          true,
+}
+
 // reviewVolatile sorts the volatile fields of m into the three kinds.
-func reviewVolatile(m *Model) {
+func reviewVolatile(m *Model, types *TypeIndex) {
 	in := map[string]bool{}
 	for prefix, names := range inputs {
 		for _, n := range names {
@@ -51,11 +73,17 @@ func reviewVolatile(m *Model) {
 				p = path + "." + c.Name
 			}
 			key := ClassKey(m.Class) + "#" + p
+			if c.Kind == KindField && made[strings.ToLower(key)] {
+				c.Discards = true
+			}
 			if c.Kind == KindField && c.Volatile {
 				if where := storedElsewhere[key]; where != "" {
 					c.Volatile, c.StoredIn = false, where
 				} else {
 					c.Input = in[key]
+					if class := inputUsedBy[key]; class != "" && (types == nil || !strings.Contains(types.code[class], c.Name)) {
+						c.Input = false
+					}
 				}
 			}
 			walk(c, p)

@@ -259,7 +259,7 @@ func TestClassValue(t *testing.T) {
 		want string
 	}{
 		{node(".\\KeaPoolsField", gap.ValidationUnknown), "192.0.2.100-192.0.2.110"}, {masked, "ct-1"},
-		{node(".\\KeaPoolsField", gap.ValidationUnknown, gap.CustomWrite), ""}, {node(".\\OtherField", gap.ValidationUnknown), ""},
+		{node(".\\KeaPoolsField", gap.ValidationUnknown, gap.CustomWrite), "192.0.2.100-192.0.2.110"}, {node(".\\KeaPoolsField", gap.CustomWrite), "192.0.2.100-192.0.2.110"}, {node(".\\OtherField", gap.ValidationUnknown), ""},
 	} {
 		if got := plain(c.n); got != c.want {
 			t.Errorf("%s %v: %q, want %q", c.n.Type, c.n.Gaps, got, c.want)

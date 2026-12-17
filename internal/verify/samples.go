@@ -160,7 +160,9 @@ func (w *writer) applySample(f *family, tmpl, body map[string]any, extra *need, 
 			}
 			id = wireString(lookup(got, n.Use))
 		}
-		put(n.Field, id)
+		if n.Field != "" { // else the entry only has to exist
+			put(n.Field, id)
+		}
 	}
 	vals := maps.Clone(s.Values)
 	if vals == nil {
@@ -218,6 +220,11 @@ func withValues(set *ir.Endpoint) map[string][]with {
 		if w.Values == nil {
 			w.Values = map[string]string{}
 		}
+		w.Values = maps.Clone(w.Values)
+		for k, v := range w.Values {
+			w.Values[k] = made(v)
+		}
+		w.Value = made(w.Value)
 		for _, f := range w.Fields {
 			out[f] = append(out[f], w)
 		}

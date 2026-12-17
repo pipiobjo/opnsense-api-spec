@@ -4,7 +4,7 @@ Made from `internal/capability/statements.json`; change that file, then run
 `go test ./internal/capability -run Statements -update-statements`.
 
 A statement that nothing tries to refute can be wrong for months: up to
-generator 0.35.0 the test left out every field the data called ineffective, and
+generator 0.35.0 the test left out every field the data called read only, and
 some of them were not. So every key has a check of the contract test, or the
 reason why it has none.
 
@@ -25,7 +25,7 @@ reason why it has none.
 | `operation.outer` | one more key around the wrapper | `shape` | add it in requests of add and set, expect it in the answer of get |
 | `operation.section` | the endpoint shows or takes one section only | `shape` | send and compare this section only |
 | `operation.forced` | fields the endpoint sets to a fixed value | `inert` | refuse a value for them |
-| `operation.computed` | fields the endpoint always fills itself | `inert` | refuse a value for them, read them back |
+| `operation.computed` | read only in this operation: the endpoint always fills them itself | `inert` | refuse a value for them; offer what is read as an output |
 | `operation.may_compute` | fields the endpoint fills under a condition only | `plain` | offer them, and accept another value than the one sent |
 | `operation.needs` | fields every change must send | `omit` | send the stored value with every change that does not set them |
 | `operation.sends` | values every change must send unless the caller has others | `write-cycle` | add them to every change |
@@ -55,12 +55,12 @@ reason why it has none.
 | `field.read_shape` | form of the value in an answer | `shape` | read a select by its selected keys, rows as a list of objects |
 | `field.multiple` | takes several keys | `multiple` | a list; where absent, refuse several |
 | `field.required` | the empty value is refused | `required` | refuse the empty value |
-| `field.volatile` | a value sent is not stored and has no effect, unless input | `inert` | do not offer it, unless input |
+| `field.volatile` | read only: the firewall works the value out when it is read (a counter, an expiry date); one that is sent is ignored, unless input | `inert` | offer it as an output, not as a setting, unless input |
 | `field.stored_in` | the value is kept elsewhere, maybe in another object too | `offered` | an ordinary field; warn when both places are managed |
 | `field.input` | not stored, but used while the entry is stored | `input` | offer it as write-only, send it with an add, never compare it |
 | `field.list` | a list, its separator, and whether the order is kept | `order` | an ordered list or a set |
 | `field.rows` | a list of objects and its members | `member` | check every member before writing; the firewall names none |
-| `field.server_set` | a value sent has no effect | `inert` | read only |
+| `field.server_set` | read only: the firewall gives the value itself (an id); one that is sent is ignored | `inert` | offer it as an output, not as a setting |
 | `field.numbered` | an entry without it gets a number of its own | `minimum` | offer it, and take the firewall's number where none is given |
 | `field.write_only` | get returns it empty | `write-cycle` | do not compare it on read-back; treat it as a secret |
 | `field.empty_ignored` | the empty value leaves the stored one | `empty-kept` | refuse to clear it |

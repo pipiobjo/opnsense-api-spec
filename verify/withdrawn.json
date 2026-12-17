@@ -14,7 +14,7 @@
       "unbound.dnssecstripped",
       "unbound.enabled"
     ],
-    "generator": "0.36.0",
+    "generator": "0.37.0",
     "reason": "OPNsense keeps the setup assistant in memory only: the set stores nothing, and the values only happened to equal those the form always shows"
   }
 ]

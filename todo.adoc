@@ -6,8 +6,8 @@ first, then the client (`opnsense-api-go/todo.adoc`) in one go, then the
 provider. A finished item is ticked with its commit and generator version and
 removed once it is published. Decisions and evidence belong in `docs/adr/`.
 
-Numbers: OPNsense 26.7.11, generator 0.36.0: 324 resources written and read
-back, 1 not testable, 4672 of 4899 fields confirmed.
+Numbers: OPNsense 26.7.11, generator 0.37.0: 324 resources written and read
+back, 1 not testable, 4727 of 4789 settings confirmed, every other one with a reason in the data.
 
 == Done means
 
@@ -76,7 +76,7 @@ back, 1 not testable, 4672 of 4899 fields confirmed.
   otherwise than described (for example
   `interfaces/vip_settings#vip`, `relayd/settings#virtualserver`): for each, fix
   the rule or name the reason.
-* [ ] The fields not confirmed (227 on 26.7.11), by reason. Reachable, in this order:
+* [ ] The settings not confirmed (62 on 26.7.11, all with a reason), by reason. Reachable, in this order:
 ** [*] (0.33.0) relations to another list: two entries are created and named. The
    uncertain read shape was an error of ours: the class only orders its options.
 ** [*] (0.35.0) relations whose entries are made another way: captive portal zone `template`

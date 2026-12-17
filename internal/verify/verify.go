@@ -145,6 +145,7 @@ func Run(c *Client, rel *ir.Release, packages map[string]bool, write bool) *Repo
 		w := newWriter(c, rel, models, packages)
 		rep.Results = append(rep.Results, toggles(w, rel, packages)...)
 		rep.Results = append(rep.Results, issuing(w, packages)...)
+		rep.Results = append(rep.Results, scrambled(w, packages)...)
 		rep.Results = append(rep.Results, notStored(c, rel, models, packages)...)
 	}
 	rep.Results = append(rep.Results, c.schemaResults...)

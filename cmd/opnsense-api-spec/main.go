@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -71,6 +72,8 @@ commands:
   capabilities [-out DIR]  build the capability data (catalog.json and one
                            document per package) from dist/ into DIR
                            (default dist/capabilities)
+  unconfirmed              list the settings no test confirmed and no reason
+                           explains; fails when there is one
   overview [-out DIR]      write the test overview of every release in dist/ (the
                            part of its release notes that lists the resources
                            and their test results, ADR 0027) to
@@ -253,6 +256,8 @@ func main() {
 			dir = filepath.Join(".cache", "ci", "overview")
 		}
 		err = cmdOverview(pl.Dist, dir)
+	case "unconfirmed":
+		err = cmdUnconfirmed(os.Stdout, pl.Dist)
 	case "lost":
 		if fs.NArg() != 2 {
 			usage()
@@ -659,6 +664,24 @@ func cmdCapabilities(dist, dir string) error {
 		n += len(d.Resources)
 	}
 	fmt.Fprintf(os.Stderr, "%d packages, %d resources, %d core versions -> %s\n", len(docs), n, len(cat.Cores), dir)
+	return nil
+}
+
+// cmdUnconfirmed fails when a setting of a tested release is neither confirmed nor
+// listed with the reason.
+func cmdUnconfirmed(w io.Writer, dist string) error {
+	_, docs, err := capability.Build(dist)
+	if err != nil {
+		return err
+	}
+	open := capability.WithoutReason(docs)
+	for _, l := range open {
+		fmt.Fprintln(w, l)
+	}
+	if len(open) > 0 {
+		return fmt.Errorf("%d settings are neither confirmed nor have a reason; confirm them, or name the reason in internal/capability/unconfirmed.json", len(open))
+	}
+	fmt.Fprintln(w, "every setting is confirmed or has a reason")
 	return nil
 }
 

@@ -363,6 +363,7 @@
         "generated": {"$ref": "#/$defs/strings"},
         "runtime_required": {"$ref": "#/$defs/strings"},
         "findings": {"$ref": "#/$defs/strings"},
+        "unconfirmed": {"type": "object", "additionalProperties": {"type": "string"}, "description": "settings for which no value was written and read back, with the reason"},
         "activation": {"$ref": "#/$defs/status", "description": "worst status of the activations (apply, apply_more); absent when one was not called"},
         "activation_steps": {"type": "array", "items": {"enum": ["answered", "on", "off", "effect"]}, "description": "answered: it says that it did its work; on, off: the service followed its switch; effect: what only it makes appeared and went. Several activations: the steps of the weakest"},
         "probe": {"$ref": "#/$defs/status", "description": "status of the field probes (ADR 0017); absent when none ran"},

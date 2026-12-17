@@ -78,3 +78,30 @@ func TestOmittedFields(t *testing.T) {
 		t.Errorf("sent with every change: %s %q", r.Status, r.Findings)
 	}
 }
+
+// A setting that never takes a value is none, also where own code explains that
+// a value can read back differently. One value that is taken is enough.
+func TestNeverTaken(t *testing.T) {
+	set := &ir.Endpoint{Path: "/api/x/settings/set"}
+	own := []gap.Gap{gap.New(gap.CustomSave, "own code")}
+	says := func(r *Result) bool {
+		return slices.ContainsFunc(r.Findings, func(f string) bool { return strings.HasPrefix(f, "general.mode never takes a value") })
+	}
+	o := honest()
+	o.readAs = map[string]string{"general.mode": "c"}
+	o.validate["general.mode"] = oneOf("a", "b", "c")
+	if r := probeResult(set, o.target(), probeModel(), own); r.Status != StatusMismatch || !says(r) {
+		t.Errorf("always the same: %s %q", r.Status, r.Findings)
+	}
+	o = honest()
+	o.readAs = map[string]string{"general.mode": "a"}
+	if r := probeResult(set, o.target(), probeModel(), own); says(r) {
+		t.Errorf("one of two values is taken: %q", r.Findings)
+	}
+	o = honest()
+	o.readAs = map[string]string{"general.mode": "c"}
+	o.validate["general.mode"] = oneOf("a", "b", "c")
+	if r := probeResult(&ir.Endpoint{Path: set.Path, MayCompute: []string{"general.mode"}}, o.target(), probeModel(), own); says(r) {
+		t.Errorf("the data says that the endpoint can fill it: %q", r.Findings)
+	}
+}

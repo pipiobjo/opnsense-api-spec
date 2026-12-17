@@ -19,7 +19,7 @@ Ask this before correcting anything. The answer decides what else is wrong.
 
 | Cause | Seen as | Look for siblings |
 |---|---|---|
-| **The test left it out.** Code skips what the data calls ineffective, so the data proves itself right | `sequence` of firewall rules, outbound NAT mode, group memberships | every `continue` and filter in `internal/verify` |
+| **The test left it out.** Code skips what the data calls read only, so the data proves itself right | `sequence` of firewall rules, outbound NAT mode, group memberships | every `continue` and filter in `internal/verify` |
 | **Stored is not effective.** Read back correctly, and nothing happens | ACME renewal, HAProxy jobs: a further call makes the job | the pages' calls, section 3 |
 | **The test knew, the data did not.** A sample sends a value quietly with every change | address of a virtual IP, `action` of a certificate | `set`, `omit` and `with` in `internal/verify/samples.json` |
 | **Conditional code read as unconditional** | a user's password was "computed" | `if` around assignments in hooks |
@@ -67,7 +67,9 @@ Then, in the same change:
    check and the duty of a consumer; then
    `go test ./internal/capability -run Statement -update-statements`.
 4. `docs/capabilities.md`, an ADR for a decision, `GeneratorVersion`, golden files.
-5. The full contract test on all series, and `merge-verified` without losses.
+5. The full contract test on all series without losses, and
+   `opnsense-api-spec unconfirmed`: every setting is confirmed or has a reason. A
+   share ("95 %") is no result; the list of what is left is.
 
 ## 5. Do not
 
@@ -75,7 +77,7 @@ Then, in the same change:
   `custom-save` explains a value that reads back differently, never a statement
   that is wrong about what a value does.
 - Do not call a field "not manageable" because the model says `volatile`.
-- Do not report a field as writable from a refusal, and not as ineffective from
+- Do not report a field as writable from a refusal, and not as read only from
   a value its own checks refuse.
 - Do not fix it in a consumer. A consumer that compensates hides it from the
   others.

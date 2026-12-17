@@ -15,7 +15,7 @@ func TestReviewVolatile(t *testing.T) {
 		{Class: `OPNsense\Wireguard\Client`, Root: &Node{Children: []*Node{{Name: "clients", Kind: KindContainer, Children: []*Node{peer}}}}},
 		{Class: `OPNsense\Trust\Cert`, Root: &Node{Children: []*Node{cert}}},
 	} {
-		reviewVolatile(m)
+		reviewVolatile(m, nil)
 	}
 	for _, c := range []struct {
 		n                       *Node
@@ -26,6 +26,18 @@ func TestReviewVolatile(t *testing.T) {
 	} {
 		if c.n.Volatile != c.volatile || (c.n.StoredIn != "") != c.stored || c.n.Input != c.input {
 			t.Errorf("%s: volatile %v, stored in %q, input %v", c.n.Name, c.n.Volatile, c.n.StoredIn, c.n.Input)
+		}
+	}
+}
+
+// An input counts only in a release whose code uses it.
+func TestInputUsedBy(t *testing.T) {
+	for code, want := range map[string]bool{"": false, "if (!$this->ocsp_uri->isEmpty()) { $extns['x'] = 1; }": true} {
+		uri := &Node{Name: "ocsp_uri", Kind: KindField, Volatile: true}
+		m := &Model{Class: `OPNsense\Trust\Cert`, Root: &Node{Children: []*Node{{Name: "cert", Kind: KindArray, Children: []*Node{uri}}}}}
+		reviewVolatile(m, &TypeIndex{code: map[string]string{`opnsense\trust\fieldtypes\certificatecontainerfield`: code}})
+		if uri.Input != want {
+			t.Errorf("code %q: input %v, want %v", code, uri.Input, want)
 		}
 	}
 }

@@ -112,7 +112,8 @@ func TestIssuedDiffers(t *testing.T) {
 	issue := func(change func(*x509.Certificate)) *x509.Certificate {
 		now := time.Now()
 		c := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: now, NotAfter: now.Add(50 * 24 * time.Hour), SignatureAlgorithm: x509.SHA512WithRSA,
-			Subject:     pkix.Name{CommonName: "www.example.com", Country: []string{"NL"}, Province: []string{"ct-state"}, Locality: []string{"ct-city"}, Organization: []string{"ct-org"}, OrganizationalUnit: []string{"ct-unit"}},
+			Subject: pkix.Name{CommonName: "www.example.com", Country: []string{"NL"}, Province: []string{"ct-state"}, Locality: []string{"ct-city"}, Organization: []string{"ct-org"}, OrganizationalUnit: []string{"ct-unit"},
+				ExtraNames: []pkix.AttributeTypeAndValue{{Type: emailName, Value: "ct@example.com"}}}, OCSPServer: []string{"http://ocsp.example.com/"},
 			ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, DNSNames: []string{"a.example.com"}, EmailAddresses: []string{"ct@example.com"},
 			IPAddresses: []net.IP{net.ParseIP("192.0.2.10")}, URIs: []*url.URL{uri}}
 		change(c)
@@ -126,12 +127,12 @@ func TestIssuedDiffers(t *testing.T) {
 		}
 		return x
 	}
-	if d := issuedDiffers(issue(func(*x509.Certificate) {})); len(d) != 0 {
+	if d := issuedDiffers(issue(func(*x509.Certificate) {}), issuedWith); len(d) != 0 {
 		t.Errorf("as asked for: %q", d)
 	}
 	d := issuedDiffers(issue(func(c *x509.Certificate) {
 		c.Subject.CommonName, c.DNSNames, c.NotAfter = "other", nil, c.NotBefore.Add(24*time.Hour)
-	}))
+	}), issuedWith)
 	if len(d) != 3 || !slices.ContainsFunc(d, func(s string) bool { return strings.HasPrefix(s, "lifetime:") }) {
 		t.Errorf("three inputs ignored: %q", d)
 	}

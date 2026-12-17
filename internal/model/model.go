@@ -1100,7 +1100,7 @@ func LoadAll(appDir string) ([]*Model, *TypeIndex, error) {
 		return nil
 	})
 	for _, m := range out {
-		reviewVolatile(m)
+		reviewVolatile(m, types)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Class < out[j].Class })
 	return out, types, err

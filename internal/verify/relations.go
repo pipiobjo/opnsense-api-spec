@@ -82,6 +82,13 @@ func (w *writer) relate(t *target, root *model.Node) (cleanups []func() []string
 // classSources: field classes that list entries of one model without the model
 // XML saying so (ModelRelationField names its source there).
 var classSources = map[string]map[string]model.Relation{
+	"CategoryField": {"": {Source: `OPNsense\Firewall\Category`, Items: "categories.category"}},
+	// the gateways of the interface the entry is: the first one added to a VM
+	"GatewayField": {
+		"inet":  {Source: `OPNsense\Routing\Gateways`, Items: "gateway_item", Filters: []model.Filter{{Field: "interface", Pattern: "^opt1$"}, {Field: "ipprotocol", Pattern: "^inet$"}, {Field: "gateway", Pattern: `^192\.0\.2\.1$`}, {Field: "fargw"}}},
+		"inet6": {Source: `OPNsense\Routing\Gateways`, Items: "gateway_item", Filters: []model.Filter{{Field: "interface", Pattern: "^opt1$"}, {Field: "ipprotocol", Pattern: "^inet6$"}}},
+	},
+	"OpenVPNServerField": {"": {Source: `OPNsense\OpenVPN\OpenVPN`, Items: "Instances.Instance"}},
 	"CertificateField": {
 		"cert": {Source: `OPNsense\Trust\Cert`, Items: "cert"},
 		"ca":   {Source: `OPNsense\Trust\Ca`, Items: "ca"},
@@ -90,6 +97,12 @@ var classSources = map[string]map[string]model.Relation{
 	"VirtualIPField": {
 		"carp": {Source: `OPNsense\Interfaces\Vip`, Items: "vip", Filters: []model.Filter{{Field: "mode", Pattern: "^carp$"}}},
 	},
+}
+
+// sourceValues: values that make an entry of a list easier to create than its own
+// sample does: a VPN server that asks for no certificate needs no authority first.
+var sourceValues = map[string]map[string]string{
+	`OPNsense\OpenVPN\OpenVPN`: {"role": "server", "cert": "", "verify_client_cert": "none", "authmode": "Local Database"},
 }
 
 // revocationLists: no model, see writer.revocationList.
@@ -101,10 +114,10 @@ func naming(n *model.Node) *model.Node {
 	if len(n.Relations) > 0 {
 		return n
 	}
-	kinds := classSources[n.Type]
+	kinds := classSources[strings.TrimPrefix(n.Type, ".\\")]
 	kind := ""
 	for k, v := range n.Props {
-		if strings.EqualFold(k, "Type") {
+		if strings.EqualFold(k, "Type") || strings.EqualFold(k, "Protocol") {
 			kind = strings.ToLower(strings.TrimSpace(v))
 		}
 	}

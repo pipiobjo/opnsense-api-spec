@@ -386,7 +386,14 @@ func (w *writer) prerequisite(n *model.Node, depth int) (string, string, func() 
 		if s := samples[resourceID(f.add)]; s != nil {
 			own = s.Values
 		}
-		if id, note, cleanup := w.create(f, filterNeed(rel.Filters, f.entry, own), depth); id != "" {
+		with := filterNeed(rel.Filters, f.entry, own)
+		if vals := sourceValues[rel.Source]; vals != nil {
+			if with == nil {
+				with = &need{Values: map[string]string{}}
+			}
+			maps.Copy(with.Values, vals)
+		}
+		if id, note, cleanup := w.create(f, with, depth); id != "" {
 			return id, note, cleanup
 		}
 	}
