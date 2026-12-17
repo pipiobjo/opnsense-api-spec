@@ -52,14 +52,20 @@ for _ in $(seq 1 12); do
   published=$(gh api "repos/$REPO/releases?per_page=100" \
     --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .assets[].name" | sort)
   [ "$listed" = "$published" ] && break
-  sleep 5
+  sleep "${ROUNDTRIP_LAG:-5}"
 done
 if [ "$listed" != "$published" ]; then
   echo "error: GitHub stored other asset names than SHA256SUMS lists:" >&2
   diff <(echo "$listed") <(echo "$published") >&2 || true
   exit 1
 fi
-mkdir "$WORK/down"
-gh release download "$TAG" -R "$REPO" -D "$WORK/down" >/dev/null
+# the download lags behind the list as well ("no assets to download" a second
+# after the list was complete, 2026-12-17)
+for try in $(seq 1 12); do
+  rm -rf "$WORK/down"; mkdir "$WORK/down"
+  if gh release download "$TAG" -R "$REPO" -D "$WORK/down" >/dev/null; then break; fi
+  [ "$try" -lt 12 ] || { echo "error: the draft's files cannot be downloaded" >&2; exit 1; }
+  sleep "${ROUNDTRIP_LAG:-5}"
+done
 (cd "$WORK/down" && sha256sum --quiet -c SHA256SUMS)
 echo "ok: $REL round trip, ${#files[@]} assets, names and checksums as published"
