@@ -12,23 +12,51 @@ import (
 )
 
 // Changes that send only the changed fields keep the others, except where the
-// controller reads the request itself. Each case is read in the PHP code; the
-// contract test changes one field at a time and looks whether another one
-// loses its value (verify/probe.go), so a case missing here is found.
+// controller reads the request itself (controller.Action.Reads): then a field that
+// is not sent counts as empty. What becomes of it is not always seen at the entry: a
+// group of interfaces changed without its name is taken out of every firewall rule,
+// a virtual IP changed without its interface is removed from it at the next apply.
+// So what the code reads goes with every change; a page of OPNsense sends it too.
 
-// requestNeeds: set endpoint -> fields every change must send with their stored
-// value.
-var requestNeeds = map[string][]string{
-	// a peer whose request lacks "servers" is taken out of every instance
-	"/api/wireguard/client/setClient": {"servers"},
-	// the address is split into two fields, and refused when neither is there
-	"/api/interfaces/vip_settings/setItem": {"subnet", "subnet_bits"},
-	// the device is named after both
-	"/api/interfaces/vlan_settings/setItem": {"if", "tag", "vlanif"},
-	// the page content is converted from the request, also when it is missing
-	"/api/nginx/settings/seterrorpage": {"pagecontent"},
-	// the account is written to the system only when its name is in the request
-	"/api/auth/user/set": {"name"},
+// addReads makes them the Needs of a set, and of an add where the field has a
+// default, which the code does not see either (os-caddy's hash_algorithm).
+func addReads(eps []*Endpoint, models map[string]*model.Model) {
+	for _, e := range eps {
+		if e.Kind != KindItemSet && e.Kind != KindItemAdd || len(e.reads) == 0 {
+			continue
+		}
+		m := models[strings.ToLower(e.Model)]
+		if m == nil || m.Find(e.ModelPath) == nil {
+			continue
+		}
+		fields := map[string]*model.Node{}
+		for _, n := range m.Find(e.ModelPath).Children {
+			fields[n.Name] = n
+		}
+		var names []string
+		for _, k := range e.reads {
+			joined := false
+			for _, j := range e.Joins {
+				if j.Key == k {
+					names, joined = append(names, j.Fields...), true
+				}
+			}
+			if !joined {
+				names = append(names, k)
+			}
+		}
+		for _, f := range names {
+			n := fields[f]
+			_, forced := e.Forced[f]
+			if n == nil || n.Kind != model.KindField || n.WriteOnly() || n.ServerSet() || n.Volatile && !n.Input || n.Rows != nil || forced ||
+				slices.Contains(e.Computed, f) || slices.Contains(e.MayCompute, f) || slices.Contains(e.Needs, f) ||
+				e.Kind == KindItemAdd && n.Default == nil {
+				continue
+			}
+			e.Needs = append(slices.Clone(e.Needs), f)
+		}
+		slices.Sort(e.Needs)
+	}
 }
 
 // requestSends: set endpoint -> values every change must send unless the caller
@@ -76,9 +104,6 @@ func addRequestNeeds(eps []*Endpoint) {
 				e.MayCompute = slices.Delete(slices.Clone(e.MayCompute), i, i+1)
 				e.Computed = append(e.Computed, f)
 			}
-		}
-		if fs := requestNeeds[e.Path]; fs != nil && e.Kind == KindItemSet {
-			e.Needs = fs
 		}
 		if vs := requestSends[e.Path]; vs != nil && e.Kind == KindItemSet {
 			e.Sends = vs

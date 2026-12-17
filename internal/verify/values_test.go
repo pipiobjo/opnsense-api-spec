@@ -105,9 +105,15 @@ type fakeInstance struct {
 	rejectOnly string            // a set of this field fails with a cross-field validation
 	needOnSet  string            // a set without this field is refused
 	setSent    []map[string]string
-	needZone   bool              // hosts must refer to an existing zone
-	lockable   bool              // entries have lock=1 by default and refuse deletion while locked
-	zones      map[string]string // uuid -> name
+	needZone   bool                      // hosts must refer to an existing zone
+	lockable   bool                      // entries have lock=1 by default and refuse deletion while locked
+	zones      map[string]string         // uuid -> name
+	sends      map[string]string         // what the data says goes with every set
+	requires   map[string][]ir.Condition // by operation (add, del)
+	// a settings model with the fields enabled and ifaces: a delete needs the
+	// first to be 1, an entry an interface the second names
+	general               map[string]string
+	needEnabled, needPick bool
 	// props: the entries also have a write-only "secret" and an ordered
 	// list "servers" (separator ","); the flags break what the data says
 	props       bool
@@ -199,6 +205,9 @@ func (f *fakeInstance) validate(e map[string]string) map[string]any {
 	if _, ok := f.options[e["iface"]]; !ok {
 		v["host.iface"] = "pick an interface"
 	}
+	if f.needPick && !slices.Contains(strings.Split(f.general["ifaces"], ","), e["iface"]) {
+		v["host.iface"] = "Interface is not selected in the general settings."
+	}
 	if _, ok := f.zones[e["zone"]]; f.needZone && !ok {
 		v["host.zone"] = "A value is required."
 	}
@@ -227,6 +236,15 @@ func (f *fakeInstance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return in["zone"]
 	}
 	switch {
+	case p == "/api/x/service/get":
+		reply(map[string]any{"general": f.general})
+	case p == "/api/x/service/set":
+		var in map[string]map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		maps.Copy(f.general, in["general"])
+		reply(map[string]any{"result": "saved"})
+	case strings.HasPrefix(p, "/api/x/settings/delHost/") && f.needEnabled && f.general["enabled"] != "1":
+		reply(map[string]any{"result": "service_not_enabled"})
 	case p == "/api/x/zones/getZone":
 		reply(map[string]any{"zone": map[string]any{"name": ""}})
 	case p == "/api/x/zones/addZone":
@@ -258,6 +276,9 @@ func (f *fakeInstance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if v := f.validate(e); len(v) > 0 {
 			reply(map[string]any{"result": "failed", "validations": v})
 			return
+		}
+		if f.lockable && e["lock"] == "" {
+			e["lock"] = "1"
 		}
 		f.entries["u1"] = e
 		f.added = maps.Clone(e)
@@ -334,15 +355,21 @@ func hostCycle(t *testing.T, f *fakeInstance) *Result {
 		add.Gaps = []gap.Gap{gap.New(gap.IDNotReturned, "test")}
 	}
 	set := ep("setHost", ir.KindItemSet)
-	set.Gaps = f.setGaps
-	f2 := &family{get: ep("getHost", ir.KindItemGet), add: add, set: set, del: ep("delHost", ir.KindItemDel),
+	set.Gaps, set.Sends = f.setGaps, f.sends
+	del := ep("delHost", ir.KindItemDel)
+	add.Requires, del.Requires = f.requires["add"], f.requires["del"]
+	f2 := &family{get: ep("getHost", ir.KindItemGet), add: add, set: set, del: del,
 		search: ep("searchHost", ir.KindItemSearch), entry: entry}
 	zep := func(action string, kind ir.Kind) *ir.Endpoint {
 		return &ir.Endpoint{Path: "/api/x/zones/" + action, Kind: kind, Wrapper: "zone", ModelPath: "zones.zone"}
 	}
 	zones := &family{get: zep("getZone", ir.KindItemGet), add: zep("addZone", ir.KindItemAdd), del: zep("delZone", ir.KindItemDel),
 		entry: &model.Node{Kind: model.KindArray, Children: []*model.Node{{Name: "name", Kind: model.KindField, Type: "TextField", BaseType: "TextField"}}}}
-	w := &writer{c: c, byList: map[string]*family{listKey(`Test\Zones`, "zones.zone"): zones}}
+	if f.lockable {
+		entry.Children = append(entry.Children, &model.Node{Name: "lock", Kind: model.KindField, Type: "BooleanField", BaseType: "BooleanField"})
+	}
+	w := &writer{c: c, byList: map[string]*family{listKey(`Test\Zones`, "zones.zone"): zones},
+		settings: map[string]settingsPair{"x/service": {&ir.Endpoint{Path: "/api/x/service/get", Wrapper: "general"}, &ir.Endpoint{Path: "/api/x/service/set", Wrapper: "general"}}}}
 	return w.cycle(f2)
 }
 
@@ -529,12 +556,12 @@ func TestWriteCyclePrerequisiteFromTheCoreWhenItIsNotTested(t *testing.T) {
 }
 
 func TestWriteCycleUnlocksBeforeDelete(t *testing.T) {
-	f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN"}, lockable: true}
+	f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN"}, lockable: true, requires: map[string][]ir.Condition{"del": {{Field: "lock", Value: "0"}}}}
 	r := hostCycle(t, f)
 	if r.Status != "ok" || len(f.entries) != 0 {
 		t.Fatalf("status %s, left %v, findings %v", r.Status, f.entries, r.Findings)
 	}
-	if !strings.Contains(strings.Join(r.Notes, " "), "delete refused while lock=1") {
+	if !strings.Contains(strings.Join(r.Notes, " "), "refused until lock = 0") {
 		t.Errorf("the unlock must be visible: %v", r.Notes)
 	}
 }
@@ -926,12 +953,12 @@ func TestWriteCycleSetRefusedByOwnCode(t *testing.T) {
 
 // Claim: a delete the firewall refuses after the update step changed a
 // field (cron: a job whose origin changed cannot be deleted) is tried
-// again after writing the field back; the cycle passes with a note that
-// says so, because a client must know it.
+// again after writing the field back, which tells the cause; the cycle fails with
+// it, because a client must know it and reads the data, not this test (ADR 0033).
 func TestWriteCycleDeleteAfterWriteBack(t *testing.T) {
 	f := &fakeInstance{pinDel: true, entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN"}}
 	r := hostCycle(t, f)
-	if r.Status != "ok" || len(f.entries) != 0 || !slices.ContainsFunc(r.Notes, func(n string) bool { return strings.Contains(n, "delete refused after") }) {
+	if r.Status != "mismatch" || len(f.entries) != 0 || !slices.ContainsFunc(r.Findings, func(n string) bool { return strings.Contains(n, "delete refused after") }) {
 		t.Fatalf("status %s, findings %v, notes %v, entries %v", r.Status, r.Findings, r.Notes, f.entries)
 	}
 }

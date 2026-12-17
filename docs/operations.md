@@ -124,7 +124,9 @@ resource covers:
 3. It is no setting (own code always fills it): `elsewhere.go`, `made`.
 4. Only then a reason in `unconfirmed.json`. It says what is missing ("the test VM
    has no wireless card"), not that the test failed.
-5. `tools/parallel.sh`, then `opnsense-api-spec unconfirmed`: it has to pass.
+5. `tools/parallel.sh`, then `opnsense-api-spec unconfirmed`: it has to pass. Then
+   `tools/consumer-check.sh`: the client has to manage with the data alone
+   ([ADR 0033](adr/0033-the-test-knows-only-the-data.md)).
 
 The skill `review-new-release` in `.claude/skills` goes through these steps.
 

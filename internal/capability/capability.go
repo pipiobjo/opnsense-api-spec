@@ -196,6 +196,8 @@ type Operation struct {
 	// its answer (ir.Endpoint)
 	IDField string   `json:"id_field,omitempty"`
 	Needs   []string `json:"needs,omitempty"`
+	// Requires: what must be true before the operation (ir.Condition)
+	Requires []ir.Condition `json:"requires,omitempty"`
 	// Joins: fields that go and come as one value (ir.Join)
 	Joins    []ir.Join `json:"joins,omitempty"`
 	Replaces string    `json:"replaces,omitempty"`
@@ -710,7 +712,7 @@ func operation(e *ir.Endpoint) *Operation {
 		Forced: e.Forced, Computed: e.Computed, MayCompute: e.MayCompute, Sends: e.Sends, Transformed: e.Transformed, Adds: e.Adds, Answer: e.Answer,
 		Source: string(e.Source), Gaps: gapCodes(e.Gaps),
 		Section: e.Section,
-		IDField: e.IDField, Joins: e.Joins, Needs: e.Needs, Takes: e.Takes, Returns: e.Returns, Once: e.Once}
+		IDField: e.IDField, Requires: e.Requires, Joins: e.Joins, Needs: e.Needs, Takes: e.Takes, Returns: e.Returns, Once: e.Once}
 	if e.Kind == ir.KindItemAdd {
 		o.Replaces = e.Replaces
 	}

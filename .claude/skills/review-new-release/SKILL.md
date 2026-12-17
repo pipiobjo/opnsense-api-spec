@@ -61,7 +61,8 @@ one fitting value, and were confirmed within minutes.
 
 ## 4. Finish
 
-- `tools/parallel.sh` on all series, `opnsense-api-spec unconfirmed` and `lost`.
+- `tools/parallel.sh` on all series, `opnsense-api-spec unconfirmed` and `lost`, then
+  `tools/consumer-check.sh` (ADR 0033): the client manages with the data alone.
 - `tools/ci/gates.sh`; commit; push to `dev`.
 - Write down what a person had to know that no document said. That is part of the
   change, not a note in a chat.

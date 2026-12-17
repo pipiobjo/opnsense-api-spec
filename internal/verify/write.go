@@ -189,6 +189,7 @@ type added struct {
 	tried    map[string]int  // generated fields -> candidate index
 	runtime  []string        // fields rejected with server defaults
 	notes    []string
+	wrong    []string          // statements of the data the add refuted
 	late     []string          // notes of the cleanups
 	cleanups []func() []string // delete prerequisites, newest first
 	answer   map[string]any    // of the add that made the entry
@@ -211,9 +212,19 @@ func (w *writer) add(f *family, extra *need, depth int) *added {
 	}
 	tmpl, _ := root[f.get.Wrapper].(map[string]any)
 	tmpl = f.get.Split(tmpl)
-	body, _ := writeValue(tmpl).(map[string]any)
-	if body == nil {
-		body = map[string]any{}
+	// Only what the data gives goes into the body, not what the template shows: a
+	// consumer has no reason to send that. A required field the firewall fills
+	// itself has to be there (empty_filled).
+	body := map[string]any{}
+	if f.entry != nil {
+		for _, ch := range f.entry.Children {
+			if ch.Kind == model.KindField && ch.Default != nil && slices.Contains(f.add.Needs, ch.Name) {
+				body[ch.Name] = *ch.Default
+			}
+			if ch.Kind == model.KindField && ch.Required && ch.EmptyFilled && !slices.Contains(f.add.Computed, ch.Name) {
+				body[ch.Name] = ""
+			}
+		}
 	}
 	if f.entry != nil {
 		for _, ch := range f.entry.Children {
@@ -243,6 +254,14 @@ func (w *writer) add(f *family, extra *need, depth int) *added {
 			return res
 		}
 	}
+	if len(body) == 0 && f.entry != nil {
+		// a request without any field is refused as such (WireGuard): the first
+		// field the data calls required goes with it
+		if name, v := firstRequired(f.entry, f.add, tmpl); name != "" {
+			body[name], res.tried[name], res.chosen[name] = v, 0, true
+			res.runtime = append(res.runtime, name)
+		}
+	}
 	path := f.add.Path
 	if len(f.add.Takes) > 0 {
 		// the firewall makes the entry; only the path says for whom
@@ -258,6 +277,7 @@ func (w *writer) add(f *family, extra *need, depth int) *added {
 			return res
 		}
 	}
+	open := slices.Clone(f.add.Requires)
 	for round := 0; ; round++ {
 		request := map[string]any{}
 		if len(f.add.Takes) == 0 {
@@ -278,6 +298,13 @@ func (w *writer) add(f *family, extra *need, depth int) *added {
 		out, _ := v.(map[string]any)
 		saved, _ := f.add.Answer.Judge(out)
 		res.answer = out
+		if saved {
+			for _, c := range open {
+				if _, _, holds, err := w.current(c, body); c.Holds != "" && err == nil && !holds {
+					res.wrong = append(res.wrong, "added although the data says that "+condition(c)+" is needed first")
+				}
+			}
+		}
 		if id, _ := out["uuid"].(string); saved && id != "" {
 			res.uuid, res.body = id, body
 			return res
@@ -310,13 +337,27 @@ func (w *writer) add(f *family, extra *need, depth int) *added {
 		sort.Strings(fields)
 		if round == 0 {
 			for _, fld := range fields {
-				if !res.injected[fld] {
+				if !res.injected[fld] && !slices.Contains(res.runtime, fld) {
 					res.runtime = append(res.runtime, fld)
 				}
 			}
 		}
 		var stuck []string
 		for _, fld := range fields {
+			if i := slices.IndexFunc(open, func(c ir.Condition) bool { return c.Holds == fld && wireString(lookup(body, fld)) != "" }); i >= 0 {
+				// refused for what the data says has to be true first
+				c := open[i]
+				open = slices.Delete(open, i, i+1)
+				undo, err := w.meet(c, body, nil)
+				if err != nil {
+					res.notes = append(res.notes, condition(c)+": "+err.Error())
+				}
+				if undo != nil {
+					res.cleanups = append([]func() []string{undo}, res.cleanups...)
+					res.notes = append(res.notes, "refused until "+condition(c)+", as the data says")
+					continue
+				}
+			}
 			n := node(f.entry, fld)
 			cands := candidates(n, lookup(tmpl, fld))
 			i, seen := res.tried[fld]
@@ -366,6 +407,23 @@ func (w *writer) add(f *family, extra *need, depth int) *added {
 	}
 }
 
+// firstRequired: the first required field of an entry that takes a value, and one.
+func firstRequired(entry *model.Node, add *ir.Endpoint, tmpl map[string]any) (name, value string) {
+	for _, ch := range entry.Children {
+		if ch.Kind != model.KindField || !ch.Required || ch.Default != nil || ch.ServerSet() || ch.Volatile || ch.WriteOnly() ||
+			slices.Contains(add.Computed, ch.Name) {
+			continue
+		}
+		if _, forced := add.Forced[ch.Name]; forced {
+			continue
+		}
+		if cands := candidates(ch, tmpl[ch.Name]); len(cands) > 0 {
+			return ch.Name, cands[0]
+		}
+	}
+	return "", ""
+}
+
 // prerequisite creates an entry in the list a relation field points to and
 // returns its uuid, a note and the function that deletes it again.
 // listKey identifies an entry list by model class (model.ClassKey) and
@@ -412,8 +470,9 @@ func (w *writer) create(f *family, extra *need, depth int) (string, string, func
 	}
 	cleanup := func() []string {
 		var fs []string
-		if code, _, raw, err := w.c.do("POST", f.del.Path+"/"+a.uuid, map[string]any{}); err != nil || code != 200 {
-			fs = append(fs, fmt.Sprintf("deleting prerequisite %s/%s: HTTP %d %s", f.del.Path, a.uuid, code, trunc(raw)))
+		now, _ := getEntry(w.c, f.get, a.uuid)
+		if d := w.remove(f, a.uuid, now, false); d.err != nil || d.code != 200 {
+			fs = append(fs, fmt.Sprintf("deleting prerequisite %s/%s: HTTP %d %s", f.del.Path, a.uuid, d.code, trunc(d.raw)))
 		}
 		for _, cl := range a.cleanups {
 			fs = append(fs, cl()...)
@@ -447,6 +506,7 @@ func (w *writer) cycle(f *family) *Result {
 		r.Notes = append(r.Notes, "required at runtime but not marked Required in the model: "+strings.Join(nm, ", "))
 	}
 	r.Notes = append(r.Notes, a.notes...)
+	r.Findings = append(r.Findings, a.wrong...)
 	for fld := range a.tried {
 		if !a.injected[fld] {
 			r.Generated = append(r.Generated, fld)
@@ -505,6 +565,9 @@ func (w *writer) cycle(f *family) *Result {
 
 	// every field set to the values the data predicts (ADR 0017)
 	if f.set != nil {
+		cleanups, findings, notes := w.meetForSet(f, uuid, t)
+		a.cleanups = append(cleanups, a.cleanups...)
+		r.Findings, r.Notes = append(r.Findings, findings...), append(r.Notes, notes...)
 		var listGaps []gap.Gap // custom-save of entries stored through toLegacy
 		if f.entry != nil {
 			listGaps = f.entry.Gaps
@@ -512,17 +575,10 @@ func (w *writer) cycle(f *family) *Result {
 		w.probes = append(w.probes, c.noted(probeResult(f.set, t, f.entry, f.set.Gaps, w.modelGaps(f.add.Model), listGaps)))
 	}
 
-	code, v, raw, err := c.do("POST", f.del.Path+"/"+uuid, map[string]any{})
-	if code == 500 && strings.Contains(string(raw), "locked") && lookup(body, "lock") == "1" && f.set != nil {
-		// e.g. interface assignments: "Interface locked, unset lock first
-		// before removal"; lock defaults to 1. Clients must unlock first.
-		if c2, v2, _, _ := c.do("POST", f.set.Path+"/"+uuid, f.set.Request(map[string]any{"lock": "0"})); c2 == 200 {
-			if res2, _ := v2.(map[string]any); stored(f.set, res2) {
-				r.Notes = append(r.Notes, "delete refused while lock=1 (the default); deleted after setting lock=0")
-				code, v, raw, err = c.do("POST", f.del.Path+"/"+uuid, map[string]any{})
-			}
-		}
-	}
+	now, _ := getEntry(c, f.get, uuid)
+	d := w.remove(f, uuid, now, true)
+	code, v, raw, err := d.code, d.v, d.raw, d.err
+	r.Findings, r.Notes = append(r.Findings, d.findings...), append(r.Notes, d.notes...)
 	if (err != nil || code != 200 || !deleted(f.del, asMap(v))) && changedField != "" && !gap.Has(f.del.Gaps, gap.ResultNotReturned) {
 		// e.g. cron: a job whose origin is no longer "cron" counts as
 		// registered by another service and cannot be deleted. Writing the
@@ -537,7 +593,7 @@ func (w *writer) cycle(f *family) *Result {
 		}
 		if left := restore(entryTarget(c, f.get, f.set, uuid, f.entry), back); len(left) == 0 {
 			if c3, v3, raw3, err3 := c.do("POST", f.del.Path+"/"+uuid, map[string]any{}); err3 == nil && c3 == 200 && deleted(f.del, asMap(v3)) {
-				r.Notes = append(r.Notes, fmt.Sprintf("delete refused after the entry was changed (%s; the update step changed %s); deleted after writing it back", trunc(raw), changedField))
+				r.Findings = append(r.Findings, fmt.Sprintf("delete refused after the entry was changed (%s; the update step changed %s); deleted after writing it back", trunc(raw), changedField))
 				code, v, raw, err = c3, v3, raw3, err3
 			}
 		}
@@ -599,7 +655,7 @@ func updateStep(c *Client, f *family, uuid string, a *added, r *Result) (field s
 	}
 	var rejected string
 	for _, ch := range changes {
-		code, v, raw, err := c.do("POST", f.set.Path+"/"+uuid, f.set.Request(setBody(f.set, map[string]string{ch.field: ch.value})))
+		code, v, raw, err := c.do("POST", f.set.Path+"/"+uuid, f.set.Request(setBody(f.set, withNeeds(f.set.Needs, func() (map[string]any, error) { return getEntry(c, f.get, uuid) }, map[string]string{ch.field: ch.value}))))
 		res := asMap(v)
 		switch {
 		case err != nil || code != 200:
@@ -627,17 +683,12 @@ func updateStep(c *Client, f *family, uuid string, a *added, r *Result) (field s
 	return "", false
 }
 
-// setBody is the object a set sends: the values, and what the resource's
-// sample says every change needs.
+// setBody is the object a set sends: the values, and what the data says goes with
+// every change.
 func setBody(set *ir.Endpoint, vals map[string]string) map[string]any {
 	body := map[string]any{}
 	for p, v := range set.Sends {
 		assign(body, p, v)
-	}
-	if s := samples[resourceID(set)]; s != nil {
-		for p, v := range s.Set {
-			assign(body, p, v)
-		}
 	}
 	for p, v := range vals {
 		assign(body, p, v)
@@ -647,11 +698,7 @@ func setBody(set *ir.Endpoint, vals map[string]string) map[string]any {
 
 // alwaysSent: the fields setBody adds to every change.
 func alwaysSent(set *ir.Endpoint) []string {
-	out := slices.Sorted(maps.Keys(set.Sends))
-	if s := samples[resourceID(set)]; s != nil {
-		out = append(out, slices.Sorted(maps.Keys(s.Set))...)
-	}
-	return out
+	return slices.Sorted(maps.Keys(set.Sends))
 }
 
 // stored and deleted: what a write's answer says (controller.Answer).

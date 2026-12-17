@@ -4,12 +4,11 @@
 package verify
 
 import (
+	"bytes"
 	_ "embed"
 	"encoding/json"
-	"fmt"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/pipiobjo/opnsense-api-spec/internal/ir"
 	"github.com/pipiobjo/opnsense-api-spec/internal/model"
@@ -18,7 +17,10 @@ import (
 // Samples are values for objects whose valid combination no rule of the
 // data gives: a device name that must start with "vlan0", an address inside
 // another entry's subnet. Values the data does give (options, formats,
-// relations) are generated (values.go) and do not belong here.
+// relations) are generated (values.go) and do not belong here. Nor does anything
+// about how a request is made: what has to be set before, goes with every change or
+// must not be sent is a statement of the data (ir: conditions.go, requests.go,
+// joins.go). A sample that knew it would hide that the data does not (ADR 0033).
 
 //go:embed samples.json
 var samplesJSON []byte
@@ -26,13 +28,7 @@ var samplesJSON []byte
 type sample struct {
 	Resource string            `json:"resource"`
 	Values   map[string]string `json:"values"`
-	Omit     []string          `json:"omit"`
-	Set      map[string]string `json:"set"` // sent with every change of an entry
 	Needs    []need            `json:"needs"`
-	Settings []struct {
-		Resource string            `json:"resource"`
-		Values   map[string]string `json:"values"`
-	} `json:"settings"`
 	// With: values of other fields under which a rule over several fields lets
 	// a field's own values decide; tried in this order for each value refused
 	With []with `json:"with"`
@@ -65,9 +61,12 @@ const offeredValue = "@offered"
 
 var samples = func() map[string]*sample {
 	var f struct {
+		About   string    `json:"about"`
 		Samples []*sample `json:"samples"`
 	}
-	if err := json.Unmarshal(samplesJSON, &f); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(samplesJSON))
+	dec.DisallowUnknownFields() // a key for a preparation is none (TestSamplesAreValues)
+	if err := dec.Decode(&f); err != nil {
 		panic("samples.json: " + err.Error()) // embedded; TestSamples reads it
 	}
 	out := map[string]*sample{}
@@ -118,18 +117,6 @@ func (w *writer) applySample(f *family, tmpl, body map[string]any, extra *need, 
 	if extra == nil {
 		extra = &need{}
 	}
-	for _, st := range s.Settings {
-		undo, err := w.setSettings(st.Resource, st.Values)
-		if err != nil {
-			res.notes = append(res.notes, "sample: "+err.Error())
-			continue
-		}
-		res.notes = append(res.notes, fmt.Sprintf("settings %s written first: %s", st.Resource, strings.Join(slices.Sorted(maps.Keys(st.Values)), ", ")))
-		res.cleanups = append([]func() []string{undo}, res.cleanups...)
-	}
-	for _, name := range s.Omit {
-		delete(body, name)
-	}
 	put := func(name, v string) {
 		assign(body, name, v)
 		res.chosen[name] = true
@@ -160,9 +147,7 @@ func (w *writer) applySample(f *family, tmpl, body map[string]any, extra *need, 
 			}
 			id = wireString(lookup(got, n.Use))
 		}
-		if n.Field != "" { // else the entry only has to exist
-			put(n.Field, id)
-		}
+		put(n.Field, id)
 	}
 	vals := maps.Clone(s.Values)
 	if vals == nil {
@@ -181,32 +166,6 @@ func (w *writer) applySample(f *family, tmpl, body map[string]any, extra *need, 
 		}
 		put(name, v)
 	}
-}
-
-// setSettings writes settings and returns what restores them.
-func (w *writer) setSettings(id string, vals map[string]string) (func() []string, error) {
-	p := w.settings[id]
-	if p.get == nil || p.set == nil {
-		return nil, fmt.Errorf("no settings %s", id)
-	}
-	t := settingsTarget(w.c, p.get, p.set)
-	before, err := t.read()
-	if err != nil {
-		return nil, fmt.Errorf("settings %s: %w", id, err)
-	}
-	back := map[string]string{}
-	for k := range vals {
-		back[k] = wireString(lookup(before, k))
-	}
-	if a := t.write(vals); !a.saved {
-		return nil, fmt.Errorf("settings %s not saved: %s", id, trunc(a.raw))
-	}
-	return func() []string {
-		if a := t.write(back); !a.saved {
-			return []string{fmt.Sprintf("restoring settings %s: %s", id, trunc(a.raw))}
-		}
-		return nil
-	}, nil
 }
 
 // withValues: the contexts the sample of the list or settings gives a field.
@@ -236,7 +195,7 @@ func withValues(set *ir.Endpoint) map[string][]with {
 // (root: the entry, or the whole model of settings).
 func (s *sample) unknownFields(root *model.Node) []string {
 	var out []string
-	for _, k := range slices.Concat(slices.Sorted(maps.Keys(s.Values)), slices.Sorted(maps.Keys(s.Set)), s.Omit, withFields(s.With)) {
+	for _, k := range slices.Concat(slices.Sorted(maps.Keys(s.Values)), withFields(s.With)) {
 		if node(root, k) == nil {
 			out = append(out, k)
 		}

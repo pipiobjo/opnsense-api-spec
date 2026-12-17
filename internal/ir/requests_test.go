@@ -31,14 +31,11 @@ func TestBrokenToggles(t *testing.T) {
 
 // What a change must send besides the changed fields, and what is always
 // overwritten, belongs to the set (or add) it was read for.
-func TestRequestNeeds(t *testing.T) {
+func TestRequestSends(t *testing.T) {
 	peer := &Endpoint{Path: "/api/wireguard/client/setClient", Kind: KindItemSet}
 	cert := &Endpoint{Path: "/api/trust/cert/set", Kind: KindItemSet, MayCompute: []string{"crt", "csr", "prv"}}
 	other := &Endpoint{Path: "/api/wireguard/server/setServer", Kind: KindItemSet}
 	addRequestNeeds([]*Endpoint{peer, cert, other})
-	if !slices.Equal(peer.Needs, []string{"servers"}) || other.Needs != nil {
-		t.Errorf("needs %v, %v", peer.Needs, other.Needs)
-	}
 	if cert.Sends["action"] != "manual" || !slices.Equal(cert.MayCompute, []string{"csr"}) || !slices.Equal(cert.Computed, []string{"crt", "prv"}) {
 		t.Errorf("certificate: sends %v, may compute %v, computes %v", cert.Sends, cert.MayCompute, cert.Computed)
 	}
@@ -63,5 +60,28 @@ func TestBrokenModelActions(t *testing.T) {
 	eps := Build(nil, []*controller.Controller{ctl})
 	if len(eps) != 1 || eps[0].Path != "/api/demo/settings/getRelay" {
 		t.Errorf("%d endpoints", len(eps))
+	}
+}
+
+// What the code reads from the request goes with every change; in an add only a
+// field with a default, which the code does not see. What a consumer cannot send,
+// or must not, is left out.
+func TestAddReads(t *testing.T) {
+	bcrypt := "bcrypt"
+	entry := &model.Node{Name: "user", Kind: model.KindArray, Children: []*model.Node{
+		{Name: "name", Kind: model.KindField}, {Name: "algorithm", Kind: model.KindField, Default: &bcrypt},
+		{Name: "pass", Kind: model.KindField, GetEmpty: true}, {Name: "made", Kind: model.KindField},
+		{Name: "a", Kind: model.KindField}, {Name: "b", Kind: model.KindField}, {Name: "rows", Kind: model.KindField, Rows: &model.Rows{}},
+	}}
+	m := &model.Model{Class: `OPNsense\X\X`, Root: &model.Node{Children: []*model.Node{entry}}}
+	reads := []string{"algorithm", "ab", "made", "name", "pass", "rows", "unknown"}
+	ep := func(kind Kind) *Endpoint {
+		return &Endpoint{Path: "/api/x/x/y", Kind: kind, Model: m.Class, ModelPath: "user", Computed: []string{"made"}, reads: reads,
+			Joins: []Join{{Key: "ab", Fields: []string{"a", "b"}, Separator: "/"}}}
+	}
+	set, add, del := ep(KindItemSet), ep(KindItemAdd), ep(KindItemDel)
+	addReads([]*Endpoint{set, add, del}, map[string]*model.Model{`opnsense\x\x`: m})
+	if !slices.Equal(set.Needs, []string{"a", "algorithm", "b", "name"}) || !slices.Equal(add.Needs, []string{"algorithm"}) || del.Needs != nil {
+		t.Errorf("set %v, add %v, del %v", set.Needs, add.Needs, del.Needs)
 	}
 }

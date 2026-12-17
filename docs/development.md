@@ -22,6 +22,7 @@ is derived from where and why. This page explains how.
 | `internal/gap` | gap codes; every code has a row in concepts.md (a test checks) |
 | `internal/mutation` | targeted mutants of the key checks; each must make its test fail (add a case for a new security or verdict check) |
 | `tools/testvm.sh` | the throwaway OPNsense VM; `TESTVM_SLOT` runs several at once |
+| `tools/consumer-check.sh` | before a push that changes the data: the full test of the Go client on the data of this working tree ([ADR 0033](adr/0033-the-test-knows-only-the-data.md)) |
 | `tools/parallel.sh`, `internal/groups`, `verify/groups.json` | local runs on several VMs at once: plugin groups, conflict check, merged results ([ADR 0016](adr/0016-parallel-local-runs.md)) |
 | `tools/ci/` | scripts the workflows run; each also runs locally; `gh-lib.sh` decides "release absent" (HTTP 404 only) for all of them |
 | `tools/pins/` | the `golang` image (`Dockerfile`) and the CI tools (`go.mod`) the scripts use, read through `versions.sh`; Dependabot updates both, `tools/ci/pins.sh` reports only a Go minor that needs a person |

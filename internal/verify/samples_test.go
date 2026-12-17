@@ -71,7 +71,7 @@ func TestSamples(t *testing.T) {
 	address := regexp.MustCompile(`\d+\.\d+\.\d+\.\d+|[0-9a-f]+:[0-9a-f:]*::[0-9a-f]*`)
 	for _, id := range slices.Sorted(maps.Keys(samples)) {
 		s := samples[id]
-		if s.Why == "" || len(s.Values)+len(s.Set)+len(s.Needs)+len(s.Settings)+len(s.Lacks)+len(s.With) == 0 {
+		if s.Why == "" || len(s.Values)+len(s.Needs)+len(s.Lacks)+len(s.With) == 0 {
 			t.Errorf("%s: no reason or nothing to write", id)
 		}
 		for k, v := range s.Values {
@@ -107,11 +107,11 @@ func TestSamples(t *testing.T) {
 	}
 }
 
-// The sample's values come first, what it omits is not sent, and a value
+// The sample's values come first, nothing of the template is sent, and a value
 // the firewall refuses is replaced by a generated one.
 func TestApplySample(t *testing.T) {
 	const id = "x/settings#hosts.host"
-	samples[id] = &sample{Values: map[string]string{"hostname": "fromsample", "server": "refused"}, Omit: []string{"iface"}}
+	samples[id] = &sample{Values: map[string]string{"hostname": "fromsample", "server": "refused"}}
 	defer delete(samples, id)
 	f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN", "": ""}}
 	r := hostCycle(t, f)
@@ -119,7 +119,7 @@ func TestApplySample(t *testing.T) {
 		t.Errorf("status %s %v, sample %v", r.Status, r.Findings, r.Sample)
 	}
 	if _, sent := r.Sample["iface"]; sent {
-		t.Errorf("omitted field sent: %v", r.Sample)
+		t.Errorf("a field of the template is sent: %v", r.Sample)
 	}
 }
 
@@ -141,18 +141,16 @@ func TestUpdateTriesNextField(t *testing.T) {
 	}
 }
 
-// What a sample says every change needs goes with every set.
-func TestSampleSet(t *testing.T) {
-	const id = "x/settings#hosts.host"
+// What the data says every change sends goes with every set.
+func TestSendsWithEverySet(t *testing.T) {
 	newF := func() *fakeInstance {
 		return &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN"}, needOnSet: "action"}
 	}
 	if r := hostCycle(t, newF()); slices.Contains(r.Steps, "set") {
 		t.Fatalf("the instance must refuse a set without the field: %v", r.Steps)
 	}
-	samples[id] = &sample{Set: map[string]string{"action": "manual"}}
-	defer delete(samples, id)
 	f := newF()
+	f.sends = map[string]string{"action": "manual"}
 	if r := hostCycle(t, f); r.Status != StatusOK || !slices.Contains(r.Steps, "read-back-set") {
 		t.Errorf("status %s, steps %v, findings %v", r.Status, r.Steps, r.Findings)
 	}

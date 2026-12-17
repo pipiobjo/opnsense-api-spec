@@ -125,6 +125,8 @@ type Endpoint struct {
 	// Needs: keys such a body must have, also when their value stays
 	IDField string   `json:"id_field,omitempty"`
 	Needs   []string `json:"needs,omitempty"`
+	// Requires: what must be true before it is called (conditions.go).
+	Requires []Condition `json:"requires,omitempty"`
 	// Joins: fields the endpoint takes and shows as one value (joins.go).
 	Joins []Join `json:"joins,omitempty"`
 	// Replaces: adding an entry whose value of this field exists updates that
@@ -140,6 +142,7 @@ type Endpoint struct {
 	// {"result": "saved"}
 	Answer     *controller.Answer `json:"answer,omitempty"`
 	DeclaredIn string             `json:"declared_in"`
+	reads      []string           // what the action reads from the request itself (requests.go)
 	Gaps       []gap.Gap          `json:"gaps,omitempty"`
 }
 
@@ -273,6 +276,7 @@ func Build(models []*model.Model, ctls []*controller.Controller) []*Endpoint {
 				DeclaredIn: a.DeclaredIn,
 				Package:    c.Package,
 				AlsoIn:     c.AlsoIn,
+				reads:      a.Reads,
 			}
 			e.Gaps = append(e.Gaps, c.Gaps...)
 			classify(e, c, a, mdl, primary)
@@ -307,6 +311,8 @@ func Build(models []*model.Model, ctls []*controller.Controller) []*Endpoint {
 	addFollowUps(out)
 	addRequestNeeds(out)
 	addJoins(out)
+	addConditions(out, byClass)
+	addReads(out, byClass)
 	addServices(out, ctls)
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out

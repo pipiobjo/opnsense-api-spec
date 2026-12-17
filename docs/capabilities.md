@@ -337,9 +337,21 @@ fields the endpoint sets to a fixed value whatever the request says, and
 `computed` fields it fills itself; a value sent for them is overwritten.
 `may_compute` names fields the endpoint fills under a condition only (it hashes a
 user's password when one is sent): a value is taken, and can read back changed.
-`needs` of a set names fields **every change must send**, with the stored value when
-they stay: the controller reads them from the request, and without them they are
-lost (a WireGuard peer leaves its instances) or the change is refused. `joins`
+`needs` names fields **every change must send**, with the stored value when
+they stay, and every add, with the default: the controller reads them from the
+request and takes a missing one for empty. The value is lost (a WireGuard peer leaves
+its instances), or **something else changes**, and the answer is "saved": a group of
+interfaces changed without `ifname` is taken out of every firewall rule, which then
+holds for all interfaces; a virtual IP changed without its `interface` is removed from
+it at the next `apply`. `requires` has
+what must be true first, or the firewall refuses: a field of a settings `resource` (or of
+the entry itself, without one) has `value`, or is a list that has in it what the entry has
+in its field `holds`. With a list of entries as `resource`, one of them has that value, and
+the same in `match` (the source address of a router advertisement is a virtual IP of the
+same interface). ZeroTier deletes a network only while `zerotier/settings` `enabled`
+is `1`, and answers "service_not_enabled" otherwise; a Kea subnet takes an interface that
+`general.interfaces` names; an assigned interface is locked when it is made, and `lock`
+has to be `0` before it is deleted. `joins`
 names fields that go and come as one value under a key of its own: the address of a
 virtual IP is `subnet` and `subnet_bits`, and its endpoints take and show
 `"network": "192.0.2.10/24"`. Join the fields in a request (with the stored value of
@@ -469,7 +481,8 @@ operations have `key`, the field that names an entry:
 ### Lists read as one object
 
 Two lists with a fixed key are not read entry by entry. An operation with `map`
-has one object for the whole list, under `wrapper` if there is one, whose keys
+has one object for the whole list, under its own `wrapper` if it has one (that of the
+`api` is around an entry), whose keys
 are the values of the field in `key`. An empty object can be answered as `[]`.
 
 With `map_field`, each key holds the value of that one field. Properties of the
@@ -711,8 +724,8 @@ rather than guess:
   `empty-not-shown` (generator 0.28.0); `not_stored` and `numbered`, which replaces a wrong `server_set` (generator 0.34.0); `done` and
   `service` of actions, `activation` and `activation_steps` (generator 0.35.0); `stored_in`,
   `input`, `may_compute`, `sends`, and `needs` of ordinary sets (generator 0.36.0); `unconfirmed`
-  (generator 0.37.0); `missing` of a document (generator 0.38.0); `joins` (generator
-  0.39.0); from
+  (generator 0.37.0); `missing` of a document (generator 0.38.0); `joins` and `requires`
+  (generator 0.39.0); from
   0.13.0 on, `constraints` lists only settings that reach the field's class. With 0.10.0 settings `write` changed from writing back the
   current value to writing a different one; older results of settings
   have `steps` [set, read-back] only.

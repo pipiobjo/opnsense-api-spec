@@ -27,8 +27,9 @@ reason why it has none.
 | `operation.forced` | fields the endpoint sets to a fixed value | `inert` | refuse a value for them |
 | `operation.computed` | read only in this operation: the endpoint always fills them itself | `inert` | refuse a value for them; offer what is read as an output |
 | `operation.may_compute` | fields the endpoint fills under a condition only | `plain` | offer them, and accept another value than the one sent |
+| `operation.requires` | what must be true before the operation is called | `write-cycle` | check it first and name it when it is not true; change no settings on its own |
 | `operation.joins` | several fields go and come as one value under a key of its own | `write-cycle` | join them in a request, split the value that is read |
-| `operation.needs` | fields every change must send | `omit` | send the stored value with every change that does not set them |
+| `operation.needs` | fields the code reads from the request: every change must send them | `omit` | send the stored value with every change that does not set them, in an add the default |
 | `operation.sends` | values every change must send unless the caller has others | `write-cycle` | add them to every change |
 | `operation.transformed` | fields stored in another form than sent | `write-cycle` | do not compare them on read-back |
 | `operation.adds` | keys of an answer that are no fields | `shape` | leave them out of the object |

@@ -41,7 +41,7 @@ func (d *Doc) noteMissing(hash string, f *fragment.Fragment) {
 	}
 	d.Missing[hash] = map[string]string{}
 	for _, w := range slices.Sorted(maps.Keys(what)) {
-		d.Missing[hash][w] = reasonFor(w, "*", &Field{})
+		d.Missing[hash][w] = reasonFor(w, "*", &Field{}, nil, "")
 	}
 }
 

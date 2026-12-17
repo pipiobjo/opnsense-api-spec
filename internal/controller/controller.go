@@ -137,6 +137,8 @@ type Action struct {
 	// Answer: how a set action with its own code says that it stored
 	// (answer.go); nil when that is the base class's or not recognised
 	Answer *Answer `json:"answer,omitempty"`
+	// Reads: keys of the posted object an add or set reads itself (reads.go)
+	Reads []string `json:"reads,omitempty"`
 	// setsUUID: the action's own code puts a uuid into its answer
 	setsUUID bool
 	// At: the path, when the action is one of another controller; Moved: that
@@ -399,6 +401,12 @@ func ParseFile(src, relFile string) []*Class {
 		}
 		for add, set := range addsBySet {
 			delegateAdd(cl.Actions[strings.ToLower(add)], cl.Actions[strings.ToLower(set)])
+		}
+		helpers := methods(body)
+		for _, a := range cl.Actions {
+			if b := code[strings.ToLower(a.Name)]; b != "" && (strings.HasPrefix(a.Name, "add") || strings.HasPrefix(a.Name, "set")) {
+				a.Reads = requestReads(b, helpers)
+			}
 		}
 		markRows(cl, code, body)
 		cl.keyed = keyedUses(cl, code, body)

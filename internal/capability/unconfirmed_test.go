@@ -33,17 +33,36 @@ func TestUnconfirmed(t *testing.T) {
 	if v.unconfirmed("demo/settings", res, &API{In: All, NotStored: true, Operations: api.Operations}, "h"); v.Unconfirmed != nil {
 		t.Errorf("a form has no settings: %v", v.Unconfirmed)
 	}
-	if got := reasonFor("interfaces/wireless_settings#clone", "ssid", &Field{}); got == reasonNone {
+	if got := reasonFor("interfaces/wireless_settings#clone", "ssid", &Field{}, nil, ""); got == reasonNone {
 		t.Error("the list is not read")
 	}
 }
 
-// TestUnconfirmedList: an entry names a resource, a field and a reason.
+// TestReasonSeesTheData: that a value goes by another field is a reason only when
+// the data says so at that field; else a consumer cannot know (ADR 0033).
+func TestReasonSeesTheData(t *testing.T) {
+	const gif = "interfaces/gif_settings#gif"
+	field := func(in string) *Resource {
+		return &Resource{Fields: map[string][]*Field{"local-addr": {{In: All, StoredIn: in}}}}
+	}
+	if got := reasonFor(gif, "ipaddr", &Field{}, field("if or ipaddr"), "h"); got == reasonNone {
+		t.Error("the data says it, and the reason does not count")
+	}
+	if got := reasonFor(gif, "ipaddr", &Field{}, field(""), "h"); got != reasonNone {
+		t.Errorf("the data does not say it, and the reason counts: %s", got)
+	}
+}
+
+// TestUnconfirmedList: an entry names a resource, a field and a reason, and one
+// about another way names the field.
 func TestUnconfirmedList(t *testing.T) {
 	seen := map[string]bool{}
 	for _, e := range unconfirmedReasons {
 		if e.Resource == "" || e.Field == "" || e.Reason == "" || seen[e.Resource+" "+e.Field] {
 			t.Errorf("%+v: incomplete, or twice", e)
+		}
+		if strings.Contains(e.Reason, "shown as") && e.See == "" {
+			t.Errorf("%+v: shown as what? see names the field", e)
 		}
 		seen[e.Resource+" "+e.Field] = true
 	}

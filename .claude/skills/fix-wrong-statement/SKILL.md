@@ -21,7 +21,7 @@ Ask this before correcting anything. The answer decides what else is wrong.
 |---|---|---|
 | **The test left it out.** Code skips what the data calls read only, so the data proves itself right | `sequence` of firewall rules, outbound NAT mode, group memberships | every `continue` and filter in `internal/verify` |
 | **Stored is not effective.** Read back correctly, and nothing happens | ACME renewal, HAProxy jobs: a further call makes the job | the pages' calls, section 3 |
-| **The test knew, the data did not.** A sample sends a value quietly with every change | address of a virtual IP, `action` of a certificate | `set`, `omit` and `with` in `internal/verify/samples.json` |
+| **The test knew, the data did not.** A sample sends a value quietly with every change | address of a virtual IP, `action` of a certificate, ZeroTier switched on before a delete | no place for it since ADR 0033; what is left: `with` and `needs` in `internal/verify/samples.json`, notes of the results |
 | **Conditional code read as unconditional** | a user's password was "computed" | `if` around assignments in hooks |
 | **The test value was bad.** A refusal shows that a check runs, not what a good value does | addresses of port forwards looked writable, and are not | repeat with a value the field accepts |
 
@@ -50,6 +50,8 @@ Ask this before correcting anything. The answer decides what else is wrong.
 |---|---|
 | the value is kept elsewhere, or used while storing | `internal/model/elsewhere.go` |
 | a change must send more than the changed field | `internal/ir/requests.go` |
+| something else must be true first | `internal/ir/conditions.go` |
+| several fields go as one value | `internal/ir/joins.go` |
 | a further call makes it effective | `internal/ir/followup.go` |
 | a service is switched by an endpoint of its own | `internal/ir/service.go` |
 | a rule reads the code wrongly | the rule (`internal/controller`, `internal/model`), not a list |
@@ -66,12 +68,16 @@ Then, in the same change:
    check and the duty of a consumer; then
    `go test ./internal/capability -run Statement -update-statements`.
 4. `docs/capabilities.md`, an ADR for a decision, `GeneratorVersion`, golden files.
-5. The full contract test on all series without losses, and
+5. The full contract test on all series without losses, then
+   `tools/consumer-check.sh`: the client, which has only the data, has to manage with
+   it (ADR 0033); and
    `opnsense-api-spec unconfirmed`: every setting is confirmed or has a reason. A
    share ("95 %") is no result; the list of what is left is.
 
 ## 5. Do not
 
+- Do not teach the test what the data does not say: no preparation, no extra field, no
+  retry with a note. If the test needs it, a consumer needs it.
 - Do not skip, tolerate or explain a finding to get a green run. A gap such as
   `custom-save` explains a value that reads back differently, never a statement
   that is wrong about what a value does.

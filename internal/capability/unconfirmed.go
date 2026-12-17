@@ -19,7 +19,10 @@ import (
 //go:embed unconfirmed.json
 var unconfirmedJSON []byte
 
-type unconfirmedEntry struct{ Resource, Field, Reason string }
+// See: the reason is that the value goes and comes by another field; the data has
+// to say so there (stored_in), or the reason does not count: a consumer cannot know
+// what is only written here.
+type unconfirmedEntry struct{ Resource, Field, Reason, See string }
 
 var unconfirmedReasons = func() []unconfirmedEntry {
 	var f struct{ Entries []unconfirmedEntry }
@@ -36,10 +39,13 @@ const (
 )
 
 // reasonFor says why field name of resource id is not confirmed.
-func reasonFor(id, name string, f *Field) string {
+func reasonFor(id, name string, f *Field, res *Resource, hash string) string {
 	id, _, _ = strings.Cut(id, "@")
 	for _, e := range unconfirmedReasons {
 		if e.Resource == id && (e.Field == name || e.Field == "*") {
+			if e.See != "" && !slices.ContainsFunc(res.Fields[e.See], func(v *Field) bool { return applies(v.In, hash) && strings.Contains(v.StoredIn, name) }) {
+				return reasonNone
+			}
 			return e.Reason
 		}
 	}
@@ -63,7 +69,7 @@ func (v *ResVerify) unconfirmed(id string, res *Resource, api *API, hash string)
 			if v.Unconfirmed == nil {
 				v.Unconfirmed = map[string]string{}
 			}
-			v.Unconfirmed[name] = reasonFor(id, name, f)
+			v.Unconfirmed[name] = reasonFor(id, name, f, res, hash)
 		}
 	}
 }
