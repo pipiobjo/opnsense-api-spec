@@ -610,7 +610,7 @@ func (d *Doc) add(hash string, f *fragment.Fragment) {
 			} else {
 				root = m.Find(first.ModelPath)
 			}
-			if formOnly(m) {
+			if m.FormOnly() {
 				if d.formOnly == nil {
 					d.formOnly = map[string]map[string]bool{}
 				}
@@ -669,17 +669,6 @@ func (d *Doc) noteUndescribed(hash string, f *fragment.Fragment) {
 			d.undescribed[hash] = append(d.undescribed[hash], l)
 		}
 	}
-}
-
-// formOnly: the model is the input of a tool or an assistant. An entry list
-// in a model without a place in the configuration is none: the model's own
-// code keeps its entries elsewhere (interface assignments, API keys).
-func formOnly(m *model.Model) bool {
-	return m.Mount == model.MountMemory && m.Root != nil && !hasList(m.Root)
-}
-
-func hasList(n *model.Node) bool {
-	return n.Kind == model.KindArray || slices.ContainsFunc(n.Children, hasList)
 }
 
 // cand is an endpoint and the operation it serves in its resource.

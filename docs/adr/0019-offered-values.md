@@ -91,6 +91,13 @@ new entry.
   have neither complete options nor `offered`, all with
   `custom-read-shape` (20 Quagga grouped prefix lists, 32
   `JsonKeyValueStoreField`, 1 gateway group member).
+- Corrected in 0.33.0 (2026-12-17): `ModelRelationField` and
+  `JsonKeyValueStoreField` override `getNodeData` only to arrange the options
+  and return what `BaseListField` reads. Their fields (197 of 26.7.11) carried
+  `custom-read-shape` without cause, so the contract test never tried them.
+  They have no gap now, the key-value fields claim `offered` too, and the
+  test creates two entries for a relation to name (26.7.11: 26 fields keep
+  the gap).
 - The forms reviewed: `BaseListField` in 25.7, 25.7.1 to 25.7.11 (the
   read moved to `getNodeOptions`), 26.1 to 26.1.5 (a message per
   element), 26.1.6 to 26.7.10 (the empty key's `selected` by `isSet`);

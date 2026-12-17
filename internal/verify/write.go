@@ -69,25 +69,8 @@ func writeValue(v any) any {
 // "skipped" with the reason. Nothing is applied (no reconfigure), so the
 // running test instance is not changed beyond its stored configuration.
 func writeCycles(c *Client, rel *ir.Release, models map[string]*model.Model, packages map[string]bool) []*Result {
-	w := &writer{c: c, byList: map[string]*family{}, byID: map[string]*family{}, settings: settingsPairs(rel), models: models}
+	w := newWriter(c, rel, models, packages)
 	fams, keys := cycleFamilies(rel, models, packages)
-	// prerequisites: the first family of a list (in key order) serves. The
-	// core is on every instance, so its lists serve also when the run does
-	// not test the core (a plugin group on one VM of a parallel run,
-	// tools/parallel.sh): os-ndp-proxy-go's alias field needs a firewall
-	// alias either way.
-	withCore := maps.Clone(packages)
-	withCore[ir.CorePackage] = true
-	prereq, prereqKeys := cycleFamilies(rel, models, withCore)
-	for _, k := range prereqKeys {
-		f := prereq[k]
-		if lk := listKey(f.add.Model, f.add.ModelPath); w.byList[lk] == nil {
-			w.byList[lk] = f
-		}
-		if id := resourceID(f.add); w.byID[id] == nil {
-			w.byID[id] = f
-		}
-	}
 	var out []*Result
 	for _, k := range keys {
 		f := fams[k]
@@ -398,7 +381,11 @@ func (w *writer) prerequisite(n *model.Node, depth int) (string, string, func() 
 		if f == nil {
 			continue
 		}
-		if id, note, cleanup := w.create(f, nil, depth); id != "" {
+		var own map[string]string
+		if s := samples[resourceID(f.add)]; s != nil {
+			own = s.Values
+		}
+		if id, note, cleanup := w.create(f, filterNeed(rel.Filters, f.entry, own), depth); id != "" {
 			return id, note, cleanup
 		}
 	}
@@ -489,6 +476,15 @@ func (w *writer) cycle(f *family) *Result {
 	// change one field and read it back
 	changedField, setRefused := updateStep(c, f, uuid, a, r)
 
+	// the entries its relation fields can name
+	var t target
+	if f.set != nil {
+		t = entryTarget(c, f.get, f.set, uuid, f.entry)
+		cleanups, notes := w.relate(&t, f.entry)
+		a.cleanups = append(cleanups, a.cleanups...)
+		r.Notes = append(r.Notes, notes...)
+	}
+
 	// a list field written out of sorted order reads back in that order
 	if f.set != nil {
 		step, fs, notes := listOrder(c, f, uuid)
@@ -504,7 +500,7 @@ func (w *writer) cycle(f *family) *Result {
 		if f.entry != nil {
 			listGaps = f.entry.Gaps
 		}
-		w.probes = append(w.probes, c.noted(probeResult(f.set, entryTarget(c, f.get, f.set, uuid, f.entry), f.entry, f.set.Gaps, w.modelGaps(f.add.Model), listGaps)))
+		w.probes = append(w.probes, c.noted(probeResult(f.set, t, f.entry, f.set.Gaps, w.modelGaps(f.add.Model), listGaps)))
 	}
 
 	code, v, raw, err := c.do("POST", f.del.Path+"/"+uuid, map[string]any{})
@@ -847,4 +843,27 @@ func searchAll(c *Client, search *ir.Endpoint) (int, any, []byte, error) {
 		return c.do("POST", search.Path, map[string]any{"current": 1, "rowCount": -1})
 	}
 	return c.do("GET", search.Path+"?current=1&rowCount=-1", nil)
+}
+
+// newWriter knows every list an entry can be created in.
+func newWriter(c *Client, rel *ir.Release, models map[string]*model.Model, packages map[string]bool) *writer {
+	w := &writer{c: c, byList: map[string]*family{}, byID: map[string]*family{}, settings: settingsPairs(rel), models: models}
+	// prerequisites: the first family of a list (in key order) serves. The
+	// core is on every instance, so its lists serve also when the run does
+	// not test the core (a plugin group on one VM of a parallel run,
+	// tools/parallel.sh): os-ndp-proxy-go's alias field needs a firewall
+	// alias either way.
+	withCore := maps.Clone(packages)
+	withCore[ir.CorePackage] = true
+	prereq, prereqKeys := cycleFamilies(rel, models, withCore)
+	for _, k := range prereqKeys {
+		f := prereq[k]
+		if lk := listKey(f.add.Model, f.add.ModelPath); w.byList[lk] == nil {
+			w.byList[lk] = f
+		}
+		if id := resourceID(f.add); w.byID[id] == nil {
+			w.byID[id] = f
+		}
+	}
+	return w
 }

@@ -69,7 +69,7 @@
    "why": "rules over several fields"},
   {"resource":"caddy/reverse_proxy#reverseproxy.header","values":{"HeaderUpDown":"header"},
    "why": "the direction cannot be changed later, and Defer needs this one"},
-  {"resource":"caddy/reverse_proxy#reverseproxy.layer4","with":[{"fields":["FromDomain","FromPort"],"values":{"Type":"global","Matchers":"any","FromDomain":"","FromPort":"8443"}},{"fields":["FromPort"],"values":{"Type":"listener_wrappers"}},{"fields":["FromOpenvpnModes"],"values":{"Type":"global","Matchers":"openvpn","FromDomain":"","FromPort":"8443"}},{"fields":["Matchers"],"values":{"Type":"global","FromDomain":"","FromPort":"8443"}},{"fields":["Protocol"],"values":{"Type":"packet_conn_wrappers","Matchers":"dns","FromDomain":""}}],
+  {"resource":"caddy/reverse_proxy#reverseproxy.layer4","with":[{"fields":["FromDomain","FromPort"],"values":{"Type":"global","Matchers":"any","FromDomain":"","FromPort":"8443"}},{"fields":["FromPort"],"values":{"Type":"listener_wrappers"}},{"fields":["FromOpenvpnModes","FromOpenvpnStaticKey"],"values":{"Type":"global","Matchers":"openvpn","FromDomain":"","FromPort":"8443"}},{"fields":["Matchers"],"values":{"Type":"global","FromDomain":"","FromPort":"8443"}},{"fields":["Protocol"],"values":{"Type":"packet_conn_wrappers","Matchers":"dns","FromDomain":""}}],
    "why": "rules over several fields"},
   {"resource":"dnsmasq/settings#dhcp_ranges","with":[{"fields":["constructor"],"values":{"start_addr":"::1","end_addr":""}},{"fields":["end_addr"],"values":{"start_addr":"2001:db8::1"}},{"fields":["prefix_len"],"values":{"start_addr":"2001:db8::1","end_addr":"2001:db8::ff"}}],
    "why": "rules over several fields"},

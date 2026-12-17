@@ -82,7 +82,7 @@ func TestFormOnly(t *testing.T) {
 		{model.Model{Mount: "//OPNsense/demo", Root: root(model.KindField)}, false},
 		{model.Model{Mount: model.MountMemory}, false},
 	} {
-		if got := formOnly(&c.m); got != c.want {
+		if got := c.m.FormOnly(); got != c.want {
 			t.Errorf("%+v: %v, want %v", c.m, got, c.want)
 		}
 	}

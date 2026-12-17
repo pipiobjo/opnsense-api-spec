@@ -99,12 +99,17 @@ func listOrder(c *Client, f *family, uuid string) (bool, []string, []string) {
 		return false, nil, nil
 	}
 	tried := 0
+	entry, _ := getEntry(c, f.get, uuid)
 	for _, ch := range f.entry.Children {
 		if ch.Kind != model.KindField || ch.List == nil || !ch.List.Ordered || ch.WriteOnly() || ch.Volatile || len(ch.Gaps) > 0 || tried == 3 {
 			continue
 		}
+		var offers any // the entries a relation can name are the firewall's
+		if len(ch.Relations) > 0 {
+			offers = entry[ch.Name]
+		}
 		tried++
-		for _, pair := range pairs(candidates(ch, nil), ch.List.Separator) {
+		for _, pair := range pairs(candidates(ch, offers), ch.List.Separator) {
 			val := strings.Join(pair, ch.List.Separator)
 			code, v, raw, err := c.do("POST", f.set.Path+"/"+uuid, f.set.Request(setBody(f.set, map[string]string{ch.Name: val})))
 			if err != nil || code != 200 {

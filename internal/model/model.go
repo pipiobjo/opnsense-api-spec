@@ -148,6 +148,18 @@ func ClassKey(class string) string {
 // of a tool or an assistant, not configuration.
 const MountMemory = ":memory:"
 
+// FormOnly: the model is the input of a tool or an assistant; a set checks it
+// and stores nothing. A model without a place in the configuration that has an
+// entry list is none: its own code keeps the entries elsewhere (interface
+// assignments, API keys).
+func (m *Model) FormOnly() bool {
+	return m != nil && m.Mount == MountMemory && m.Root != nil && !hasList(m.Root)
+}
+
+func hasList(n *Node) bool {
+	return n.Kind == KindArray || slices.ContainsFunc(n.Children, hasList)
+}
+
 // Model is one parsed model XML.
 type Model struct {
 	Class       string `json:"class"` // e.g. "OPNsense\\Kea\\KeaDhcpv4"
@@ -248,6 +260,8 @@ var (
 	returnStringRe = regexp.MustCompile(`return\s*\(string\)\s*\$this\s*;`)
 	returnRe       = regexp.MustCompile(`\breturn\b`)
 	nodeFnRe       = regexp.MustCompile(`function\s+(getNodeData|getNodeOptions)\s*\([^)]*\)[^{]*\{`)
+	ownCallRe      = regexp.MustCompile(`\$this->\w+\s*\(`)
+	ownSetRe       = regexp.MustCompile(`\$this->(\w+)\s*(?:\[[^\]]*\]\s*)*(?:[-+.*/?]{0,2}=)[^=>]`)
 	asListRe       = regexp.MustCompile(`\$internalAsList\s*=\s*(true|false)`)
 	setOptionsRe   = regexp.MustCompile(`\$this->internalOptionList\s*(?:\[[^\]]*\])?\s*=[^=]`)
 	writeFnRe      = regexp.MustCompile(`function\s+(setValue|toLegacy|fromLegacy)\s*\(`)
@@ -261,15 +275,34 @@ var defaultShapeClasses = map[string]bool{
 	baseNS + "basefield": true, baseNS + "baselistfield": true, baseNS + "basesetfield": true,
 }
 
+// ordersOptions: the body of fn only arranges the options and hands on what the
+// parent class reads (ModelRelationField, JsonKeyValueStoreField): its one
+// return is the parent's, it calls no method of its own and sets nothing but the
+// option list. The read shape is then the parent's.
+func ordersOptions(body, fn string) bool {
+	if len(returnRe.FindAllStringIndex(body, -1)) != 1 || !regexp.MustCompile(`return\s+parent::`+fn+`\(\s*\)\s*;`).MatchString(body) || ownCallRe.MatchString(body) {
+		return false
+	}
+	for _, m := range ownSetRe.FindAllStringSubmatch(body, -1) {
+		if m[1] != "internalOptionList" {
+			return false
+		}
+	}
+	return true
+}
+
 // readOverrideOf classifies the getNodeData/getNodeOptions bodies of a class.
 func readOverrideOf(src string) string {
 	kind := ""
-	for _, loc := range nodeFnRe.FindAllStringIndex(src, -1) {
+	for _, loc := range nodeFnRe.FindAllStringSubmatchIndex(src, -1) {
 		end := php.Match(src, loc[1]-1, '{', '}')
 		if end < 0 {
 			end = len(src) - 1
 		}
 		body := src[loc[1]-1 : end+1]
+		if ordersOptions(body, src[loc[2]:loc[3]]) {
+			continue
+		}
 		// only a literal `return (string)$this;` proves a string; using
 		// (string)$this elsewhere (e.g. inside explode) proves nothing
 		strReturns := len(returnStringRe.FindAllStringIndex(body, -1))

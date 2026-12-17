@@ -368,8 +368,8 @@ func TestWriteCycleGeneratesValues(t *testing.T) {
 		t.Errorf("steps %v, want %v", r.Steps, want)
 	}
 	// hostname and iface are not marked Required in the model: a note,
-	// which must not fail the check
-	if len(r.Findings) != 0 || len(r.Notes) != 1 || !strings.Contains(r.Notes[0], "hostname, iface") {
+	// which must not fail the check. The instance has no zone and offers none
+	if len(r.Findings) != 0 || len(r.Notes) != 2 || !strings.Contains(r.Notes[0], "hostname, iface") || !strings.Contains(r.Notes[1], "zone: no entry") {
 		t.Errorf("findings %v, notes %v", r.Findings, r.Notes)
 	}
 }

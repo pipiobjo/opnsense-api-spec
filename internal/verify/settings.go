@@ -44,6 +44,8 @@ func settingsWriteBacks(c *Client, rel *ir.Release, models map[string]*model.Mod
 		}
 	}
 	var out []*Result
+	var related []func() // probes that need entries of other lists
+	w := newWriter(c, rel, models, packages)
 	for _, e := range rel.Endpoints {
 		if e.Kind != ir.KindModelSet || !packages[e.Package] || e.Wrapper == "" {
 			continue
@@ -53,6 +55,12 @@ func settingsWriteBacks(c *Client, rel *ir.Release, models map[string]*model.Mod
 			continue
 		}
 		m := models[e.Model]
+		if m.FormOnly() {
+			for _, check := range []Check{CheckWriteCycle, CheckFieldProbe} {
+				out = append(out, &Result{Path: e.Path, Method: "POST", Check: check, Status: StatusSkipped, Findings: []string{formOnly}})
+			}
+			continue
+		}
 		if m != nil && g.Section+e.Section != "" {
 			part := *m // what is not shown cannot be read back
 			part.Root = g.Shown(m)
@@ -67,11 +75,34 @@ func settingsWriteBacks(c *Client, rel *ir.Release, models map[string]*model.Mod
 		if m != nil {
 			root, mgaps = m.Root, m.Gaps
 		}
-		out = append(out, c.noted(probeResult(e, settingsTarget(c, g, e), root, e.Gaps, mgaps)))
+		t := settingsTarget(c, g, e)
+		probe := func() *Result { return c.noted(probeResult(e, t, root, e.Gaps, mgaps)) }
+		if !slices.ContainsFunc(settingsFields(root), func(f probeField) bool { return len(f.node.Relations) > 0 }) {
+			out = append(out, probe())
+			continue
+		}
+		related = append(related, func() {
+			cleanups, notes := w.relate(&t, root)
+			r := probe()
+			r.Notes = append(r.Notes, notes...)
+			for _, cl := range cleanups {
+				r.Notes = append(r.Notes, cl()...)
+			}
+			out = append(out, r)
+		})
+	}
+	// last: an entry saved can make a model writable that a fresh firewall
+	// refuses, and the other verdicts must be those of a fresh one
+	for _, run := range related {
+		run()
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out
 }
+
+// formOnly: why a set is not tried. It answers "saved" and the next get shows
+// what it showed before, so nothing it answers says what is stored.
+const formOnly = "nothing is stored: OPNsense keeps the model in memory only"
 
 // maxSettingsTries bounds the writes of one settings check (fields times
 // candidates).
@@ -413,3 +444,11 @@ func leaf(obj map[string]any, path string) any {
 }
 
 func asMap(v any) map[string]any { m, _ := v.(map[string]any); return m }
+
+// settingsFields: the fields of a settings model that take values.
+func settingsFields(root *model.Node) []probeField {
+	if root == nil {
+		return nil
+	}
+	return probeFields(root, "")
+}

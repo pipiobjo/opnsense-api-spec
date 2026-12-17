@@ -183,7 +183,7 @@ fragment. From a real document (os-frr, OSPF networks, shortened):
       {"in": ["70ea32d17d684e96", "...11..."], "type": "TextField", "read_shape": "string", "required": true,
        "constraints": {"Mask": "/^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$/"}},
       {"in": ["48ee87c87938d808", "b04bde19061e2dec"], "type": "ModelRelationField", "base": "BaseListField",
-       "read_shape": "select", "required": true, "gaps": ["custom-read-shape"]}
+       "read_shape": "select", "required": true}
     ]
   }
 }

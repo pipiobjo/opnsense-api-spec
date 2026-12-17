@@ -178,6 +178,13 @@ func probes(path string, n *model.Node, offered []string) ([]Probe, []string) {
 			}
 		}
 	}
+	if len(n.Relations) > 0 && !n.StaticOptions() && (n.Limits() == nil || !n.Limits().Offered) {
+		// Quagga's grouped relations offer one entry per name and take all: no
+		// claim about the keys not offered, but one offered is taken
+		if i := slices.IndexFunc(offered, func(k string) bool { return k != "" }); i >= 0 {
+			add(ClaimOffered, offered[i], true)
+		}
+	}
 	var unprobed []string
 	for k := range n.Props {
 		if !model.IsUIText(k) {
@@ -434,7 +441,7 @@ func probeFields(n *model.Node, prefix string) []probeField {
 		case model.KindContainer:
 			out = append(out, probeFields(ch, p)...)
 		case model.KindField:
-			if ch.ServerSet() || ch.Volatile || fieldShapeUncertain(ch) {
+			if ch.ServerSet() || ch.Volatile || fieldShapeUncertain(ch) && len(ch.Relations) == 0 {
 				continue
 			}
 			out = append(out, probeField{p, ch})
@@ -525,6 +532,21 @@ type target struct {
 	always []string
 	// with: per field, values of other fields to try a refused value with
 	with map[string][]with
+	// own: per relation field, the entries created for it (writer.relate)
+	own map[string][]string
+}
+
+// ownFirst: the keys offered for a field, those created for it before others: a
+// rule can refuse an entry the firewall came with, and which of those comes
+// first is chance (their ids are random).
+func (t target) ownFirst(field string, offered []string) []string {
+	out := slices.Clone(t.own[field])
+	for _, k := range offered {
+		if !slices.Contains(out, k) {
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 func settingsTarget(c *Client, get, set *ir.Endpoint) target {
@@ -638,7 +660,7 @@ func probeRun(t target, fields []probeField) (done []Probe, findings, explained,
 	queue := map[string][]Probe{}
 	var order []string
 	for _, f := range fields {
-		ps, up := probes(f.path, f.node, optionKeys(lookup(orig, f.path)))
+		ps, up := probes(f.path, f.node, t.ownFirst(f.path, optionKeys(lookup(orig, f.path))))
 		if f.node.Rows != nil {
 			ps, up = rowProbes(f.path, f.node, wireString(lookup(orig, f.path)))
 		}

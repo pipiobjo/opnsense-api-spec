@@ -223,14 +223,17 @@ func listOffered(s settings, l *Limits) error {
 }
 
 // readChangedBelow: a class of the chain below class (more derived)
-// declares getNodeData or getNodeOptions.
+// declares getNodeData or getNodeOptions and does more there than arrange
+// the options.
 func (t *TypeIndex) readChangedBelow(chain []string, class string) bool {
 	for _, c := range chain {
 		if c == class {
 			return false
 		}
-		if t.methodCode[c]["getnodedata"] != "" || t.methodCode[c]["getnodeoptions"] != "" {
-			return true
+		for _, fn := range []string{"getNodeData", "getNodeOptions"} {
+			if body := t.methodCode[c][strings.ToLower(fn)]; body != "" && !ordersOptions(body, fn) {
+				return true
+			}
 		}
 	}
 	return false
