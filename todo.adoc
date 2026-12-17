@@ -6,8 +6,8 @@ first, then the client (`opnsense-api-go/todo.adoc`) in one go, then the
 provider. A finished item is ticked with its commit and generator version and
 removed once it is published. Decisions and evidence belong in `docs/adr/`.
 
-Numbers: OPNsense 26.7.11, generator 0.33.0: 324 resources written and read
-back, 1 not testable, 4485 of 4899 fields confirmed.
+Numbers: OPNsense 26.7.11, generator 0.34.0: 324 resources written and read
+back, 1 not testable, 4661 of 4899 fields confirmed.
 
 == Done means
 
@@ -76,15 +76,18 @@ back, 1 not testable, 4485 of 4899 fields confirmed.
   otherwise than described (for example
   `interfaces/vip_settings#vip`, `relayd/settings#virtualserver`): for each, fix
   the rule or name the reason.
-* [ ] The fields not confirmed (414 on 26.7.11), by reason. Reachable, in this order:
+* [ ] The fields not confirmed (238 on 26.7.11), by reason. Reachable, in this order:
 ** [*] (0.33.0) relations to another list: two entries are created and named. The
    uncertain read shape was an error of ours: the class only orders its options.
 ** relations whose entries are made another way: captive portal zone `template`
    (`saveTemplate`), IDS policy `rulesets` (an enabled ruleset), the cron jobs the
    HAProxy settings name (made by the plugin only).
-** free lists of text, about 55 (`CSVListField`): no value is made up for them.
-** numbers with checks of their own, 23 (`NumericField`).
-** certificates and authorities, about 15: a certificate is needed first.
+** [*] (0.34.0) free lists of text (`CSVListField`): two elements, also in the order written.
+** [*] (0.34.0) numbers with checks of their own (`NumericField`), Base64, and classes whose
+   checks stay undescribed: one value read from the class.
+** [*] (0.34.0) `AutoNumberField` (order of firewall rules, WireGuard `instance`) was `server_set`,
+   which was wrong: now `numbered`, writable.
+** [*] (0.34.0) certificates, authorities, revocation lists, CARP addresses: created first.
 ** Not reachable: set by the firewall or the endpoint, or not stored (`volatile`).
 
 * [*] (0.33.0) `auth/priv` and the setup assistant answer "saved" and store nothing

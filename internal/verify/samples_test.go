@@ -37,6 +37,11 @@ func TestSamples(t *testing.T) {
 		"captiveportal/template": `OPNsense\CaptivePortal\CaptivePortal`, "captiveportal/service": `OPNsense\CaptivePortal\CaptivePortal`, "auth/user_api_key": `OPNsense\Auth\ApiKey`,
 		"interfaces/wireless_settings": `OPNsense\Interfaces\Wireless`, "trust/cert": `OPNsense\Trust\Cert`, "zerotier/network": `OPNsense\Zerotier\Zerotier`,
 		"auth/user":                  `OPNsense\Auth\User`,
+		"ipsec/manual_spd":           `OPNsense\IPsec\Swanctl`,
+		"netflector/settings":        `OPNsense\Netflector\Netflector`,
+		"ntopng/general":             `OPNsense\Ntopng\General`,
+		"quagga/bgp":                 `OPNsense\Quagga\BGP`,
+		"trust/ca":                   `OPNsense\Trust\Ca`,
 		"dnsmasq/settings":           `OPNsense\Dnsmasq\Dnsmasq`,
 		"firewall/filter":            `OPNsense\Firewall\Filter`,
 		"interfaces/assignment":      `OPNsense\Interfaces\NetworkInterface`,
@@ -52,7 +57,8 @@ func TestSamples(t *testing.T) {
 		"syslog/settings":            `OPNsense\Syslog\Syslog`,
 		"tor/general":                `OPNsense\Tor\General`, "wazuhagent/settings": `OPNsense\WazuhAgent\WazuhAgent`,
 	}
-	newer := map[string]bool{"auth/user_api_key#apikey": true, "interfaces/wireless_settings#clone": true} // not in goldenApp yet
+	newer := map[string]bool{"auth/user_api_key#apikey": true, "interfaces/wireless_settings#clone": true, "netflector/settings#reflectors.reflector": true} // not in goldenApp yet
+	newerFields := []string{"interface", "match_code", "match_data", "match_encoding"}                                                                       // of kea/dhcpv4#subnets.subnet4
 	models := map[string]*model.Model{}
 	if _, err := os.Stat(goldenApp); err == nil {
 		ms, _, err := model.LoadAll(goldenApp)
@@ -97,7 +103,7 @@ func TestSamples(t *testing.T) {
 			root = m.Find(path)
 		}
 		for _, f := range s.unknownFields(root) {
-			if shownByGet[id] != f {
+			if shownByGet[id] != f && !(id == "kea/dhcpv4#subnets.subnet4" && slices.Contains(newerFields, f)) {
 				t.Errorf("%s: the model has no field %s", id, f)
 			}
 		}

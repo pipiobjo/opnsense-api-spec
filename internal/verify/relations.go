@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/pipiobjo/opnsense-api-spec/internal/gap"
 	"github.com/pipiobjo/opnsense-api-spec/internal/model"
@@ -28,7 +29,8 @@ func (w *writer) relate(t *target, root *model.Node) (cleanups []func() []string
 		return nil, nil
 	}
 	for _, f := range probeFields(root, "") {
-		if len(f.node.Relations) == 0 {
+		named := naming(f.node)
+		if named == nil {
 			continue
 		}
 		offered := func() ([]string, bool) {
@@ -44,11 +46,19 @@ func (w *writer) relate(t *target, root *model.Node) (cleanups []func() []string
 			missing = relatedEntries
 		}
 		for range missing {
-			id, _, cleanup := w.prerequisite(f.node, 1)
-			if id == "" {
+			before := keys
+			cleanup := w.nameable(named)
+			if cleanup == nil {
 				break
 			}
-			if keys, ok = offered(); !ok || !slices.Contains(keys, id) {
+			// the key is not always the uuid: a certificate has its refid
+			id := ""
+			if keys, ok = offered(); ok {
+				if i := slices.IndexFunc(keys, func(k string) bool { return !slices.Contains(before, k) }); i >= 0 {
+					id = keys[i]
+				}
+			}
+			if id == "" {
 				// the relation's filter leaves it out, or the list is another
 				cleanup()
 				break
@@ -64,6 +74,92 @@ func (w *writer) relate(t *target, root *model.Node) (cleanups []func() []string
 		}
 	}
 	return cleanups, notes
+}
+
+// classSources: field classes that list entries of one model without the model
+// XML saying so (ModelRelationField names its source there).
+var classSources = map[string]map[string]model.Relation{
+	"CertificateField": {
+		"cert": {Source: `OPNsense\Trust\Cert`, Items: "cert"},
+		"ca":   {Source: `OPNsense\Trust\Ca`, Items: "ca"},
+		"crl":  {Source: revocationLists},
+	},
+	"VirtualIPField": {
+		"carp": {Source: `OPNsense\Interfaces\Vip`, Items: "vip", Filters: []model.Filter{{Field: "mode", Pattern: "^carp$"}}},
+	},
+}
+
+// revocationLists: no model, see writer.revocationList.
+const revocationLists = "crl"
+
+// naming: the field with the relations its values come from, the model's or its
+// class's; nil when it names no entries.
+func naming(n *model.Node) *model.Node {
+	if len(n.Relations) > 0 {
+		return n
+	}
+	kinds := classSources[n.Type]
+	kind := ""
+	for k, v := range n.Props {
+		if strings.EqualFold(k, "Type") {
+			kind = strings.ToLower(strings.TrimSpace(v))
+		}
+	}
+	rel, ok := kinds[kind]
+	if !ok && n.Type == "CertificateField" {
+		rel, ok = kinds["cert"], true // its default
+	}
+	if !ok {
+		return nil
+	}
+	out := *n
+	out.Relations = []model.Relation{rel}
+	return &out
+}
+
+// nameable creates one entry field n can name and returns what deletes it; nil
+// when none was created.
+func (w *writer) nameable(n *model.Node) func() []string {
+	if n.Relations[0].Source == revocationLists {
+		return w.revocationList()
+	}
+	id, _, cleanup := w.prerequisite(n, 1)
+	if id == "" {
+		return nil
+	}
+	return cleanup
+}
+
+// revocationList creates an authority and its empty revocation list. Lists have
+// no model: the controller writes them to the configuration itself.
+func (w *writer) revocationList() func() []string {
+	f := w.byList[listKey(`OPNsense\Trust\Ca`, "ca")]
+	if f == nil || f.get == nil {
+		return nil
+	}
+	id, _, drop := w.create(f, nil, 1)
+	if id == "" {
+		return nil
+	}
+	ca, err := getEntry(w.c, f.get, id)
+	ref := wireString(ca["refid"])
+	if err != nil || ref == "" {
+		drop()
+		return nil
+	}
+	body := map[string]any{"crl": map[string]any{"crlmethod": "internal", "descr": "contracttest1", "lifetime": "9999", "serial": "0"}}
+	code, v, _, err := w.c.do("POST", "/api/trust/crl/set/"+ref, body)
+	if err != nil || code != 200 || asMap(v)["status"] == "failed" {
+		drop()
+		return nil
+	}
+	return func() []string {
+		var fs []string
+		if code, _, raw, err := w.c.do("POST", "/api/trust/crl/del/"+ref, map[string]any{}); err != nil || code != 200 {
+			fs = append(fs, fmt.Sprintf("deleting the revocation list of %s: HTTP %d %s", ref, code, trunc(raw)))
+		}
+		return append(fs, drop()...)
+	}
 }
 
 // filterNeed: values for a new entry of list entry that the filters of a

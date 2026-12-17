@@ -209,7 +209,7 @@ func probes(path string, n *model.Node, offered []string) ([]Probe, []string) {
 		add(ClaimBoolean, "1", true)
 		add(ClaimBoolean, "2", false)
 	}
-	if n.BaseType == "IntegerField" && !gap.Has(n.Gaps, gap.CustomWrite) {
+	if (n.BaseType == "IntegerField" || n.Numbered()) && !gap.Has(n.Gaps, gap.CustomWrite) {
 		// a class with its own setValue may drop the value before it is
 		// checked (Auth's GidField keeps the id an entry has)
 		add(ClaimInteger, "contract-test", false)
@@ -232,6 +232,9 @@ func probes(path string, n *model.Node, offered []string) ([]Probe, []string) {
 				add(ClaimMask, match, true)
 				add(ClaimMask, miss, false)
 				known("Mask", "MaskPerItem")
+			}
+			for _, v := range textVectors(n, l) {
+				add(v.claim, v.value, v.accept)
 			}
 		}
 		if l.Case != "" {
@@ -273,8 +276,11 @@ func probes(path string, n *model.Node, offered []string) ([]Probe, []string) {
 	// a setting no probe tries (a pattern Go cannot run) may refuse it; the
 	// rules under Constraints are the gap model-validation
 	open := slices.ContainsFunc(unprobed, func(k string) bool { return k != "Constraints" })
-	if !open && !slices.ContainsFunc(out, func(p Probe) bool { return p.Accept && p.Value != "" }) {
-		if v := ordinaryValue(n); v != "" {
+	if !slices.ContainsFunc(out, func(p Probe) bool { return p.Accept && p.Value != "" }) {
+		// a class's own value is tried although a setting (its mask) stays open
+		if v := classValue(n); v != "" {
+			add(ClaimPlain, v, true)
+		} else if v := ordinaryValue(n); v != "" && !open {
 			add(ClaimPlain, v, true)
 		}
 	}
@@ -287,11 +293,30 @@ func probes(path string, n *model.Node, offered []string) ([]Probe, []string) {
 	return out, unprobed
 }
 
+// sampled: the value the sample names for a field, where no probe has an
+// ordinary value it could stand in for.
+func sampled(path string, ps []Probe, ws []with) []Probe {
+	if slices.ContainsFunc(ps, func(p Probe) bool { return p.Claim == ClaimPlain }) {
+		return nil
+	}
+	for _, w := range ws {
+		if w.Value != "" {
+			return []Probe{{Field: path, Value: w.Value, Claim: ClaimPlain, Accept: true}}
+		}
+	}
+	return nil
+}
+
 // ordinaryValue: a text or number the field accepts as far as the data says,
 // "" where the data leaves it open: a select (its options decide), a format
 // (its own probes), checks or conversions the data does not describe, a
 // pattern no value is known for.
 func ordinaryValue(n *model.Node) string {
+	if freeList(n) {
+		// two elements, not in alphabetical order: the separator and the
+		// order are part of what the data says
+		return "ct-2" + n.List.Separator + "ct-1"
+	}
 	if n.Shape == model.ShapeSelect || gap.Has(n.Gaps, gap.ValidationUnknown) || gap.Has(n.Gaps, gap.CustomWrite) {
 		return ""
 	}
@@ -302,6 +327,35 @@ func ordinaryValue(n *model.Node) string {
 		return c[0]
 	}
 	return ""
+}
+
+// freeList: a list of any texts. It reads as a select whose options are the
+// elements stored, so what it offers is no rule.
+func freeList(n *model.Node) bool {
+	return n.Shape == model.ShapeSelect && n.List != nil && n.BaseType == "BaseSetField" && len(n.Options) == 0 && len(n.Relations) == 0 &&
+		n.Limits() == nil && !slices.ContainsFunc(n.Gaps, func(g gap.Gap) bool { return g.Code != gap.ModelValidation })
+}
+
+// textVectors: values that tell the pattern of a class's own checks from a
+// looser or a stricter one.
+func textVectors(n *model.Node, l *model.Limits) []vector {
+	var out []vector
+	add := func(v string, accept bool) { out = append(out, vector{ClaimMask, v, accept}) }
+	switch n.BaseType {
+	case "NumericField":
+		one := strconv.FormatInt(max(*l.Minimum, 1), 10)
+		add(one+".5", true)
+		add(one+".", true) // PHP takes a point at the end
+		add("+1", false)
+		add("1e1", false)
+		add("1,5", false)
+	case "Base64Field":
+		add("Y29udHJh\nY3Q=", true)
+		add("Y29udHJhY3Q", false)  // padding missing
+		add("Y29udHJhY3R=", false) // unused bits set
+		add("Y29u dHJh", false)
+	}
+	return out
 }
 
 // forbidden: for each character group of TextField's Allow* settings, a
@@ -520,6 +574,9 @@ func postObject(c *Client, path string, set *ir.Endpoint, root *model.Node, body
 type target struct {
 	write func(vals map[string]string) answer
 	read  func() (map[string]any, error)
+	// order: the selected keys of a list field in the order the firewall
+	// shows them, which read loses; nil where it cannot be told
+	order func(field string) ([]string, error)
 	// opaqueRead: the get is the controller's own code (its shape not
 	// derived, override-not-derived): what it shows is not the stored
 	// value, so accepted values are not compared on read
@@ -554,6 +611,7 @@ func settingsTarget(c *Client, get, set *ir.Endpoint) target {
 		opaqueRead: gap.Has(get.Gaps, gap.OverrideNotDerived),
 		with:       withValues(set),
 		write:      func(vals map[string]string) answer { return postFields(c, set.Path, set, nil, vals) },
+		order:      shownOrder(c, get, get.Path),
 		read: func() (map[string]any, error) {
 			code, v, raw, err := c.do("GET", get.Path, nil)
 			if err != nil || code != 200 {
@@ -575,6 +633,24 @@ func entryTarget(c *Client, get, set *ir.Endpoint, uuid string, entry *model.Nod
 		always:     alwaysSent(set),
 		write:      func(vals map[string]string) answer { return postFields(c, set.Path+"/"+uuid, set, entry, vals) },
 		read:       func() (map[string]any, error) { return getEntry(c, get, uuid) },
+		order:      shownOrder(c, get, get.Path+"/"+uuid),
+	}
+}
+
+// shownOrder reads the order of a list field from the raw answer of get.
+func shownOrder(c *Client, get *ir.Endpoint, path string) func(string) ([]string, error) {
+	return func(field string) ([]string, error) {
+		code, _, raw, err := c.do("GET", path, nil)
+		if err != nil || code != 200 {
+			return nil, fmt.Errorf("HTTP %d %s", code, trunc(raw))
+		}
+		keys := strings.Split(field, ".")
+		for _, k := range []string{get.Wrapper, get.Outer} {
+			if k != "" {
+				keys = append([]string{k}, keys...)
+			}
+		}
+		return selectedInOrder(raw, keys)
 	}
 }
 
@@ -664,6 +740,7 @@ func probeRun(t target, fields []probeField) (done []Probe, findings, explained,
 		if f.node.Rows != nil {
 			ps, up = rowProbes(f.path, f.node, wireString(lookup(orig, f.path)))
 		}
+		ps = append(ps, sampled(f.path, ps, t.with[f.path])...)
 		for _, k := range up {
 			unprobed[k]++
 		}
@@ -704,7 +781,7 @@ func probeRun(t target, fields []probeField) (done []Probe, findings, explained,
 	if stop == "" {
 		var tried []map[string]string
 		for _, p := range order {
-			if !gap.Has(nodes[p].Gaps, gap.ModelValidation) {
+			if !gap.Has(nodes[p].Gaps, gap.ModelValidation) && len(t.with[p]) == 0 {
 				continue
 			}
 			if stop = t.judgeWith(done, p, nodes[p], orig, originals(order, nodes, orig)); stop != "" {
@@ -1083,7 +1160,17 @@ func (t target) readBack(p Probe, n *model.Node, got map[string]any) Probe {
 		p.Outcome, p.Unread = OutcomeAgreed, true
 		return p
 	}
-	return readBackProbe(p, n, got)
+	p = readBackProbe(p, n, got)
+	if p.Outcome != OutcomeAgreed || p.Unread || !p.Accept || t.order == nil || n == nil || n.Shape != model.ShapeSelect ||
+		n.List == nil || !n.List.Ordered || !strings.Contains(p.Value, n.List.Separator) {
+		return p
+	}
+	// the same elements: the data says the firewall keeps their order too
+	keys, err := t.order(p.Field)
+	if s := strings.Join(keys, n.List.Separator); err != nil || s != n.Limits().Stored(p.Value) {
+		p.Outcome, p.Read = OutcomeNotReadBack, &s
+	}
+	return p
 }
 
 // readBackProbe: an accepted probe read back, compared with the value as

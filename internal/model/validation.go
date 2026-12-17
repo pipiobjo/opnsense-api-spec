@@ -116,6 +116,18 @@ var checkers = map[string]*checker{
 	baseNS + "integerfield": {deps: []string{validatorsNS + "minmaxvalidator", validatorsNS + "integervalidator"}, forms: forms(
 		"35f35e037ccf7d85", "25.7-25.7.10", "193c38ebf7c9148d", "25.7.11", "0b2cb7ef5d05bf07", "26.1, 26.7"),
 		apply: integerLimits},
+	// is_numeric, the limits (a float by default), and Numericality's
+	// pattern: numericPattern is what all of them accept
+	baseNS + "numericfield": {deps: []string{validatorsNS + "minmaxvalidator", validatorsNS + "numericality"}, forms: forms(
+		"2931e73b1816015a", "25.7-26.7"),
+		apply: numericLimits},
+	// base64_decode (strict, skips white space) encoded again must be the
+	// value without its newlines
+	baseNS + "base64field": {forms: forms("5bf730da6a9afff5", "25.7-26.7"),
+		apply: func(_ settings, l *Limits) error { return l.addPattern(Limits{Pattern: base64Pattern, Bytes: true}) }},
+	baseNS + "autonumberfield": {methods: []string{"getvalidators", "setminimumvalue", "setmaximumvalue", "__construct"},
+		deps: []string{validatorsNS + "minmaxvalidator", validatorsNS + "integervalidator"}, forms: forms("4b14c10b3eeb5291", "25.7-26.7"),
+		apply: autoNumberLimits},
 	baseNS + "textfield": {deps: []string{validatorsNS + "regex"}, forms: forms(
 		"0155ad4c810da1cf", "25.7-26.1.9", "1569d050d1102ab1", "26.1.10-26.7 (AllowSpaces, AllowNewlines, AllowSpecial)"),
 		apply: textLimits},
@@ -252,6 +264,43 @@ func integerLimits(s settings, l *Limits) error {
 		}
 	}
 	return nil
+}
+
+// autoNumberLimits: IntegerField's, from 1 where the model has no minimum. Its
+// own maximum is the highest integer PHP has and is left out.
+func autoNumberLimits(s settings, l *Limits) error {
+	one := int64(1)
+	l.Minimum = &one
+	return integerLimits(s, l)
+}
+
+// numericPattern: the texts NumericField accepts before its limits. Its
+// pattern alone also takes a comma and "1.2.3", which is_numeric refuses;
+// is_numeric also takes "+1" and "1e3", which the pattern refuses.
+const numericPattern = `^-?([0-9]+(\.[0-9]*)?|\.[0-9]+)\n?$`
+
+// base64Pattern: Base64 as PHP's base64_encode writes it, with padding and
+// unused bits zero, and newlines anywhere.
+const base64Pattern = `^\n*(([A-Za-z0-9+/]\n*){4})*(([A-Za-z0-9+/]\n*)[AQgw]\n*=\n*=\n*|([A-Za-z0-9+/]\n*){2}[AEIMQUYcgkosw048]\n*=\n*)?$`
+
+// numericLimits: NumericField's limits, its own where the model has none. A
+// limit that is not a whole number has no place in the data.
+func numericLimits(s settings, l *Limits) error {
+	lo, hi := int64(-99999999999999), int64(99999999999999)
+	for _, b := range []struct {
+		name string
+		v    *int64
+	}{{"MinimumValue", &lo}, {"MaximumValue", &hi}} {
+		if v, ok := s.xml(b.name); ok {
+			i, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+			if err != nil {
+				return fmt.Errorf("its %s %s is no whole number", b.name, v)
+			}
+			*b.v = i
+		}
+	}
+	l.Minimum, l.Maximum = &lo, &hi
+	return l.addPattern(Limits{Pattern: numericPattern, Bytes: true})
 }
 
 // textLimits: TextField's Mask (OPNsense\Base\Validators\Regex: the first

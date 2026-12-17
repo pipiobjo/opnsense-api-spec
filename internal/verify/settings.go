@@ -77,7 +77,7 @@ func settingsWriteBacks(c *Client, rel *ir.Release, models map[string]*model.Mod
 		}
 		t := settingsTarget(c, g, e)
 		probe := func() *Result { return c.noted(probeResult(e, t, root, e.Gaps, mgaps)) }
-		if !slices.ContainsFunc(settingsFields(root), func(f probeField) bool { return len(f.node.Relations) > 0 }) {
+		if !slices.ContainsFunc(settingsFields(root), func(f probeField) bool { return naming(f.node) != nil }) {
 			out = append(out, probe())
 			continue
 		}

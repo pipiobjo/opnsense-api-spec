@@ -243,6 +243,7 @@
           "properties": {"separator": {"type": "string", "minLength": 1}, "ordered": {"type": "boolean"}}
         },
         "server_set": {"type": "boolean", "description": "the firewall fills the field itself or discards every value written"},
+        "numbered": {"type": "boolean", "description": "an entry added without this field gets a number of its own (the next free one, or the highest plus a step); a number sent is checked against the limits and stored, on an add and on a set"},
         "write_only": {"type": "boolean", "description": "get returns it empty; search may return the stored value (OPNsense 26.1.8 and later)"},
         "empty_ignored": {"type": "boolean", "description": "writing the empty value leaves the stored value unchanged"},
         "empty_filled": {"type": "boolean", "description": "for the empty value the firewall stores a value of its own; a required field may be left empty"},

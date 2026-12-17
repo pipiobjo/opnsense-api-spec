@@ -72,7 +72,7 @@ func compareValues(n *model.Node, val any, p string, template bool, out *[]shape
 			}
 		}
 	case model.ShapeString:
-		if !template || n.ServerSet() || n.Volatile || defaultConverted(n) {
+		if !template || n.ServerSet() || n.Numbered() || n.Volatile || defaultConverted(n) {
 			return // the firewall fills it, it is not stored, or its class computes it
 		}
 		s, ok := val.(string)

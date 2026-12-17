@@ -124,6 +124,13 @@ each series (`tools/parallel.sh`, 12 VMs, 594 s wall time, 2026-11-28):
 | 26.1.11 | 17,836 | 601 | 88 | 0 | 237 / 20 / 101 |
 | 26.7.10 | 18,605 | 646 | 110 | 0 | 241 / 21 / 108 |
 
+- Added in 0.34.0 (2026-12-17): `NumericField` and `Base64Field` as patterns with
+  limits, `AutoNumberField` as an integer. The last one carried `server_set`
+  before: the data said a value sent has no effect, while the class only fills a
+  value left out of an add. 15 fields of 26.7.11 were wrong, among them the
+  order of firewall rules. Fields whose checks stay undescribed are tried with
+  one value read from their class, so that at least storing and reading is
+  confirmed.
 - Formats in 26.7.10: 100 hostname, 5 ip-port, 8 MAC, 209 network, 70
   port and 12 URL fields; 299 fields carry `validation-unknown`, most of
   them relation fields (182).

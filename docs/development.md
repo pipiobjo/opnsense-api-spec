@@ -125,8 +125,8 @@ the field `write_only`, a `setValue` that stores nothing makes it
 `server_set`, one that stores only non-empty values `empty_ignored`, one that
 makes up a value for the empty one `empty_filled`, and a `getNodeData`
 that splits the value into selected elements makes it a `list`. Each rule recognises one exact form of code; another form is not
-guessed. Only `server_set` for the core's id, number and audit fields
-names base classes (`Node.ServerSet` in `internal/model/model.go`). If a type cannot be
+guessed. Only `server_set` for the core's id and audit fields and `numbered`
+name base classes (`Node.ServerSet`, `Node.Numbered` in `internal/model/model.go`). If a type cannot be
 resolved, the field gets `field-type-unresolved` rather than a guess.
 
 ### A new check in the contract test

@@ -235,6 +235,7 @@ type Field struct {
 	WriteOnly    bool              `json:"write_only,omitempty"`
 	EmptyIgnored bool              `json:"empty_ignored,omitempty"`
 	EmptyFilled  bool              `json:"empty_filled,omitempty"`
+	Numbered     bool              `json:"numbered,omitempty"`
 	Default      *string           `json:"default,omitempty"`
 	Options      []model.Option    `json:"options,omitempty"`
 	Relations    []model.Relation  `json:"relations,omitempty"`
@@ -762,7 +763,7 @@ func (d *Doc) confirmed(forms []string) bool {
 func (d *Doc) field(n *model.Node) *Field {
 	f := &Field{Type: strings.TrimPrefix(n.Type, ".\\"), Base: n.BaseType, ReadShape: string(n.Shape),
 		Multiple: n.Multiple, Required: n.Required, Volatile: n.Volatile, Default: n.Default,
-		List: n.List, ServerSet: n.ServerSet(), WriteOnly: n.WriteOnly(), EmptyIgnored: n.EmptyIgnored, EmptyFilled: n.EmptyFilled,
+		List: n.List, ServerSet: n.ServerSet(), WriteOnly: n.WriteOnly(), EmptyIgnored: n.EmptyIgnored, EmptyFilled: n.EmptyFilled, Numbered: n.Numbered(),
 		Options: n.Options, Relations: n.Relations, Limits: n.Limits(), Gaps: gapCodes(n.Gaps)}
 	// limits that assume what an unreviewed code form checks are a claim
 	// only once probes confirmed it; else the field's checks are unknown

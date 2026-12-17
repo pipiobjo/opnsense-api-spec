@@ -175,7 +175,7 @@ type Model struct {
 }
 
 // ServerSet: the firewall fills the field itself and ignores a value sent
-// (UniqueIdField, AutoNumberField, JsonAuditField), or the field's class
+// (UniqueIdField, JsonAuditField), or the field's class
 // discards every write (LegacyLinkField). Published as "server_set" in the
 // capability data, so consumers need no list of types.
 func (n *Node) ServerSet() bool {
@@ -186,11 +186,16 @@ func (n *Node) ServerSet() bool {
 		return true
 	}
 	switch n.BaseType {
-	case "UniqueIdField", "AutoNumberField", "JsonAuditField":
+	case "UniqueIdField", "JsonAuditField":
 		return true
 	}
 	return false
 }
+
+// Numbered: a new entry that does not bring a value gets a number of its own
+// (AutoNumberField's applyDefault: the next free one, or the highest plus a
+// step). A number sent is checked and stored, on an add and on a set.
+func (n *Node) Numbered() bool { return n != nil && n.BaseType == "AutoNumberField" }
 
 // WriteOnly: the field is stored but get returns it empty, because its
 // class's __toString returns "" (UpdateOnlyTextField, ApiKeyField).
