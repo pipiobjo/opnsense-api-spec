@@ -32,8 +32,15 @@ trap cleanup EXIT
 stage_release "$DIST/$REL" "$WORK/stage" "$WORK/SHA256SUMS"
 cp "$WORK/SHA256SUMS" "$WORK/stage/SHA256SUMS"
 mapfile -t files < <(find "$WORK/stage" -maxdepth 1 -type f | sort)
-gh release create "$TAG" -R "$REPO" --draft --title "Round trip (deleted automatically)" \
-  --notes "Temporary draft of promote.yml; deleted at the end of the job." "${files[@]}" >/dev/null
+# GitHub answers a request with HTTP 500 now and then (2026-12-17: after four
+# hours of passed tests); a draft that was begun is removed before the next try
+for try in 1 2 3; do
+  if gh release create "$TAG" -R "$REPO" --draft --title "Round trip (deleted automatically)" \
+  --notes "Temporary draft of promote.yml; deleted at the end of the job." "${files[@]}" >/dev/null; then break; fi
+  [ "$try" -lt 3 ] || { echo "error: no draft release after $try tries" >&2; exit 1; }
+  gh release delete "$TAG" -R "$REPO" --yes --cleanup-tag >/dev/null 2>&1 || true
+  sleep $((try * ${ROUNDTRIP_PAUSE:-30}))
+done
 echo "draft $TAG: uploaded ${#files[@]} files of $REL"
 
 # what GitHub stored, by name. The release list can lag behind an upload
