@@ -28,6 +28,12 @@ type mutant struct {
 // the contract test's verdicts (S4, S8), the version order (S5) and the
 // rule that nothing is guessed (S2).
 var mutants = []mutant{
+	{"an empty sample of a write test is lost in the report", "internal/verify/verify.go",
+		"`json:\"sample,omitzero\"`", "`json:\"sample,omitempty\"`",
+		"./internal/verify", "TestEmptySampleIsKept"},
+	{"an empty sample of a write test is lost in the data", "internal/capability/capability.go",
+		"`json:\"sample,omitzero\"`", "`json:\"sample,omitempty\"`",
+		"./internal/capability", "TestEmptySampleIsPublished"},
 	{"a call of a page the data does not have is not noted", "internal/ir/pagecalls.go",
 		"e.PageCalls = append(e.PageCalls, c.Path)", "_ = c",
 		"./internal/ir", "TestLinkPages"},

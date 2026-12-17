@@ -31,8 +31,8 @@ type Result struct {
 	// form without wrapper; for settings the one field that was changed and
 	// restored, with the value it was changed to. Values of option fields
 	// come from this instance's options (interfaces, relations) and may
-	// not exist elsewhere.
-	Sample map[string]any `json:"sample,omitempty"`
+	// not exist elsewhere. Empty, not nil: accepted without any value.
+	Sample map[string]any `json:"sample,omitzero"`
 	// ReturnedBySearch (write-cycle only): write-only fields whose stored
 	// value the search answer contained
 	ReturnedBySearch []string `json:"returned_by_search,omitempty"`

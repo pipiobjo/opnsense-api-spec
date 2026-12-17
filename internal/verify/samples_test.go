@@ -4,6 +4,7 @@
 package verify
 
 import (
+	"encoding/json"
 	"maps"
 	"net/netip"
 	"os"
@@ -195,5 +196,28 @@ func TestSampleLacks(t *testing.T) {
 	f = &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{}}
 	if r := hostCycle(t, f); r.Status != StatusSkipped || r.Lacks != "a card" {
 		t.Errorf("not accepted: %s %v, lacks %q", r.Status, r.Findings, r.Lacks)
+	}
+}
+
+// TestEmptySampleIsKept: an add the instance accepted without any value
+// (Tor's client authentications, Telegraf keys, radsecproxy rewrites since
+// the body holds only what the data says, ADR 0033) is a sample without
+// values, `{}`. It stays one in the report: without it, the data read as
+// "no sample" and a consumer had nothing to create such an entry with.
+func TestEmptySampleIsKept(t *testing.T) {
+	r := &Result{Check: CheckWriteCycle, Status: StatusOK, Sample: wireBody(nil, map[string]any{})}
+	b, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"sample":{}`) {
+		t.Fatalf("report %s: the empty sample is lost", b)
+	}
+	var back Result
+	if err := json.Unmarshal(b, &back); err != nil || back.Sample == nil {
+		t.Fatalf("read back %#v, %v", back.Sample, err)
+	}
+	if b, _ := json.Marshal(&Result{Check: CheckShape}); strings.Contains(string(b), "sample") {
+		t.Errorf("a result without a sample shows one: %s", b)
 	}
 }

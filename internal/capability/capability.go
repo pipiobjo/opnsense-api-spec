@@ -294,7 +294,7 @@ type ResVerify struct {
 	// Write: status of the write cycle (entries only); absent when none ran.
 	Write           verify.Status  `json:"write,omitempty"`
 	Steps           []string       `json:"steps,omitempty"`
-	Sample          map[string]any `json:"sample,omitempty"`
+	Sample          map[string]any `json:"sample,omitzero"`
 	Generated       []string       `json:"generated,omitempty"`
 	RuntimeRequired []string       `json:"runtime_required,omitempty"`
 	Findings        []string       `json:"findings,omitempty"`

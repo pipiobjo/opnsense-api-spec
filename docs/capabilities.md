@@ -655,7 +655,8 @@ os-frr on 26.7.9:
 - `sample`: an entry the instance accepted; for settings (since generator
   0.17.0) the one field that was changed and restored, with the value it
   was changed to. Option values in it may only exist on the test
-  instance.
+  instance. `{}` (since generator 0.40.0): the instance accepted the entry
+  without any value; before, such a sample was left out and read as none.
 - `same_definition_as`: this fragment was not tested itself. The resource
   has the same definition here (every `api` and `fields` variant that
   applies) as in the named fragment, which was tested in a release of the

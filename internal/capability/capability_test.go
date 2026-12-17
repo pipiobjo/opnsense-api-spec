@@ -801,3 +801,18 @@ func TestNotStoredInData(t *testing.T) {
 		}
 	}
 }
+
+// TestEmptySampleIsPublished: a write test that needed no value publishes
+// `"sample": {}`; no sample at all stays absent (verify TestEmptySampleIsKept).
+func TestEmptySampleIsPublished(t *testing.T) {
+	b, err := json.Marshal(&ResVerify{Write: "ok", Sample: map[string]any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"sample":{}`) {
+		t.Fatalf("%s: the empty sample is lost", b)
+	}
+	if b, _ := json.Marshal(&ResVerify{Read: "ok"}); strings.Contains(string(b), "sample") {
+		t.Errorf("a result without a sample shows one: %s", b)
+	}
+}
