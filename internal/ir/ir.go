@@ -22,7 +22,7 @@ import (
 // v<GeneratorVersion> (tools/ci/publish.sh).
 const (
 	GeneratorName    = "opnsense-api-spec"
-	GeneratorVersion = "0.35.0"
+	GeneratorVersion = "0.36.0"
 )
 
 // Source says how an endpoint description was derived.
@@ -91,6 +91,12 @@ type Endpoint struct {
 	// overlay argument of addBase/setBase).
 	Forced   map[string]string `json:"forced,omitempty"`
 	Computed []string          `json:"computed,omitempty"`
+	// MayCompute: fields it sets itself under a condition only, depending on
+	// the other values; a value sent for them is taken otherwise.
+	MayCompute []string `json:"may_compute,omitempty"`
+	// Sends: values every change must send unless the caller has others
+	// (requests.go).
+	Sends map[string]string `json:"sends,omitempty"`
 	// Transformed: fields stored in another form than sent (derived from
 	// the request, e.g. base64-encoded); writable, but they read back
 	// differently.
@@ -288,7 +294,10 @@ func Build(models []*model.Model, ctls []*controller.Controller) []*Endpoint {
 			out = append(out, e)
 		}
 	}
+	dropBrokenToggles(out, byClass)
+	markTaken(out, byClass)
 	addFollowUps(out)
+	addRequestNeeds(out)
 	addServices(out, ctls)
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out
@@ -649,6 +658,12 @@ func classify(e *Endpoint, c *controller.Controller, a *controller.Action, mdl *
 			for _, f := range c.HookSets {
 				if !slices.Contains(e.Computed, f) {
 					e.Computed = append(e.Computed, f)
+				}
+			}
+			markFilled(mdl, bc.Path, c.HookFills)
+			for _, f := range c.HookMaySet {
+				if !slices.Contains(e.Computed, f) {
+					e.MayCompute = append(e.MayCompute, f)
 				}
 			}
 		}

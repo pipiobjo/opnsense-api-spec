@@ -153,13 +153,13 @@ func (a *activation) answered() {
 const stopAttempts = 3
 
 // settle: how long a daemon may take to show what its start script began.
-var settle = 10 * time.Second // a test shortens it
+var settle = 20 * time.Second // a test shortens it
 
 // running polls the status for up to settle until it is as wanted: a daemon may
 // take a moment after its start script returned.
 func (a *activation) running(want bool) (bool, string) {
 	status := ""
-	for end := time.Now().Add(settle); ; time.Sleep(settle / 20) {
+	for end := time.Now().Add(settle); ; time.Sleep(settle / 40) {
 		_, v, _, _ := a.c.do("GET", a.e.Service.Status, nil)
 		status, _ = asMap(v)["status"].(string)
 		if (status == "running") == want || time.Now().After(end) {
@@ -229,6 +229,7 @@ func (a *activation) service() {
 	if other := a.at[start.first]; other != nil && other.Service != nil {
 		a.turn(other, "1")
 		_, _, _, _ = a.c.doWith(a.c.slow, "POST", other.Path, map[string]any{})
+		(&activation{c: a.c, at: a.at, e: other, r: &Result{}}).running(true)
 		defer func() {
 			a.turn(other, "0")
 			_, _, _, _ = a.c.doWith(a.c.slow, "POST", other.Path, map[string]any{})
@@ -248,7 +249,7 @@ func (a *activation) service() {
 		a.r.Steps = append(a.r.Steps, stepOn)
 		// a daemon stopped within a second of its start can miss it: on a busy
 		// machine netdata and the Maltrail server did
-		time.Sleep(settle / 2)
+		time.Sleep(settle / 4)
 	}
 
 	if saved, why := a.turn(a.e, "0"); !saved {
@@ -258,9 +259,15 @@ func (a *activation) service() {
 	ok, why := a.call()
 	up, _ := a.running(false)
 	for n := 2; up && n <= stopAttempts; n++ {
+		// with the switch off, FreeBSD's rc script refuses to stop the service and
+		// says that it did (maltrail): on once more, then off
+		a.turn(a.e, "1")
+		a.call()
+		time.Sleep(settle / 4)
+		a.turn(a.e, "0")
 		ok, why = a.call()
 		if up, _ = a.running(false); !up {
-			a.r.Notes = append(a.r.Notes, fmt.Sprintf("switched off, it stopped at activation %d only", n))
+			a.r.Notes = append(a.r.Notes, fmt.Sprintf("switched off, it stopped at attempt %d only", n))
 		}
 	}
 	switch {

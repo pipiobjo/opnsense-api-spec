@@ -198,6 +198,8 @@
         "once": {"$ref": "#/$defs/strings", "description": "values only this answer holds, stored in no readable form (a secret)"},
         "forced": {"type": "object", "additionalProperties": {"type": "string"}, "description": "fields this endpoint sets to a fixed value whatever the request says"},
         "computed": {"type": "array", "items": {"type": "string"}, "description": "fields this endpoint fills itself"},
+        "may_compute": {"$ref": "#/$defs/strings", "description": "fields this endpoint fills itself under a condition only; a value sent is taken otherwise"},
+        "sends": {"type": "object", "additionalProperties": {"type": "string"}, "description": "values every change must send unless the caller has others"},
         "transformed": {"type": "array", "items": {"type": "string"}, "description": "fields stored in another form than sent (writable; they read back differently)"},
         "adds": {"type": "array", "items": {"type": "string"}, "description": "keys an item get answers with in addition to the model's fields, set by the action itself; read only, not stored"},
         "answer": {
@@ -236,6 +238,8 @@
         "multiple": {"type": "boolean"},
         "required": {"type": "boolean"},
         "volatile": {"type": "boolean"},
+        "stored_in": {"type": "string", "description": "the value is kept elsewhere, where another object can have it too"},
+        "input": {"type": "boolean", "description": "volatile, but used while the entry is stored (the data a certificate is issued with)"},
         "list": {
           "type": "object",
           "required": ["separator", "ordered"],
@@ -311,6 +315,8 @@
         "multiple": {"$ref": "#/$defs/field/properties/multiple"},
         "required": {"$ref": "#/$defs/field/properties/required"},
         "volatile": {"$ref": "#/$defs/field/properties/volatile"},
+        "stored_in": {"$ref": "#/$defs/field/properties/stored_in"},
+        "input": {"$ref": "#/$defs/field/properties/input"},
         "list": {"$ref": "#/$defs/field/properties/list"},
         "server_set": {"$ref": "#/$defs/field/properties/server_set"},
         "write_only": {"$ref": "#/$defs/field/properties/write_only"},

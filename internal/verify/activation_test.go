@@ -99,7 +99,7 @@ func (f *serviceInstance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func TestActivation(t *testing.T) {
 	settle = 20 * time.Millisecond
-	defer func() { settle = 10 * time.Second }()
+	defer func() { settle = 20 * time.Second }()
 	const act, cron = "/api/demo/service/reconfigure", "/api/demo/settings/cron"
 	cronEffects[cron] = &cronEffect{set: "/api/demo/settings/set", origin: "Demo", on: map[string]string{"renew": "1"}, off: map[string]string{"renew": "0"}}
 	defer delete(cronEffects, cron)
@@ -120,7 +120,7 @@ func TestActivation(t *testing.T) {
 		"does not start":             {serviceInstance{dead: true}, field, act, StatusSkipped, "", "its status is stopped"},
 		"does not stop":              {serviceInstance{deaf: true}, field, act, StatusMismatch, "on", "still running"},
 		"starts a second time":       {serviceInstance{slow: true}, field, act, StatusOK, "on off", "started at activation 2 only"},
-		"stops a second time":        {serviceInstance{late: true}, field, act, StatusOK, "on off", "activation 2 only"},
+		"stops a second time":        {serviceInstance{late: true}, field, act, StatusOK, "on off", "attempt 2 only"},
 		"status says nothing":        {serviceInstance{mute: true}, field, act, StatusOK, "answered", "does not tell"},
 		"failed with nothing to do":  {serviceInstance{failIdle: true}, field, act, StatusOK, "on off", "off and not running"},
 		"refuses":                    {serviceInstance{refuses: true}, field, act, StatusSkipped, "", "does not say"},

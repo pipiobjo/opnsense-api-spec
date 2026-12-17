@@ -31,6 +31,7 @@
 | [0027](0027-test-overview.md) | The release notes list every resource and how far it was tested | implemented |
 | [0028](0028-write-answers.md) | A write with its own code: the data says how it reports success | implemented |
 | [0029](0029-activation-proven.md) | Activations are called, and proven where a service is behind them | implemented |
+| [0030](0030-every-statement-refutable.md) | No statement without a check that can refute it | implemented |
 
 Format: context, decision, consequences, evidence. A superseded ADR stays
 and links to its successor.

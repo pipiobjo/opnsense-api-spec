@@ -142,7 +142,10 @@ type fakeObject struct {
 	crossField string
 	// readAs: the value a field reads back as, whatever was written
 	readAs map[string]string
-	writes int
+	// ignores: fields a write never changes; clears: fields a write without them
+	// empties
+	ignores, clears []string
+	writes          int
 }
 
 func (o *fakeObject) target() target {
@@ -150,7 +153,16 @@ func (o *fakeObject) target() target {
 		write: func(vals map[string]string) answer {
 			o.writes++
 			next := maps.Clone(o.vals)
-			maps.Copy(next, vals)
+			for f, v := range vals {
+				if !slices.Contains(o.ignores, f) {
+					next[f] = v
+				}
+			}
+			for _, f := range o.clears {
+				if _, sent := vals[f]; !sent {
+					next[f] = ""
+				}
+			}
 			a := answer{own: map[string]bool{}}
 			for f, v := range vals {
 				if fn := o.validate[f]; fn != nil && v != o.vals[f] {
@@ -225,7 +237,7 @@ func probeModel() *model.Node {
 
 // honest: a firewall that does what probeModel says.
 func honest() *fakeObject {
-	return &fakeObject{
+	return &fakeObject{ignores: []string{"uid"},
 		vals: map[string]string{"general.enabled": "0", "general.port": "53", "general.mode": "a"},
 		validate: map[string]func(string, map[string]string) string{
 			"general.enabled": boolean,
@@ -475,6 +487,7 @@ func TestProbeRunModelValidationAndOverlay(t *testing.T) {
 	t.Run("fields the endpoint sets itself are not probed", func(t *testing.T) {
 		o := honest()
 		o.readAs = map[string]string{"general.mode": "a"}
+		o.ignores = append(o.ignores, "general.port", "general.mode")
 		set := &ir.Endpoint{Path: "/api/x/settings/set", Computed: []string{"general.mode"}, Forced: map[string]string{"general.port": "53"}}
 		r := probeResult(set, o.target(), probeModel())
 		if r.Status != StatusOK {

@@ -6,8 +6,8 @@ first, then the client (`opnsense-api-go/todo.adoc`) in one go, then the
 provider. A finished item is ticked with its commit and generator version and
 removed once it is published. Decisions and evidence belong in `docs/adr/`.
 
-Numbers: OPNsense 26.7.11, generator 0.35.0: 324 resources written and read
-back, 1 not testable, 4664 of 4899 fields confirmed.
+Numbers: OPNsense 26.7.11, generator 0.36.0: 324 resources written and read
+back, 1 not testable, 4672 of 4899 fields confirmed.
 
 == Done means
 
@@ -76,7 +76,7 @@ back, 1 not testable, 4664 of 4899 fields confirmed.
   otherwise than described (for example
   `interfaces/vip_settings#vip`, `relayd/settings#virtualserver`): for each, fix
   the rule or name the reason.
-* [ ] The fields not confirmed (235 on 26.7.11), by reason. Reachable, in this order:
+* [ ] The fields not confirmed (227 on 26.7.11), by reason. Reachable, in this order:
 ** [*] (0.33.0) relations to another list: two entries are created and named. The
    uncertain read shape was an error of ours: the class only orders its options.
 ** [*] (0.35.0) relations whose entries are made another way: captive portal zone `template`
@@ -108,6 +108,17 @@ back, 1 not testable, 4664 of 4899 fields confirmed.
   has to follow. `done` and `service` in the data; os-hw-probe has no `apply`.
 * [*] (0.35.0) Monit on 25.7 and 26.1 starts at the second activation only (upstream, fixed in 26.7).
 * [*] (0.35.0) IPsec is switched by `ipsec/connections/toggle`, not by its settings.
+
+== 4a. Statements no test could refute
+
+[%interactive]
+* [*] (0.36.0) Every key of the data has a check or a reason (`statements.json`, ADR 0030).
+* [*] (0.36.0) Fields said to take no value are written; fields left out of a change are
+  looked at; toggles, forms and certificates are tested.
+* [ ] Publish `statements.json` with the data, so that consumers can hold themselves to it.
+* [ ] ntopng on 25.7 and 26.1: starts at once on a VM of its own, not after the settings
+  tests of its group. Something they leave behind, not the load.
+* [ ] Filters of relations: an entry the filter leaves out must not be offered.
 
 == 5. Publish
 

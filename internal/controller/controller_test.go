@@ -322,8 +322,8 @@ class RuleController extends ApiMutableModelControllerBase
     }
 }`
 	cls := ParseFile(src, "Demo/Api/RuleController.php")
-	if len(cls) != 1 || !reflect.DeepEqual(cls[0].HookSets, []string{"created.time", "max-src", "updated.time"}) {
-		t.Fatalf("hook sets %+v", cls[0].HookSets)
+	if len(cls) != 1 || !reflect.DeepEqual(cls[0].HookSets, []string{"max-src", "updated.time"}) || !reflect.DeepEqual(cls[0].HookMaySet, []string{"created.time"}) {
+		t.Fatalf("hook sets %+v, under a condition %+v", cls[0].HookSets, cls[0].HookMaySet)
 	}
 }
 

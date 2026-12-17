@@ -207,7 +207,9 @@ documents keep them.
 | `type` | field class as written in the model XML (`OptionField`, `NetworkField`, a plugin's own class) |
 | `base` | the core base class it resolves to; decides validation and shape |
 | `read_shape` | `string`, or `select` (a read returns `{key: {value, selected}}`, a write takes the keys joined by the list separator); `rows`, a JSON list of objects in both directions; `unknown` when the class could not be resolved |
-| `multiple`, `required`, `volatile` | as in the model; `volatile` fields are not stored |
+| `multiple`, `required`, `volatile` | as in the model; a value sent for a `volatile` field is not stored and has no effect, unless `input` |
+| `stored_in` | the model calls the field volatile, but own code keeps the value in another place, which this names. It is written and read like any other field, and it can be the same data as a field of another resource (the `servers` of a WireGuard peer are the `peers` of the instances): manage it in one place only |
+| `input` | with `volatile`: the value is not stored, but used while the entry is: the data a certificate is issued with. Send it with an add; what reads back is what the result says, or nothing |
 | `list` | the value is a list of elements (see [List fields](#list-fields)): `separator` joins the elements on the wire, `ordered` says whether the firewall keeps the order written. Absent for single values |
 | `rows` | with `read_shape` `rows`: the value is a JSON list of objects, see [Lists of objects](#lists-of-objects) |
 | `server_set` | the firewall fills the field itself (base `UniqueIdField`, `JsonAuditField`) or its type discards every value written (`LegacyLinkField`, whose value comes from the legacy configuration); a value sent has no effect |
@@ -333,6 +335,13 @@ section of the model, still under the `wrapper` (os-relayd, os-stunnel, source N
 `general`). `forced` names
 fields the endpoint sets to a fixed value whatever the request says, and
 `computed` fields it fills itself; a value sent for them is overwritten.
+`may_compute` names fields the endpoint fills under a condition only (it hashes a
+user's password when one is sent): a value is taken, and can read back changed.
+`needs` of a set names fields **every change must send**, with the stored value when
+they stay: the controller reads them from the request, and without them they are
+lost (a WireGuard peer leaves its instances) or the change is refused. `sends`
+has values every change must send unless the caller means something else
+(`action` `manual`, or a certificate is issued again).
 Examples: the bind endpoints `addPrimaryDomain`/`addForwardDomain` force
 `type`; the traffic shaper's `addPipe` forces `origin` and computes
 `number`; unbound's `addForward` computes `type`. `transformed` fields
@@ -396,6 +405,9 @@ An activation is described under `actions`, by its path:
 - **"ok" does not always mean that the service runs.** On 25.7 and 26.1
   `reconfigure` answers it also when the start failed; the status tells. Monit there
   starts at the second `apply` only.
+- A service that still runs after it was switched off and activated is not stopped
+  by another activation: FreeBSD's scripts refuse that while the switch is off, and
+  the answer is "ok". Switch it on, activate, switch it off, activate.
 - It answers only when the service has stopped and started: up to two minutes
   were measured.
 
@@ -686,7 +698,8 @@ rather than guess:
   and the gap `rows-left` (generator 0.26.0); `key` of operations
   (generator 0.27.0); `map` and `map_field` of operations and the gap
   `empty-not-shown` (generator 0.28.0); `not_stored` and `numbered`, which replaces a wrong `server_set` (generator 0.34.0); `done` and
-  `service` of actions, `activation` and `activation_steps` (generator 0.35.0); from
+  `service` of actions, `activation` and `activation_steps` (generator 0.35.0); `stored_in`,
+  `input`, `may_compute`, `sends`, and `needs` of ordinary sets (generator 0.36.0); from
   0.13.0 on, `constraints` lists only settings that reach the field's class. With 0.10.0 settings `write` changed from writing back the
   current value to writing a different one; older results of settings
   have `steps` [set, read-back] only.

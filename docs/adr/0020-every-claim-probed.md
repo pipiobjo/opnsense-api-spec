@@ -51,6 +51,8 @@ carried such a setting:
 
 ## Consequences
 
+- This covers rules about values. Other statements, such as "a value has no
+  effect", were left out until [ADR 0030](0030-every-statement-refutable.md).
 - What remains unprobed are settings of fields with a gap that says the
   firewall decides (`model-validation`, `validation-unknown`,
   `custom-write`); the contract test lists them by name.

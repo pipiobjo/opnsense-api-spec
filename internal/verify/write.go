@@ -623,6 +623,9 @@ func updateStep(c *Client, f *family, uuid string, a *added, r *Result) (field s
 // sample says every change needs.
 func setBody(set *ir.Endpoint, vals map[string]string) map[string]any {
 	body := map[string]any{}
+	for p, v := range set.Sends {
+		assign(body, p, v)
+	}
 	if s := samples[resourceID(set)]; s != nil {
 		for p, v := range s.Set {
 			assign(body, p, v)
@@ -636,11 +639,11 @@ func setBody(set *ir.Endpoint, vals map[string]string) map[string]any {
 
 // alwaysSent: the fields setBody adds to every change.
 func alwaysSent(set *ir.Endpoint) []string {
-	s := samples[resourceID(set)]
-	if s == nil {
-		return nil
+	out := slices.Sorted(maps.Keys(set.Sends))
+	if s := samples[resourceID(set)]; s != nil {
+		out = append(out, slices.Sorted(maps.Keys(s.Set))...)
 	}
-	return slices.Sorted(maps.Keys(s.Set))
+	return out
 }
 
 // stored and deleted: what a write's answer says (controller.Answer).

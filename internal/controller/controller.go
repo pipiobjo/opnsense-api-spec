@@ -160,6 +160,10 @@ type Class struct {
 	// HookSets: fields its setBaseHook assigns ($node->updated->time = ...),
 	// as dotted paths below the entry
 	HookSets []string `json:"hook_sets,omitempty"`
+	// HookMaySet: those it assigns under a condition only
+	HookMaySet []string `json:"hook_may_set,omitempty"`
+	// HookFills: those it fills when they are empty (emptyFills)
+	HookFills []string `json:"hook_fills,omitempty"`
 	// SaveSets: fields its own save() assigns on every write
 	// ($this->getModel()->general->enabled = ...), as paths of the model
 	SaveSets []string     `json:"save_sets,omitempty"`
@@ -185,9 +189,11 @@ type Controller struct {
 	ServiceClass string `json:"service_class,omitempty"`
 	// ServiceEnabled: the field of that model that switches the service on
 	ServiceEnabled string    `json:"service_enabled,omitempty"`
-	Hooks          []string  `json:"hooks,omitempty"`     // overridden hooks (getModelNodes, ...)
-	HookSets       []string  `json:"hook_sets,omitempty"` // fields setBaseHook assigns (Class.HookSets)
-	SaveSets       []string  `json:"save_sets,omitempty"` // fields save() assigns (Class.SaveSets)
+	Hooks          []string  `json:"hooks,omitempty"`        // overridden hooks (getModelNodes, ...)
+	HookSets       []string  `json:"hook_sets,omitempty"`    // fields setBaseHook assigns (Class.HookSets)
+	HookMaySet     []string  `json:"hook_may_set,omitempty"` // and under a condition only
+	HookFills      []string  `json:"hook_fills,omitempty"`   // and when they are empty
+	SaveSets       []string  `json:"save_sets,omitempty"`    // fields save() assigns (Class.SaveSets)
 	Actions        []*Action `json:"actions"`
 	Gaps           []gap.Gap `json:"gaps,omitempty"`
 }
@@ -241,6 +247,44 @@ var saveAssignRe = regexp.MustCompile(`\$this->getModel\(\s*\)((?:\s*->\s*\w+)+)
 // hookSets: the fields a setBaseHook body assigns, sorted, unique.
 func hookSets(body string) []string { return assigned(hookAssignRe, body) }
 
+// splitHook tells the fields a hook always assigns, outside every block, from
+// those it assigns under a condition only (a user's password is hashed when one
+// was sent, a reference number is made up when there is none).
+func splitHook(body string) (always, sometimes []string) {
+	all := hookSets(body)
+	var top strings.Builder
+	depth := 0
+	for i := 0; i < len(body); i++ {
+		property := strings.HasSuffix(strings.TrimRight(body[:i], " "), "->")
+		switch {
+		case body[i] == '{' && property:
+			end := strings.IndexByte(body[i:], '}')
+			if end < 0 {
+				return nil, all
+			}
+			if depth == 1 {
+				top.WriteString(body[i : i+end+1])
+			}
+			i += end
+			continue
+		case body[i] == '{':
+			depth++
+		case body[i] == '}':
+			depth--
+		}
+		if depth == 1 {
+			top.WriteByte(body[i])
+		}
+	}
+	always = hookSets(top.String())
+	for _, f := range all {
+		if !slices.Contains(always, f) {
+			sometimes = append(sometimes, f)
+		}
+	}
+	return always, sometimes
+}
+
 func assigned(re *regexp.Regexp, body string) []string {
 	var out []string
 	for _, m := range re.FindAllStringSubmatch(body, -1) {
@@ -284,7 +328,9 @@ func ParseFile(src, relFile string) []*Class {
 			if name == "save" {
 				cl.SaveSets = assigned(saveAssignRe, body[m[1]+open:end+1])
 			} else {
-				cl.HookSets = hookSets(body[m[1]+open : end+1])
+				cl.HookSets, cl.HookMaySet = splitHook(body[m[1]+open : end+1])
+				cl.HookFills = emptyFills(body[m[1]+open : end+1])
+				cl.HookMaySet = slices.DeleteFunc(cl.HookMaySet, func(f string) bool { return slices.Contains(cl.HookFills, f) })
 			}
 		}
 		for _, m := range propRe.FindAllStringSubmatch(body, -1) {
@@ -704,7 +750,7 @@ func Resolve(classes map[string]*Class) []*Controller {
 			if !strings.HasPrefix(cl.Name, `OPNsense\Base\`) {
 				ctl.Hooks = append(ctl.Hooks, cl.Hooks...)
 				if slices.Contains(cl.Hooks, "setBaseHook") {
-					ctl.HookSets = cl.HookSets // the most specific override counts
+					ctl.HookSets, ctl.HookMaySet, ctl.HookFills = cl.HookSets, cl.HookMaySet, cl.HookFills // the most specific override counts
 				}
 				if slices.Contains(cl.Hooks, "save") {
 					ctl.SaveSets = cl.SaveSets

@@ -201,8 +201,12 @@ type Operation struct {
 	Once     []string `json:"once,omitempty"`
 	// Forced: fields this endpoint sets to a fixed value; Computed: fields
 	// it fills itself. A value sent for them is overwritten.
-	Forced      map[string]string `json:"forced,omitempty"`
-	Computed    []string          `json:"computed,omitempty"`
+	Forced   map[string]string `json:"forced,omitempty"`
+	Computed []string          `json:"computed,omitempty"`
+	// MayCompute: fields it fills under a condition only; Sends: values every
+	// change must send unless the caller has others
+	MayCompute  []string          `json:"may_compute,omitempty"`
+	Sends       map[string]string `json:"sends,omitempty"`
 	Transformed []string          `json:"transformed,omitempty"` // writable, stored in another form
 	Adds        []string          `json:"adds,omitempty"`        // an item get answers with these keys too, not stored
 	// Answer: how the endpoint says that it stored the values, when it is
@@ -221,6 +225,10 @@ type Field struct {
 	Multiple  bool   `json:"multiple,omitempty"`
 	Required  bool   `json:"required,omitempty"`
 	Volatile  bool   `json:"volatile,omitempty"`
+	// StoredIn: the value is kept elsewhere, where another object can have it
+	// too. Input: volatile, and used while the entry is stored.
+	StoredIn string `json:"stored_in,omitempty"`
+	Input    bool   `json:"input,omitempty"`
 	// List: the value is a list of elements (multiple, AsList, a type
 	// that splits its value on read); nil for single values.
 	List *model.List `json:"list,omitempty"`
@@ -710,7 +718,7 @@ func better(a, b *ir.Endpoint) bool {
 
 func operation(e *ir.Endpoint) *Operation {
 	o := &Operation{Path: e.Path, Methods: e.Methods, Params: params(e), Wrapper: e.Wrapper, Outer: e.Outer, Key: e.Key, Map: e.Map, MapField: e.MapField,
-		Forced: e.Forced, Computed: e.Computed, Transformed: e.Transformed, Adds: e.Adds, Answer: e.Answer,
+		Forced: e.Forced, Computed: e.Computed, MayCompute: e.MayCompute, Sends: e.Sends, Transformed: e.Transformed, Adds: e.Adds, Answer: e.Answer,
 		Source: string(e.Source), Gaps: gapCodes(e.Gaps),
 		Section: e.Section,
 		IDField: e.IDField, Needs: e.Needs, Takes: e.Takes, Returns: e.Returns, Once: e.Once}
@@ -772,7 +780,7 @@ func (d *Doc) confirmed(forms []string) bool {
 
 func (d *Doc) field(n *model.Node) *Field {
 	f := &Field{Type: strings.TrimPrefix(n.Type, ".\\"), Base: n.BaseType, ReadShape: string(n.Shape),
-		Multiple: n.Multiple, Required: n.Required, Volatile: n.Volatile, Default: n.Default,
+		Multiple: n.Multiple, Required: n.Required, Volatile: n.Volatile, StoredIn: n.StoredIn, Input: n.Input, Default: n.Default,
 		List: n.List, ServerSet: n.ServerSet(), WriteOnly: n.WriteOnly(), EmptyIgnored: n.EmptyIgnored, EmptyFilled: n.EmptyFilled, Numbered: n.Numbered(),
 		Options: n.Options, Relations: n.Relations, Limits: n.Limits(), Gaps: gapCodes(n.Gaps)}
 	// limits that assume what an unreviewed code form checks are a claim

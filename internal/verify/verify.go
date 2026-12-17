@@ -56,6 +56,8 @@ type Result struct {
 	// Probes (field-probe only): every value written and the firewall's
 	// verdict on it.
 	Probes []Probe `json:"probes,omitempty"`
+	// Inert (field-probe only): what a value did that the data says has no effect.
+	Inert []Inert `json:"inert,omitempty"`
 	// Unprobed (field-probe only): constraints of the probed fields that
 	// no probe tries, by name, with the number of fields.
 	Unprobed map[string]int `json:"unprobed,omitempty"`
@@ -140,6 +142,10 @@ func Run(c *Client, rel *ir.Release, packages map[string]bool, write bool) *Repo
 		// keeps nginx from starting
 		rep.Results = append(rep.Results, activations(c, rel, models, packages)...)
 		rep.Results = append(rep.Results, writeCycles(c, rel, models, packages)...)
+		w := newWriter(c, rel, models, packages)
+		rep.Results = append(rep.Results, toggles(w, rel, packages)...)
+		rep.Results = append(rep.Results, issuing(w, packages)...)
+		rep.Results = append(rep.Results, notStored(c, rel, models, packages)...)
 	}
 	rep.Results = append(rep.Results, c.schemaResults...)
 	SortResults(rep.Results)

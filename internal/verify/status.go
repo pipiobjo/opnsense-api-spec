@@ -41,6 +41,11 @@ const (
 	CheckWriteCycle Check = "write-cycle" // written, read back, (updated,) deleted; for settings written back
 	CheckFieldProbe Check = "field-probe" // every field set to values the data predicts accepted or rejected (ADR 0017)
 	CheckActivation Check = "activation"  // an activation endpoint called; a service switched on and off with it (ADR 0029)
+	CheckToggle     Check = "toggle"      // an entry switched on and off by its own endpoint
+	CheckNotStored  Check = "not-stored"  // a form the data says stores nothing, written and read
+	CheckInput      Check = "input"       // a certificate issued with chosen values, compared with them
+	CheckInert      Check = "inert"       // part of field-probe: a value written to a field said to take none (inert.go)
+	CheckOmit       Check = "omit"        // part of field-probe: a field left out of a change keeps its value (omit.go)
 )
 
 // status: findings make a mismatch, no findings are ok. Non-failing

@@ -63,3 +63,19 @@ func TestWithdrawn(t *testing.T) {
 		t.Error("an entry without a reason is read")
 	}
 }
+
+// TestLostActivation: an activation the test VM could not show is not lost when
+// it cannot show it again.
+func TestLostActivation(t *testing.T) {
+	rep := func(s Status) *Report {
+		return &Report{Composition: "c", Results: []*Result{{Path: "/api/x/service/reconfigure", Check: CheckActivation, Status: s}}}
+	}
+	for _, c := range []struct {
+		before, after Status
+		lost          int
+	}{{StatusOK, StatusOK, 0}, {StatusOK, StatusSkipped, 1}, {StatusSkipped, StatusSkipped, 0}} {
+		if lost, ok := Lost(rep(c.before), rep(c.after), nil); !ok || len(lost) != c.lost {
+			t.Errorf("%s then %s: %v", c.before, c.after, lost)
+		}
+	}
+}

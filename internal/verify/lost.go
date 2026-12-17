@@ -74,7 +74,9 @@ func confirmedByPath(r *Report) (written map[string]bool, fields map[string]map[
 		case CheckFieldProbe:
 			fs = ConfirmedFields(res.Probes)
 		case CheckActivation:
-			written[res.Path] = written[res.Path] || res.Status == StatusOK
+			if res.Status == StatusOK {
+				written[res.Path] = true
+			}
 		}
 		for _, f := range fs {
 			if fields[res.Path] == nil {

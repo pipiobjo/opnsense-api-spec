@@ -587,6 +587,13 @@ type target struct {
 	// always: fields the sample sends with every change. One of them can rule
 	// out the probed field (the content of an error page and its redirect)
 	always []string
+	// needs: fields every change must send with their stored value
+	// (ir.Endpoint.Needs); bare writes without them, to show that
+	needs []string
+	bare  func(vals map[string]string) answer
+	// omitted: what became of fields a change did not send (omit.go)
+	omitted map[string]string
+	root    *model.Node
 	// with: per field, values of other fields to try a refused value with
 	with map[string][]with
 	// own: per relation field, the entries created for it (writer.relate)
@@ -611,6 +618,7 @@ func settingsTarget(c *Client, get, set *ir.Endpoint) target {
 		opaqueRead: gap.Has(get.Gaps, gap.OverrideNotDerived),
 		with:       withValues(set),
 		write:      func(vals map[string]string) answer { return postFields(c, set.Path, set, nil, vals) },
+		bare:       func(vals map[string]string) answer { return postFields(c, set.Path, set, nil, vals) },
 		order:      shownOrder(c, get, get.Path),
 		read: func() (map[string]any, error) {
 			code, v, raw, err := c.do("GET", get.Path, nil)
@@ -627,11 +635,15 @@ func settingsTarget(c *Client, get, set *ir.Endpoint) target {
 }
 
 func entryTarget(c *Client, get, set *ir.Endpoint, uuid string, entry *model.Node) target {
+	read := func() (map[string]any, error) { return getEntry(c, get, uuid) }
+	bare := func(vals map[string]string) answer { return postFields(c, set.Path+"/"+uuid, set, entry, vals) }
 	return target{
 		opaqueRead: gap.Has(get.Gaps, gap.OverrideNotDerived),
 		with:       withValues(set),
 		always:     alwaysSent(set),
-		write:      func(vals map[string]string) answer { return postFields(c, set.Path+"/"+uuid, set, entry, vals) },
+		needs:      set.Needs,
+		bare:       bare,
+		write:      func(vals map[string]string) answer { return bare(withNeeds(set.Needs, read, vals)) },
 		read:       func() (map[string]any, error) { return getEntry(c, get, uuid) },
 		order:      shownOrder(c, get, get.Path+"/"+uuid),
 	}
@@ -674,6 +686,8 @@ func probeResult(set *ir.Endpoint, t target, root *model.Node, gaps ...[]gap.Gap
 		r.Status, r.Findings = StatusSkipped, []string{"not probed: read: " + err.Error()}
 		return r
 	}
+	t.omitted = map[string]string{}
+	t.root = root
 	same := map[string]string{}
 	for _, f := range fields {
 		v := wireString(lookup(cur, f.path))
@@ -697,6 +711,7 @@ func probeResult(set *ir.Endpoint, t target, root *model.Node, gaps ...[]gap.Gap
 	r.HTTP = 200
 	var explained []string
 	r.Probes, r.Findings, explained, r.Notes, r.Unprobed = probeRun(t, fields)
+	r.Inert = inertProbes(t, set, root)
 	r.Status = status(r.Findings)
 	if r.Status == StatusOK && len(explained) > 0 {
 		r.Status, r.Findings = StatusKnownGap, explained
@@ -720,6 +735,11 @@ func probeResult(set *ir.Endpoint, t target, root *model.Node, gaps ...[]gap.Gap
 				break
 			}
 		}
+	}
+	// own code around the store (custom-save) explains a value that differs, not
+	// a statement that is wrong about what a value does
+	if wrong := append(inertFindings(r.Inert), t.omitFindings()...); len(wrong) > 0 {
+		r.Status, r.Findings = StatusMismatch, append(r.Findings, wrong...)
 	}
 	return r
 }
@@ -1074,11 +1094,18 @@ func (t target) judgeWithout(p Probe, n *model.Node) (Probe, string) {
 	for _, f := range t.always {
 		empty[f] = ""
 	}
+	for _, f := range t.needs {
+		empty[f] = ""
+	}
 	res, stop := t.judgeIn(p, empty, n)
 	if stop != "" || res.Outcome == OutcomeOtherFields {
 		return p, stop
 	}
-	if a := t.write(map[string]string{p.Field: wireString(lookup(before, p.Field))}); !a.saved {
+	back := map[string]string{p.Field: wireString(lookup(before, p.Field))}
+	for _, f := range t.needs {
+		back[f] = wireString(lookup(before, f))
+	}
+	if a := t.write(back); !a.saved {
 		return res, "the original value of " + p.Field + " is not taken back: " + trunc(a.raw)
 	}
 	return res, ""
@@ -1108,6 +1135,7 @@ func (t target) judge(round []Probe, nodes map[string]*model.Node) ([]Probe, str
 		for _, p := range round {
 			out = append(out, t.readBack(p, nodes[p.Field], got))
 		}
+		t.omit(out, nodes, got)
 		return out, ""
 	case accept:
 		// some value spoiled the save: each again on its own
@@ -1142,7 +1170,7 @@ func (t target) judge(round []Probe, nodes map[string]*model.Node) ([]Probe, str
 			p.Outcome = refused(p)
 		default:
 			p.Outcome = OutcomeOtherFields
-			if p.Accept && len(t.always) > 0 && !slices.Contains(t.always, p.Field) {
+			if p.Accept && len(t.always)+len(t.needs) > 0 && !slices.Contains(t.always, p.Field) && !slices.Contains(t.needs, p.Field) {
 				var stop string
 				if p, stop = t.judgeWithout(p, nodes[p.Field]); stop != "" {
 					return out, stop

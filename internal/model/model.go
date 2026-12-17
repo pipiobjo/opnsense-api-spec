@@ -57,6 +57,10 @@ type Node struct {
 	List     *List  `json:"list,omitempty"`
 	Required bool   `json:"required,omitempty"`
 	Volatile bool   `json:"volatile,omitempty"`
+	// StoredIn: the model says volatile, but own code keeps the value there.
+	// Input: volatile, and used while the entry is stored (elsewhere.go).
+	StoredIn string `json:"stored_in,omitempty"`
+	Input    bool   `json:"input,omitempty"`
 	// What the field class does with a value (fieldclass.go): get shows
 	// it empty (__toString returns ""), a write is discarded (setValue
 	// stores nothing), a write of "" is ignored.
@@ -1095,6 +1099,9 @@ func LoadAll(appDir string) ([]*Model, *TypeIndex, error) {
 		}
 		return nil
 	})
+	for _, m := range out {
+		reviewVolatile(m)
+	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Class < out[j].Class })
 	return out, types, err
 }
