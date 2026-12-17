@@ -319,6 +319,14 @@ a `mismatch`, whatever gaps the operation has. Operations with
 for `map` and `map_field` see [Lists read as one object](#lists-read-as-one-object).
 For `id_field`, `needs`, `replaces`, `takes`, `returns` and `once` see
 [Adds and updates of their own form](#adds-and-updates-of-their-own-form).
+`not_stored` of an `api` variant marks the form of a tool or an assistant
+(diagnostics, os-iperf, the setup assistant, `auth/priv`): OPNsense keeps the model
+in memory only. A `set` changes no configuration, also when it answers "saved";
+it checks the values, and some start a run or create a job with them. The next
+`get` does not show them. A consumer does not offer such a resource as a setting.
+Other actions of the controller can store: `auth/priv/setItem/{id}` changes the
+privileges of users and groups, `core/initial_setup/configure` the configuration.
+
 `section` of a settings `get` or `set`: the endpoint shows or takes only this
 section of the model, still under the `wrapper` (os-relayd, os-stunnel, source NAT:
 `general`). `forced` names
@@ -648,7 +656,7 @@ rather than guess:
   0.25.0); `rows`, the `read_shape` `rows`, probes of members (`field[].member`)
   and the gap `rows-left` (generator 0.26.0); `key` of operations
   (generator 0.27.0); `map` and `map_field` of operations and the gap
-  `empty-not-shown` (generator 0.28.0); from
+  `empty-not-shown` (generator 0.28.0); `not_stored` (generator 0.34.0); from
   0.13.0 on, `constraints` lists only settings that reach the field's class. With 0.10.0 settings `write` changed from writing back the
   current value to writing a different one; older results of settings
   have `steps` [set, read-back] only.

@@ -107,7 +107,7 @@ func Overview(cat *Catalog, docs map[string]*Doc, release string) (string, error
 		}
 		for _, id := range slices.Sorted(maps.Keys(d.Resources)) {
 			if res := d.Resources[id]; contains(res.In, hash) {
-				r := newRow(id, res, hash, rel, d.formOnly[id][hash] || filledBySystem(d, id, res, hash))
+				r := newRow(id, res, hash, rel, notStored(res, hash) || filledBySystem(d, id, res, hash))
 				rows[pkg] = append(rows[pkg], r)
 				count[r.level]++
 				total++
@@ -191,6 +191,11 @@ func Overview(cat *Catalog, docs map[string]*Doc, release string) (string, error
 		return "", fmt.Errorf("release %s: the overview has %d bytes, more than fit into release notes (%d)", release, b.Len(), maxOverview)
 	}
 	return b.String(), nil
+}
+
+// notStored: the resource is the form of a tool or an assistant.
+func notStored(res *Resource, hash string) bool {
+	return slices.ContainsFunc(res.API, func(a *API) bool { return a.NotStored && applies(a.In, hash) })
 }
 
 // filledBySystem: entries no operation adds or changes, and whose controller

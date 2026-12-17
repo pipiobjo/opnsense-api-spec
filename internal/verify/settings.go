@@ -100,7 +100,7 @@ func settingsWriteBacks(c *Client, rel *ir.Release, models map[string]*model.Mod
 	return out
 }
 
-// formOnly: why a set is not tried. It answers "saved" and the next get shows
+// formOnly: why a set is not tried. It may answer "saved", and the next get shows
 // what it showed before, so nothing it answers says what is stored.
 const formOnly = "nothing is stored: OPNsense keeps the model in memory only"
 

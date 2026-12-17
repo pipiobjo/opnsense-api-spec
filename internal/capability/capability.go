@@ -113,9 +113,6 @@ type Doc struct {
 	Resources map[string]*Resource         `json:"resources"`
 	Actions   map[string][]*Action         `json:"actions,omitempty"`
 
-	// formOnly: resource -> fragments whose model OPNsense keeps in memory
-	// only: a form, no stored configuration (Overview)
-	formOnly map[string]map[string]bool
 	// undescribed: fragment -> its models' entry lists no endpoint names
 	undescribed map[string][]string
 
@@ -164,6 +161,10 @@ type API struct {
 	// after Apply in this order (ir.Endpoint.ApplyMore)
 	ApplyMore  []string              `json:"apply_more,omitempty"`
 	Operations map[string]*Operation `json:"operations"`
+	// NotStored: OPNsense keeps the model in memory only (model.FormOnly): a
+	// set changes no configuration, whatever it answers; some start a run or
+	// create a job with the values (diagnostics, os-iperf)
+	NotStored bool `json:"not_stored,omitempty"`
 	// Gaps of the stored data as a whole: custom-save when the model saves
 	// through its own code, or the entries are converted on the way
 	Gaps []string `json:"gaps,omitempty"`
@@ -610,15 +611,7 @@ func (d *Doc) add(hash string, f *fragment.Fragment) {
 			} else {
 				root = m.Find(first.ModelPath)
 			}
-			if m.FormOnly() {
-				if d.formOnly == nil {
-					d.formOnly = map[string]map[string]bool{}
-				}
-				if d.formOnly[id] == nil {
-					d.formOnly[id] = map[string]bool{}
-				}
-				d.formOnly[id][hash] = true
-			}
+			a.NotStored = m.FormOnly()
 			a.Gaps = gapCodes(m.Gaps)
 			for _, op := range ops {
 				// a controller whose save() runs own code stores through it

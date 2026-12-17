@@ -173,6 +173,7 @@
           "propertyNames": {"enum": ["get", "set", "search", "add", "del", "toggle"]},
           "additionalProperties": {"$ref": "#/$defs/operation"}
         },
+        "not_stored": {"type": "boolean", "description": "the form of a tool or an assistant, not a setting to manage: a set changes no configuration, also when it answers \"saved\"; it checks the values, and some start a run or create a job with them. The next get does not show them"},
         "gaps": {"$ref": "#/$defs/gaps"}
       }
     },

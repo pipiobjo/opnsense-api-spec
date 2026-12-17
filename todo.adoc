@@ -90,8 +90,10 @@ back, 1 not testable, 4485 of 4899 fields confirmed.
 * [*] (0.33.0) `auth/priv` and the setup assistant answer "saved" and store nothing
   (model in memory only): no longer tried, 11 fields withdrawn. Privileges are
   stored in `priv` of a user or group.
-* [ ] The capability data does not say that such a model stores nothing; only the
-  overview does. A consumer must not offer it as a setting.
+* [*] (0.34.0) `not_stored` in the capability data: the set of such a form changes no
+  configuration; a consumer must not offer it as a setting. Found on the way: some
+  create a job or start a run, and `auth/priv/setItem` and
+  `core/initial_setup/configure` do store.
 
 == 4. Activation
 

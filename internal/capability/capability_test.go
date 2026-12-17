@@ -759,3 +759,45 @@ func TestRowsInData(t *testing.T) {
 		t.Errorf("verdicts %s", js(v))
 	}
 }
+
+// A form says so in the data, per fragment: the same model with a place in
+// the configuration, or with entries, is a setting.
+func TestNotStoredInData(t *testing.T) {
+	form := func(mount string, list bool) *fragment.Fragment {
+		f := demoFragment("TextField", "x")
+		m := f.Models[0]
+		m.Mount = mount
+		if !list {
+			m.Root.Children = m.Root.Children[:1]
+		}
+		return f
+	}
+	for _, c := range []struct {
+		mount string
+		list  bool
+		want  bool
+	}{{model.MountMemory, false, true}, {model.MountMemory, true, false}, {"//OPNsense/demo", false, false}} {
+		d := newDist(t)
+		f, stored := form(c.mount, c.list), form("//OPNsense/other", false)
+		core := coreFragment()
+		d.compose("26.1.1", "26.1.1", fw1, map[string]*fragment.Fragment{"opnsense": core, "os-demo": f}, map[string]string{"opnsense": "26.1.1", "os-demo": "1.0"})
+		d.compose("26.1.2", "26.1.2", fw2, map[string]*fragment.Fragment{"opnsense": core, "os-demo": stored}, map[string]string{"opnsense": "26.1.2", "os-demo": "1.1"})
+		cat, docs, err := Build(d.dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := Validate(cat, docs); err != nil {
+			t.Fatal(err)
+		}
+		r := docs["os-demo"].Resources["demo/settings"]
+		if r == nil {
+			t.Fatalf("no settings: %v", keys(docs["os-demo"].Resources))
+		}
+		if got := notStored(r, f.Hash()); got != c.want {
+			t.Errorf("%s, list %v: not stored %v, want %v: %s", c.mount, c.list, got, c.want, js(r.API))
+		}
+		if notStored(r, stored.Hash()) {
+			t.Errorf("%s: the stored model counts as a form too: %s", c.mount, js(r.API))
+		}
+	}
+}
