@@ -16,6 +16,13 @@
         "os-etpro-telemetry"
       ],
       "why": "the properties of the IDS rulesets (ids/settings, core) exist only for rulesets that ask for one. On 25.7 and 26.1 the core has none, os-etpro-telemetry brings one. Seen on 2026-12-16: 25.7.11 confirmed the write only in the run in which the plugin happened to share the VM with the core."
+    },
+    {
+      "packages": [
+        "os-ntopng",
+        "os-redis"
+      ],
+      "why": "ntopng needs a running Redis, which os-redis brings; the package does not depend on it. Seen on 2026-12-17: in nine results (three runs, three series) ntopng started in exactly the four in which the two shared a VM."
     }
   ]
 }

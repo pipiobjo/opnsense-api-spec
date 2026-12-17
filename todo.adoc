@@ -116,8 +116,7 @@ back, 1 not testable, 4727 of 4789 settings confirmed, every other one with a re
 * [*] (0.36.0) Fields said to take no value are written; fields left out of a change are
   looked at; toggles, forms and certificates are tested.
 * [ ] Publish `statements.json` with the data, so that consumers can hold themselves to it.
-* [ ] ntopng on 25.7 and 26.1: starts at once on a VM of its own, not after the settings
-  tests of its group. Something they leave behind, not the load.
+* [*] (0.37.0) ntopng started by chance: it needs os-redis on the same VM; now always together.
 * [ ] Filters of relations: an entry the filter leaves out must not be offered.
 
 == 5. Publish
