@@ -24,12 +24,14 @@ type serviceInstance struct {
 	dead     bool // the service never starts
 	deaf     bool // it never stops
 	late     bool // it stops at the second activation only
+	slow     bool // it starts at the second activation only
 	mute     bool // its status is unknown
 	failIdle bool // "failed" with nothing left to stop
 	refuses  bool // every activation answers "failed"
 	eager    bool // the ordinary activation makes the job
 	lazy     bool // nothing makes the job
 	stops    int
+	starts   int
 }
 
 func (f *serviceInstance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -59,7 +61,8 @@ func (f *serviceInstance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		idle := !f.enabled && !f.running
 		switch {
 		case f.enabled:
-			f.running = !f.dead
+			f.starts++
+			f.running = !f.dead && (!f.slow || f.starts > 1)
 		case f.running && !f.deaf:
 			if f.stops++; !f.late || f.stops > 1 {
 				f.running = false
@@ -116,6 +119,7 @@ func TestActivation(t *testing.T) {
 		"the settings store nothing": {serviceInstance{inert: true}, field, act, StatusSkipped, "", "answers that it stored"},
 		"does not start":             {serviceInstance{dead: true}, field, act, StatusSkipped, "", "its status is stopped"},
 		"does not stop":              {serviceInstance{deaf: true}, field, act, StatusMismatch, "on", "still running"},
+		"starts a second time":       {serviceInstance{slow: true}, field, act, StatusOK, "on off", "started at activation 2 only"},
 		"stops a second time":        {serviceInstance{late: true}, field, act, StatusOK, "on off", "activation 2 only"},
 		"status says nothing":        {serviceInstance{mute: true}, field, act, StatusOK, "answered", "does not tell"},
 		"failed with nothing to do":  {serviceInstance{failIdle: true}, field, act, StatusOK, "on off", "off and not running"},

@@ -198,6 +198,23 @@ func (a *activation) turn(e *ir.Endpoint, v string) (bool, string) {
 	return true, ""
 }
 
+// started: the service runs after it was activated, at the second activation if
+// not at the first. Monit on 25.7 and 26.1 needs it: its first check prints a
+// line more than OPNsense expects, so it is not started, and the answer is "ok".
+func (a *activation) started() (bool, string) {
+	up, status := a.running(true)
+	if up || status == "unknown" {
+		return up, status
+	}
+	if ok, _ := a.call(); !ok {
+		return false, status
+	}
+	if up, status = a.running(true); up {
+		a.r.Notes = append(a.r.Notes, "switched on, it started at activation 2 only, and the first said that it did its work")
+	}
+	return up, status
+}
+
 func (a *activation) service() {
 	start := starters[a.e.Path]
 	if f := a.w.byList[listKey(start.entry[0], start.entry[1])]; start.entry[0] != "" && f != nil {
@@ -223,7 +240,7 @@ func (a *activation) service() {
 		on = "cannot be switched on: " + why
 	} else if ok, why := a.call(); !ok {
 		on = "switched on, the activation does not say that it did its work: " + why
-	} else if up, status := a.running(true); status == "unknown" {
+	} else if up, status := a.started(); status == "unknown" {
 		silent = true
 	} else if !up {
 		on = "switched on and activated, its status is " + status

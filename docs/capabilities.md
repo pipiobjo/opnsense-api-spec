@@ -394,7 +394,8 @@ An activation is described under `actions`, by its path:
   switched off and not running, several answer "failed" because there is nothing
   left to stop. Read the switch and the status before reporting an error.
 - **"ok" does not always mean that the service runs.** On 25.7 and 26.1
-  `reconfigure` answers it also when the start failed; the status tells.
+  `reconfigure` answers it also when the start failed; the status tells. Monit there
+  starts at the second `apply` only.
 - It answers only when the service has stopped and started: up to two minutes
   were measured.
 

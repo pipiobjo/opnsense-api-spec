@@ -53,6 +53,9 @@ exactly; the others are mostly pages without one), and what they cannot show:
 - **On 25.7 and 26.1 "ok" does not mean that the service runs**: `reconfigure`
   answers it also when the start failed. 26.7 answers "failed" with a reason.
   Only the status tells on every series.
+- Monit on 25.7 and 26.1 is such a case: its first activation ever answers "ok"
+  and starts nothing (its check prints a new id first, which OPNsense takes for an
+  error); the second one starts it. The test activates a second time and notes it.
 - An activation can take minutes: it waits until the service has stopped (Zabbix
   proxy about 120 s, netdata 15 s). A consumer needs a generous time limit.
 - A service that cannot start on the test VM (it needs a vendor's account, a
