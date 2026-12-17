@@ -19,6 +19,10 @@ tools/ci/gates.sh     # exactly what CI runs: gofmt, vet, all tests incl. golden
 (all releases, contract tests on the throwaway VM), how to add a
 derivation rule, a gap code or a check, and how to run your own copy.
 
+Working with a coding agent: `.claude/skills` has the recurring tasks, such as
+`review-new-release` and `fix-wrong-statement`. They lead to the documents above
+and are no second place for rules.
+
 ## Rules for changes
 
 - **No guessing.** If the generator cannot derive something, it marks it

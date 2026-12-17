@@ -74,6 +74,47 @@ reason it is accepted. A failed Scorecard run notifies nobody; the issues
 keep the last result. Other repositories of the project use the same script at a
 pinned commit.
 
+## After a new OPNsense release
+
+The daily run derives the data of a new release, tests it on a VM of that release
+and publishes both. Three things need a person, and only these:
+
+| What happened | Where it shows | Published? | What to do |
+|---|---|---|---|
+| A setting is neither confirmed nor explained | `tools/open-settings.sh` lists it from the published data; release notes: "reason not known"; a warning in the run. **No issue, nobody is notified** | yes, the data says so for this setting | [Explain or confirm a setting](#explain-or-confirm-a-setting), in the next session (skill `review-new-release`) |
+| The firewall behaves differently from what the data says (contract test finding) | the run's summary; `needs-you` after 7 days | as a pre-release, "not verified" | find the cause: [Fixing the cause](#fixing-the-cause); a wrong statement: the skill `fix-wrong-statement` |
+| A field needs special care (its value is kept elsewhere, a change must send it, a further call makes it effective) | as a finding of the row above: "takes a value", "loses its value", "never takes a value", "does not follow" | as above | read the PHP code, then one of the lists below |
+
+Why a setting without a reason opens no issue: the release works, the data is
+honest about the one setting, and [ADR 0012](adr/0012-quiet-operation.md) asks
+for nothing a person has to do on an ordinary day.
+
+What is kept by hand, and how a missing entry shows:
+
+| List | Holds | A missing entry shows as |
+|---|---|---|
+| `internal/capability/unconfirmed.json` | why a setting cannot be confirmed | "reason not known" |
+| `internal/verify/samples.json` | values that make an object valid, or a field's own value decide | "reason not known", or a skipped write |
+| `internal/verify/classvalues.go` | one value for a field class whose checks are not described | "reason not known" |
+| `internal/verify/relations.go` | which entries a class of field names | "no entry it can name was created" |
+| `internal/verify/activation.go` | what a service needs to start; what the VM cannot start | a skipped activation |
+| `internal/model/elsewhere.go` | volatile fields that are kept elsewhere or used; fields own code always fills | a finding |
+| `internal/ir/requests.go` | fields every change must send | a finding |
+| `internal/ir/followup.go` | calls that make a change effective | **nothing**: compare with the web pages ([ADR 0029](adr/0029-activation-proven.md)) |
+
+### Explain or confirm a setting
+
+1. `tools/open-settings.sh`: release, resource and field.
+2. Confirm it if that is possible at all. In this order: a value its class takes
+   (`classvalues.go`), other values it needs (`samples.json`, `with`), an entry it
+   names (`relations.go`). Try it on one VM with a part of the data first.
+3. It is no setting (own code always fills it): `elsewhere.go`, `made`.
+4. Only then a reason in `unconfirmed.json`. It says what is missing ("the test VM
+   has no wireless card"), not that the test failed.
+5. `tools/parallel.sh`, then `opnsense-api-spec unconfirmed`: it has to pass.
+
+The skill `review-new-release` in `.claude/skills` goes through these steps.
+
 ## Fixing the cause
 
 Start a session in this repository with the issue link. Typical causes:
