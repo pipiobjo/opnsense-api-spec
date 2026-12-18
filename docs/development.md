@@ -153,7 +153,9 @@ go run ./cmd/opnsense-api-spec lost OLD/verified.json NEW/verified.json
 
 When the earlier confirmation was wrong, name it in `verify/withdrawn.json`:
 `path`, `fields` (none: the write itself), `generator` (the version that drops it)
-and `reason`. The entry ends with that version.
+and `reason`. The entry holds from that version until the published result
+compared with is of that version or later; several versions can reach `main`
+before one is published, and the comparison is always with the published one.
 
 ### Upstream behaviour that is correct
 

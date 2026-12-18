@@ -12,7 +12,8 @@ import (
 
 // TestLost: a write or a field that the same software confirmed before and
 // not any more is named; other software and a smaller run are not compared; a
-// loss that is meant holds for its generator only.
+// loss that is meant holds from its generator on, until the report compared
+// with is of that generator.
 func TestLost(t *testing.T) {
 	report := func(gen, comp string, status Status, fields ...string) *Report {
 		r := &Report{Generator: gen, Composition: comp, Packages: []string{"opnsense"},
@@ -29,18 +30,23 @@ func TestLost(t *testing.T) {
 		want  string
 		ok    bool
 	}{
-		"nothing":              {report("2", "c", StatusOK, "x", "y", "z"), nil, "[]", true},
-		"a field":              {report("2", "c", StatusOK, "x"), nil, "[/a/set: no longer confirmed: y]", true},
-		"the write":            {report("2", "c", StatusSkipped, "x", "y"), nil, "[/a/add: no longer confirmed]", true},
-		"other software":       {report("2", "d", StatusOK), nil, "[]", false},
-		"a meant field":        {report("2", "c", StatusOK, "x"), []Withdrawn{{Path: "/a/set", Fields: []string{"y"}, Generator: "2"}}, "[]", true},
-		"meant for an earlier": {report("3", "c", StatusOK, "x"), []Withdrawn{{Path: "/a/set", Fields: []string{"y"}, Generator: "2"}}, "[/a/set: no longer confirmed: y]", true},
+		"nothing":                           {report("2", "c", StatusOK, "x", "y", "z"), nil, "[]", true},
+		"a field":                           {report("2", "c", StatusOK, "x"), nil, "[/a/set: no longer confirmed: y]", true},
+		"the write":                         {report("2", "c", StatusSkipped, "x", "y"), nil, "[/a/add: no longer confirmed]", true},
+		"other software":                    {report("2", "d", StatusOK), nil, "[]", false},
+		"a meant field":                     {report("2", "c", StatusOK, "x"), []Withdrawn{{Path: "/a/set", Fields: []string{"y"}, Generator: "2"}}, "[]", true},
+		"meant before the last publication": {report("3", "c", StatusOK, "x"), []Withdrawn{{Path: "/a/set", Fields: []string{"y"}, Generator: "2"}}, "[]", true},
+		"meant for a later one":             {report("2", "c", StatusOK, "x"), []Withdrawn{{Path: "/a/set", Fields: []string{"y"}, Generator: "3"}}, "[/a/set: no longer confirmed: y]", true},
 		"a meant write is not a meant field": {report("2", "c", StatusSkipped, "x"), []Withdrawn{{Path: "/a/add", Generator: "2"}, {Path: "/a/set", Generator: "2"}},
 			"[/a/set: no longer confirmed: y]", true},
 	} {
 		if got, ok := Lost(before, c.after, c.meant); fmt.Sprint(got) != c.want || ok != c.ok {
 			t.Errorf("%s: %v %v, want %s %v", name, got, ok, c.want, c.ok)
 		}
+	}
+	// the report compared with already has the entry's version: a loss is new
+	if got, _ := Lost(report("2", "c", StatusOK, "x", "y"), report("3", "c", StatusOK, "x"), []Withdrawn{{Path: "/a/set", Fields: []string{"y"}, Generator: "2"}}); fmt.Sprint(got) != "[/a/set: no longer confirmed: y]" {
+		t.Errorf("a loss after the published version holds the entry: %v", got)
 	}
 	less := report("2", "c", StatusOK)
 	less.Packages = nil

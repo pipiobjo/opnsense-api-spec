@@ -15,6 +15,8 @@ import (
 	"os"
 	"slices"
 	"strings"
+
+	"github.com/pipiobjo/opnsense-api-spec/internal/pkgrepo"
 )
 
 // Loss is an endpoint whose write or activation is no longer confirmed, or (Fields) some
@@ -32,7 +34,9 @@ func (l Loss) String() string {
 }
 
 // Withdrawn is a loss that is meant: the earlier confirmation was wrong.
-// It holds for one generator version, so it ends by itself.
+// It holds from its generator version until the compared report is of that
+// version or later: several versions may come to main before one is published,
+// and the report compared with stays the published one. So it ends by itself.
 type Withdrawn struct {
 	Path      string   `json:"path"`
 	Fields    []string `json:"fields,omitempty"` // none: the write itself
@@ -99,7 +103,8 @@ func Lost(before, after *Report, withdrawn []Withdrawn) (lost []Loss, comparable
 	}
 	meant := func(path, field string) bool {
 		return slices.ContainsFunc(withdrawn, func(w Withdrawn) bool {
-			return w.Path == path && w.Generator == after.Generator && (field == "" && len(w.Fields) == 0 || slices.Contains(w.Fields, field))
+			return w.Path == path && pkgrepo.CompareVersions(before.Generator, w.Generator) < 0 &&
+				pkgrepo.CompareVersions(w.Generator, after.Generator) <= 0 && (field == "" && len(w.Fields) == 0 || slices.Contains(w.Fields, field))
 		})
 	}
 	wasWritten, hadFields := confirmedByPath(before)
