@@ -94,4 +94,9 @@ and consumers would see verification levels drop each time.
   replaced a job instead of changing it. The pipeline had no way to rebuild
   a frozen series on the published state; `rebuild-series` and `plan
   -rebuilt` (`TestVerifyPlan`) were added for it, and 25.7 was rebuilt with
-  0.40.0 on 2026-12-21.
+  0.40.0 on 2026-12-21. Locally first: the whole series built in 63 s, no
+  warning; 25.7.11 on 7 VMs: 10388 ok, 23 known gaps, 1 accepted, 162
+  skipped, no mismatch or error; 68 plugins installed together. Against the
+  published 0.18.0 result two confirmations were lost, both wrong under
+  0.18.0 and withdrawn (NetBird setupKey is never read back; stunnel's
+  general.enabled is overwritten by its save).

@@ -24,5 +24,21 @@
     ],
     "generator": "0.39.0",
     "reason": "no field of the model: the address is subnet and subnet_bits, which go and come joined as network (joins); both are confirmed since"
+  },
+  {
+    "path": "/api/netbird/authentication/set",
+    "fields": [
+      "setupKey"
+    ],
+    "generator": "0.40.0",
+    "reason": "never read back (the get does not show the setup key): an accepted value that is not read is no confirmation; 0.18.0, which built frozen 25.7 until its rebuild, counted it"
+  },
+  {
+    "path": "/api/stunnel/services/set",
+    "fields": [
+      "general.enabled"
+    ],
+    "generator": "0.40.0",
+    "reason": "the controller overwrites it on every save (ServicesController::save: 1 when any tunnel is enabled, else 0), so a written value is not what is stored; 0.18.0 counted the probes although its own write cycle read 0 after sending 1"
   }
 ]
