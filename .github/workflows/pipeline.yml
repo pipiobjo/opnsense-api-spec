@@ -58,6 +58,9 @@ on:
       verify:
         type: string
         default: ""
+      rebuild-series:
+        type: string
+        default: ""
       skip-contract:
         description: Plan no contract tests (the path of a day without changes)
         type: boolean
@@ -78,6 +81,10 @@ on:
         default: true
       verify:
         description: Additional releases to contract-test, comma-separated (e.g. 26.7.5,26.1.6)
+        type: string
+        default: ""
+      rebuild-series:
+        description: Frozen series to rebuild with this generator and test once, comma-separated (e.g. 25.7; ADR 0026)
         type: string
         default: ""
       skip-contract:
@@ -190,10 +197,14 @@ jobs:
         run: tools/ci/state.sh restore
       - name: Gates (format, vet, tests with golden releases, script tests)
         run: tools/ci/gates.sh
-      - name: Matrix (all series)
+      - name: Matrix (all series, and the frozen ones named in rebuild-series)
+        env:
+          REBUILD: ${{ inputs.rebuild-series }}
         run: |
+          # a series name only (25.7): it reaches the command line
+          [[ -z "$REBUILD" || "$REBUILD" =~ ^[0-9]{2}\.[0-9]{1,2}(,[0-9]{2}\.[0-9]{1,2})*$ ]] || { echo "::error::rebuild-series: not a list of series: $REBUILD"; exit 1; }
           rc=0
-          go run ./cmd/opnsense-api-spec matrix -series all 2>&1 | tee .cache/ci/matrix.log || rc=$?
+          go run ./cmd/opnsense-api-spec matrix -series "all${REBUILD:+,$REBUILD}" 2>&1 | tee .cache/ci/matrix.log || rc=$?
           sed -n 's/^warning: /::warning::/p; s/^error: /::error::/p' .cache/ci/matrix.log
           {
             echo '### Matrix'; echo '```'
@@ -221,13 +232,14 @@ jobs:
         id: plan
         env:
           EXTRA: ${{ inputs.verify }}
+          REBUILD: ${{ inputs.rebuild-series }}
           SKIP: ${{ inputs.skip-contract }}
         # the generator checks every name (pkgrepo.ValidRelease) and that a
         # requested release is built; nothing else reaches the matrix
         run: |
           only=false
           [ "$SKIP" = true ] && only=true && echo "contract tests skipped on request"
-          plan=$(go run ./cmd/opnsense-api-spec plan -matrix -verify "${EXTRA:-}" -only-requested="$only")
+          plan=$(go run ./cmd/opnsense-api-spec plan -matrix -verify "${EXTRA:-}" -rebuilt "${REBUILD:-}" -only-requested="$only")
           echo "plan=$plan" >> "$GITHUB_OUTPUT"
           # two legs per release (RB-29): the core takes about 60 % of the
           # contract time; one VM for both came within 3 minutes of the step

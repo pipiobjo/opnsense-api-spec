@@ -22,7 +22,10 @@ below).
 
 A new series also freezes the oldest tested one ([ADR 0026](adr/0026-tested-series.md)):
 from then on only the two newest series are rebuilt and tested; the
-frozen one stays published as it was. Nothing to do.
+frozen one stays published as it was. Nothing to do. A frozen series keeps the
+generator that built it last; when a generator fix matters for it, a
+dispatch of `pipeline.yml` with `rebuild-series` (for example `25.7`)
+rebuilds it once and tests its newest release.
 
 ## The one issue: `needs-you`
 

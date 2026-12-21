@@ -534,6 +534,18 @@ func (idx *Index) VerifyPlan() []string {
 	return out
 }
 
+// NewestOf returns the newest release of one series, frozen or not; empty
+// when the index has none.
+func (idx *Index) NewestOf(series string) string {
+	out := ""
+	for _, r := range idx.Releases {
+		if r.Series == series && (out == "" || pkgrepo.CompareVersions(r.Release, out) > 0) {
+			out = r.Release
+		}
+	}
+	return out
+}
+
 // Newest returns the newest release of each series, in version order: the
 // releases a full local test run covers (tools/parallel.sh), whatever
 // their verification state.

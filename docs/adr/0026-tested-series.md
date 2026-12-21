@@ -66,8 +66,11 @@ and consumers would see verification levels drop each time.
   no change to code or configuration. Consumers keep working with frozen
   data; they can tell it apart and warn.
 - A frozen series does not get fixes of the generator. If a generator bug
-  matters for it, a person can rebuild and test it on purpose
-  (`matrix -series 25.7`, then a run with `-verify <release>`).
+  matters for it, a person rebuilds and tests it on purpose: a dispatch of
+  `pipeline.yml` with `rebuild-series: 25.7` builds the series with the
+  current generator and contract-tests its newest release (`plan
+  -rebuilt`); locally `matrix -series 25.7` and a run of that release. The
+  series stays frozen, on the new state.
 - The newest release of a frozen series keeps the status it had at its
   last build (`provisional`, if no later patch release was built).
 
@@ -84,3 +87,11 @@ and consumers would see verification levels drop each time.
 - Tests: `TestFrozenSeries`, `TestFrozenSeriesInIndex`,
   `TestMatrixSkipsFrozenSeries`, `TestNeedsVerification`,
   `TestVerificationPerSeries`, `publish_test.sh` ("frozen: ...").
+- 2026-12-18: 25.7 was still published with the data of generator 0.18.0,
+  the version that froze it; no fix of 0.19.0 to 0.40.0 reached it. Example:
+  the cron jobs' `setJob` exists in the PHP code of every 25.7 release, but
+  0.18.0 read it as signature-only, so the data had no `set` and consumers
+  replaced a job instead of changing it. The pipeline had no way to rebuild
+  a frozen series on the published state; `rebuild-series` and `plan
+  -rebuilt` (`TestVerifyPlan`) were added for it, and 25.7 was rebuilt with
+  0.40.0 on 2026-12-21.

@@ -78,7 +78,7 @@ commands:
                            part of its release notes that lists the resources
                            and their test results, ADR 0027) to
                            DIR/<release>.md (default .cache/ci/overview)
-  plan [-verify A,B] [-only-requested] [-matrix] [-newest]
+  plan [-verify A,B] [-rebuilt S,T] [-only-requested] [-matrix] [-newest]
                            print the releases to contract-test as a JSON list
                            (newest release per series, current composition
                            not verified with this generator), plus the built
@@ -86,7 +86,9 @@ commands:
                            -matrix: as the workflow matrix
                            [{"release":..,"series":..}]; -newest: the newest
                            release of every series, verified or not (a full
-                           local run, tools/parallel.sh)
+                           local run, tools/parallel.sh); -rebuilt: also the
+                           newest release of each series, frozen or not (a
+                           series rebuilt on request, ADR 0026)
   sbom                     write the SBOM (CycloneDX 1.6) of every release in
                            -dist: the packages its description was derived
                            from (dist/<release>/opnsense-<release>.sbom.cdx.json)
@@ -157,6 +159,7 @@ func main() {
 	matrix := fs.Bool("matrix", false, "")
 	onlyRequested := fs.Bool("only-requested", false, "")
 	newest := fs.Bool("newest", false, "")
+	rebuilt := fs.String("rebuilt", "", "")
 	groupsFile := fs.String("groups", "", "")
 	times := fs.String("times", "", "")
 	auto := fs.Int("auto", 0, "")
@@ -273,7 +276,7 @@ func main() {
 	case "sbom":
 		err = cmdSBOM(pl.Dist)
 	case "plan":
-		err = cmdPlan(pl.Dist, *extra, *matrix, *onlyRequested, *newest)
+		err = cmdPlan(pl.Dist, *extra, *rebuilt, *matrix, *onlyRequested, *newest)
 	case "proxy":
 		if o.release == "" {
 			usage()
@@ -561,7 +564,7 @@ func cmdDataID(dir string) error {
 }
 
 // cmdPlan prints the contract test plan (pipeline.Index.Plan).
-func cmdPlan(dist, extra string, matrix, onlyRequested, newest bool) error {
+func cmdPlan(dist, extra, rebuilt string, matrix, onlyRequested, newest bool) error {
 	idx, err := pipeline.ReadIndex(filepath.Join(dist, "index.json"))
 	if err != nil {
 		return err
@@ -569,6 +572,17 @@ func cmdPlan(dist, extra string, matrix, onlyRequested, newest bool) error {
 	requested := strings.Split(extra, ",")
 	if newest {
 		requested, onlyRequested = append(requested, idx.Newest()...), true
+	}
+	// a series rebuilt on request (a frozen one, ADR 0026): its newest release
+	// is tested, or the rebuild would publish untested fragments
+	for _, s := range strings.Split(rebuilt, ",") {
+		if s = strings.TrimSpace(s); s != "" {
+			r := idx.NewestOf(s)
+			if r == "" {
+				return fmt.Errorf("rebuilt series %q has no release in the index", s)
+			}
+			requested = append(requested, r)
+		}
 	}
 	legs, err := idx.Plan(requested, onlyRequested)
 	if err != nil {

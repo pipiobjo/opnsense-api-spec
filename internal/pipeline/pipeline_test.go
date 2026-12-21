@@ -622,6 +622,14 @@ func TestVerifyPlan(t *testing.T) {
 	if got, want := strings.Join(idx.Newest(), ","), "25.7.11,26.1.11,26.7.10"; got != want {
 		t.Fatalf("newest %q, want %q", got, want)
 	}
+	// a series rebuilt on request: its newest release, also when frozen, in version order
+	idx.Releases = append(idx.Releases, IndexRelease{Release: "25.7.9", Series: "25.7", Frozen: true})
+	idx.Releases[4].Frozen = true
+	for s, want := range map[string]string{"25.7": "25.7.11", "26.7": "26.7.10", "24.1": ""} {
+		if got := idx.NewestOf(s); got != want {
+			t.Errorf("newest of %s: %q, want %q", s, got, want)
+		}
+	}
 }
 
 func TestNeedsVerification(t *testing.T) {
