@@ -98,6 +98,16 @@ back, 1 not testable, 4939 of 5001 settings confirmed, every other one with a re
   create a job or start a run, and `auth/priv/setItem` and
   `core/initial_setup/configure` do store.
 
+* [*] The gap `rows-left` (os-nginx IP ACL and SNI map) was derived from the code only; the
+  contract test saw it only where a left-over object held another entry. It now counts the
+  stored objects with the model's get before and after a set (`TestRowsLeftCounted`).
+* [ ] os-nginx fixed `rows-left` upstream (opnsense/plugins#5650, PR #5654, on master since
+  2026-12-16, os-nginx 1.36; not yet in stable/26.7 or stable/26.1). The new code writes the
+  objects through one helper with a list of member names (`regenerate_map_items`), which
+  `internal/controller/rows.go` does not read: when it ships, both lists lose `rows`
+  (the gate on lost typing shows it). Then: read the helper form, no `rows-left` for it, and
+  invalid members are answered with `validations` instead of HTTP 500.
+
 == 4. Activation
 
 [%interactive]

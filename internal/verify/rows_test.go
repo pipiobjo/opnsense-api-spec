@@ -22,6 +22,7 @@ import (
 type rowsInstance struct {
 	data      []map[string]string // nil: no entry
 	left      bool                // replaced rows stay and hold their target
+	leftFree  bool                // replaced rows stay and hold nothing (os-nginx's IP ACL)
 	held      bool                // a target is held by a row that stayed
 	elsewhere bool                // the target is held by something else
 	sorted    bool                // rows are stored sorted by name
@@ -29,6 +30,8 @@ type rowsInstance struct {
 	drops     bool                // the get leaves out target
 	targets   int
 	descr     string
+	items     int  // objects stored, as the model's get shows them
+	noGet     bool // the model has no get of its own
 }
 
 func (f *rowsInstance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -40,6 +43,16 @@ func (f *rowsInstance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewDecoder(r.Body).Decode(&in)
 	op := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/x/settings/"), "/")[0]
 	switch op {
+	case "get":
+		if f.noGet {
+			http.NotFound(w, r)
+			return
+		}
+		items := map[string]any{}
+		for i := range f.items {
+			items[fmt.Sprint("i", i)] = map[string]any{}
+		}
+		reply(200, map[string]any{"x": map[string]any{"map_item": items}})
 	case "getTarget":
 		reply(200, map[string]any{"target": map[string]any{"description": ""}})
 	case "addTarget":
@@ -98,9 +111,13 @@ func (f *rowsInstance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			slices.SortFunc(rows, func(a, b map[string]string) int { return strings.Compare(a["name"], b["name"]) })
 		}
 		f.held = f.held || f.left && op == "setMap"
+		if f.items += len(rows); op == "setMap" && !f.left && !f.leftFree {
+			f.items -= len(f.data)
+		}
 		f.data = rows
 		reply(200, map[string]any{"result": "saved", "uuid": "m1"})
 	case "delMap":
+		f.items -= len(f.data)
 		f.data = nil
 		reply(200, map[string]any{"result": "deleted"})
 	default:
@@ -137,6 +154,7 @@ func rowsCycle(t *testing.T, f *rowsInstance, setGaps ...gap.Gap) (cycle, probe 
 	m := fam("Map", "map", mapEntry())
 	m.set.Gaps = setGaps
 	w := &writer{c: c, byList: map[string]*family{listKey("X", "target"): fam("Target", "target", &model.Node{Kind: model.KindArray})}}
+	w.modelGets = map[string]*ir.Endpoint{"X": {Path: "/api/x/settings/get", Kind: ir.KindModelGet, Model: "X", Wrapper: "x"}}
 	cycle = w.cycle(m)
 	if len(w.probes) != 1 {
 		t.Fatalf("%d probe results", len(w.probes))
@@ -155,6 +173,9 @@ func TestRowsCycle(t *testing.T) {
 	}
 	if !slices.Contains(r.Steps, "read-back") || !slices.Contains(r.Generated, "data") {
 		t.Errorf("steps %v, generated %v", r.Steps, r.Generated)
+	}
+	if !strings.Contains(strings.Join(r.Notes, "\n"), "a set of data replaced its objects; none of map_item left stored") || f.items != 0 {
+		t.Errorf("notes %v, %d objects left: want a set that replaces the objects, nothing left", r.Notes, f.items)
 	}
 	rows, _ := r.Sample["data"].([]map[string]string)
 	if len(rows) != 2 || rows[0]["name"] <= rows[1]["name"] || rows[0]["target"] != "t1" {
@@ -191,14 +212,15 @@ func TestRowsFaults(t *testing.T) {
 	}
 	// rows a set replaced stay and hold the entry they refer to: expected
 	// only where the data says so, and only for those rows
+	// (without a get of the model, so that only the refused cleanup tells)
 	says := gap.New(gap.RowsLeft, "x")
 	if r, _ := rowsCycle(t, &rowsInstance{left: true}, says); r.Status != StatusOK || !strings.Contains(strings.Join(r.Notes, "\n"), "left over, as rows-left says") {
 		t.Errorf("rows left, as the data says: %s %v %v", r.Status, r.Findings, r.Notes)
 	}
-	if r, _ := rowsCycle(t, &rowsInstance{left: true}); r.Status != StatusMismatch {
+	if r, _ := rowsCycle(t, &rowsInstance{left: true, noGet: true}); r.Status != StatusMismatch {
 		t.Errorf("rows left, and the data does not say so: %s", r.Status)
 	}
-	if r, _ := rowsCycle(t, &rowsInstance{elsewhere: true}, says); r.Status != StatusMismatch {
+	if r, _ := rowsCycle(t, &rowsInstance{elsewhere: true, noGet: true}, says); r.Status != StatusMismatch {
 		t.Errorf("a target held by another list: %s", r.Status)
 	}
 }
@@ -230,5 +252,30 @@ func TestRowsShape(t *testing.T) {
 	compareNode(n, map[string]any{"data": []any{map[string]any{"name": "a", "target": "b"}}}, "map", true, &ds)
 	if len(ds) != 1 || ds[0].kind != diffValue {
 		t.Errorf("a new entry with an object: %v", ds)
+	}
+}
+
+// TestRowsLeftCounted: the stored objects are counted before and after a set
+// of the list. Replaced objects that stay are seen also where they hold no
+// other entry (os-nginx's IP ACL), and the gap rows-left is held against the
+// count in both directions.
+func TestRowsLeftCounted(t *testing.T) {
+	says := gap.New(gap.RowsLeft, "x")
+	notes := func(r *Result) string { return strings.Join(r.Notes, "\n") }
+	if r, _ := rowsCycle(t, &rowsInstance{leftFree: true}, says); r.Status != StatusOK ||
+		!strings.Contains(notes(r), "rows-left confirmed: a set of data left 2 replaced objects of map_item stored") {
+		t.Errorf("left, as the data says: %s %v %v %v", r.Status, r.Steps, r.Findings, r.Notes)
+	}
+	if r, _ := rowsCycle(t, &rowsInstance{leftFree: true}); r.Status != StatusMismatch ||
+		!strings.Contains(strings.Join(r.Findings, "\n"), "a set of data leaves 2 replaced objects of map_item stored; the data does not say rows-left") {
+		t.Errorf("left, and the data does not say so: %s %v", r.Status, r.Findings)
+	}
+	if r, _ := rowsCycle(t, &rowsInstance{}, says); r.Status != StatusMismatch ||
+		!strings.Contains(strings.Join(r.Findings, "\n"), "the data says rows-left, but a set of data left no object of map_item stored") {
+		t.Errorf("the data says rows-left, nothing left: %s %v", r.Status, r.Findings)
+	}
+	if r, _ := rowsCycle(t, &rowsInstance{left: true, noGet: true}, says); r.Status != StatusOK ||
+		!strings.Contains(notes(r), "not counted for data: the model's get does not show map_item") || strings.Contains(notes(r), "confirmed") {
+		t.Errorf("no model get: %s %v %v", r.Status, r.Findings, r.Notes)
 	}
 }

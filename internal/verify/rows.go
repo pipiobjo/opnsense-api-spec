@@ -241,3 +241,77 @@ func compareRows(n *model.Node, val any, p string, template bool, out *[]shapeDi
 		}
 	}
 }
+
+// rowsLeftStep sends a set of every list of objects of the entry with the
+// objects it holds, and counts the stored objects with the model's get
+// before and after. A set that keeps the replaced ones stored shows as more
+// (gap rows-left); the count is the evidence for and against the gap, also
+// where no member refers to another list and nothing else would show it.
+func (w *writer) rowsLeftStep(f *family, uuid string, r *Result) {
+	if f.set == nil || f.entry == nil {
+		return
+	}
+	c := w.c
+	says := gap.Has(f.set.Gaps, gap.RowsLeft)
+	for _, n := range f.entry.Children {
+		if n.Rows == nil {
+			continue
+		}
+		now, err := getEntry(c, f.get, uuid)
+		list, _ := lookup(now, n.Name).([]any)
+		text, ok := rowsText(list)
+		if err != nil || !ok {
+			r.Notes = append(r.Notes, fmt.Sprintf("objects left by a set not counted for %s: no objects stored", n.Name))
+			continue
+		}
+		before, counted := w.storedObjects(f.add.Model, n.Rows.Items)
+		if !counted {
+			r.Notes = append(r.Notes, fmt.Sprintf("objects left by a set not counted for %s: the model's get does not show %s", n.Name, n.Rows.Items))
+			continue
+		}
+		vals := withNeeds(f.set.Needs, func() (map[string]any, error) { return getEntry(c, f.get, uuid) }, map[string]string{n.Name: text})
+		code, v, raw, err := c.do("POST", f.set.Path+"/"+uuid, f.set.Request(wireBody(f.entry, setBody(f.set, vals))))
+		if err != nil || code != 200 || !stored(f.set, asMap(v)) {
+			r.Findings = append(r.Findings, fmt.Sprintf("set of %s with the objects it holds: HTTP %d %s", n.Name, code, trunc(raw)))
+			continue
+		}
+		after, _ := w.storedObjects(f.add.Model, n.Rows.Items)
+		switch left := after - before; {
+		case left > 0 && says:
+			r.Notes = append(r.Notes, fmt.Sprintf("%s confirmed: a set of %s left %d replaced objects of %s stored", gap.RowsLeft, n.Name, left, n.Rows.Items))
+		case left > 0:
+			r.Findings = append(r.Findings, fmt.Sprintf("a set of %s leaves %d replaced objects of %s stored; the data does not say %s", n.Name, left, n.Rows.Items, gap.RowsLeft))
+		case says && left == 0:
+			r.Findings = append(r.Findings, fmt.Sprintf("the data says %s, but a set of %s left no object of %s stored", gap.RowsLeft, n.Name, n.Rows.Items))
+		case left < 0:
+			r.Findings = append(r.Findings, fmt.Sprintf("a set of %s with the objects it holds removed %d objects of %s", n.Name, -left, n.Rows.Items))
+		default:
+			r.Notes = append(r.Notes, fmt.Sprintf("a set of %s replaced its objects; none of %s left stored", n.Name, n.Rows.Items))
+		}
+	}
+}
+
+// storedObjects counts the entries of the list items (a path in the model
+// class) as the model's get shows them; ok is false where no get of the
+// whole model shows the list.
+func (w *writer) storedObjects(class, items string) (n int, ok bool) {
+	g := w.modelGets[class]
+	if g == nil || g.Section != "" {
+		return 0, false
+	}
+	code, v, _, err := w.c.do("GET", g.Path, nil)
+	if err != nil || code != 200 {
+		return 0, false
+	}
+	root := asMap(v)
+	if g.Outer != "" {
+		root = asMap(root[g.Outer])
+	}
+	switch l := lookup(root[g.Wrapper], items).(type) {
+	case map[string]any:
+		return len(l), true
+	case []any: // OPNsense shows an empty list as []
+		return len(l), true
+	}
+	return 0, false
+}

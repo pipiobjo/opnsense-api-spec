@@ -259,6 +259,12 @@ field (os-nginx: the rules of an access list, the host names of an SNI map).
   once an object that named it was replaced (upstream error, seen on
   os-nginx with 26.7.11: the plugin deletes the old entries while the list
   still names them, OPNsense refuses that, and the plugin drops the refusal).
+  The gap is derived from the controller's code; the contract test holds it
+  against a count: it sets the list once with the objects it holds and counts
+  the stored objects with the get of the whole model before and after. More
+  objects without the gap, or none left with it, fail the test. The count is
+  in the notes of the write result; where the model has no get that shows
+  the objects, a note says it was not counted.
 
 ### List fields
 
