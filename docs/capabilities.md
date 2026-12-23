@@ -455,7 +455,10 @@ entries that refer to the deleted one through a relation field.
 `refused`: while such an entry exists, the firewall deletes nothing and
 answers HTTP 500 with `errorTitle` "Item <list> {<name>} in use by:" and
 an `errorMessage` that names the referring entries (the base class's
-`delBase` checks before it deletes; read from its code for each release).
+`delBase` checks before it deletes when the controller switches the
+check on with `$internalModelUseSafeDelete = true`; both are read from
+the code for each release, so a controller without the switch has no
+`refused`).
 `referrers`: lists whose referring entries the delete's own code handles
 before that check, each with the model, the list, the field that names
 the deleted entry and the `effect`: `deleted` (the referring entries are
