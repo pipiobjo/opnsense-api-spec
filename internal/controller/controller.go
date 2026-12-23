@@ -139,6 +139,9 @@ type Action struct {
 	Answer *Answer `json:"answer,omitempty"`
 	// Reads: keys of the posted object an add or set reads itself (reads.go)
 	Reads []string `json:"reads,omitempty"`
+	// Referrers: what a delete action does with the entries that refer to the
+	// deleted one, where its own code handles them (referrers.go)
+	Referrers []Referrer `json:"referrers,omitempty"`
 	// setsUUID: the action's own code puts a uuid into its answer
 	setsUUID bool
 	// At: the path, when the action is one of another controller; Moved: that
@@ -161,6 +164,10 @@ type Class struct {
 	// ServiceEnabled: $internalServiceEnabled, the field of that model that
 	// switches the service on
 	ServiceEnabled string `json:"service_enabled,omitempty"`
+	// delCheck: what its own delBase checks before deleting (referrers.go);
+	// safeDelete: its $internalModelUseSafeDelete, nil when it sets none
+	delCheck   string
+	safeDelete *bool
 	// ModelBroken: $internalModelClass names no class; the inherited actions fail
 	ModelBroken bool               `json:"model_broken,omitempty"`
 	Actions     map[string]*Action `json:"-"`
@@ -197,15 +204,18 @@ type Controller struct {
 	// activates ($internalServiceClass), "" for other controllers
 	ServiceClass string `json:"service_class,omitempty"`
 	// ServiceEnabled: the field of that model that switches the service on
-	ServiceEnabled string    `json:"service_enabled,omitempty"`
-	ModelBroken    bool      `json:"model_broken,omitempty"`
-	Hooks          []string  `json:"hooks,omitempty"`        // overridden hooks (getModelNodes, ...)
-	HookSets       []string  `json:"hook_sets,omitempty"`    // fields setBaseHook assigns (Class.HookSets)
-	HookMaySet     []string  `json:"hook_may_set,omitempty"` // and under a condition only
-	HookFills      []string  `json:"hook_fills,omitempty"`   // and when they are empty
-	SaveSets       []string  `json:"save_sets,omitempty"`    // fields save() assigns (Class.SaveSets)
-	Actions        []*Action `json:"actions"`
-	Gaps           []gap.Gap `json:"gaps,omitempty"`
+	ServiceEnabled string `json:"service_enabled,omitempty"`
+	ModelBroken    bool   `json:"model_broken,omitempty"`
+	// DelRefuses: its delBase refuses to delete an entry another entry
+	// refers to (checkAndThrowSafeDelete), from the class that declares it
+	DelRefuses bool      `json:"del_refuses,omitempty"`
+	Hooks      []string  `json:"hooks,omitempty"`        // overridden hooks (getModelNodes, ...)
+	HookSets   []string  `json:"hook_sets,omitempty"`    // fields setBaseHook assigns (Class.HookSets)
+	HookMaySet []string  `json:"hook_may_set,omitempty"` // and under a condition only
+	HookFills  []string  `json:"hook_fills,omitempty"`   // and when they are empty
+	SaveSets   []string  `json:"save_sets,omitempty"`    // fields save() assigns (Class.SaveSets)
+	Actions    []*Action `json:"actions"`
+	Gaps       []gap.Gap `json:"gaps,omitempty"`
 }
 
 var (
@@ -357,6 +367,7 @@ func ParseFile(src, relFile string) []*Class {
 				cl.ServiceClass = class
 			}
 		}
+		cl.delCheck, cl.safeDelete = deleteChecks(body)
 		lists := listParam(body)
 		addsBySet := map[string]string{} // add action -> the set action it only calls
 		code := map[string]string{}      // action -> its body
@@ -387,6 +398,9 @@ func ParseFile(src, relFile string) []*Class {
 			}
 			fbody := body[fOpen : fClose+1]
 			a.read(fbody)
+			if strings.HasPrefix(strings.ToLower(name), "del") {
+				a.Referrers = referrers(fbody, header.Qualify)
+			}
 			code[strings.ToLower(name)] = fbody
 			if m := addsBySetRe.FindStringSubmatch(fbody); m != nil {
 				addsBySet[name] = m[1]
@@ -759,6 +773,7 @@ func Resolve(classes map[string]*Class) []*Controller {
 			}
 			cur = next
 		}
+		check, safe := "", false
 		actions := map[string]*Action{}
 		for i := len(chain) - 1; i >= 0; i-- {
 			cl := chain[i]
@@ -772,6 +787,12 @@ func Resolve(classes map[string]*Class) []*Controller {
 				ctl.ServiceClass = cl.ServiceClass
 			}
 			ctl.ModelBroken = ctl.ModelBroken || cl.ModelBroken
+			if cl.delCheck != "" {
+				check = cl.delCheck // the most specific declaration counts
+			}
+			if cl.safeDelete != nil {
+				safe = *cl.safeDelete
+			}
 			if cl.ServiceEnabled != "" {
 				ctl.ServiceEnabled = cl.ServiceEnabled
 			}
@@ -803,6 +824,7 @@ func Resolve(classes map[string]*Class) []*Controller {
 					"the controller answers other action names through __call (%s); more endpoints than these may exist", ctl.Class))
 			}
 		}
+		ctl.DelRefuses = check == checkAlways || check == checkSafeDelete && safe
 		for _, a := range actions {
 			ctl.Actions = append(ctl.Actions, a)
 		}

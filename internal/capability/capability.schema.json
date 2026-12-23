@@ -217,6 +217,27 @@
             "error": {"type": "string", "description": "an answer with this key, even when it is null, says that nothing was stored and why, one with key and without this that it was; saved and failed are absent then"}
           }
         },
+        "in_use": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "of a delete: what becomes of the entries that refer to the deleted one through a relation field",
+          "properties": {
+            "refused": {"type": "boolean", "description": "while any entry not handled by referrers refers to it, the firewall refuses the deletion and deletes nothing: HTTP 500 with errorTitle \"Item <list> {<name>} in use by:\" and an errorMessage naming the referring entries"},
+            "referrers": {
+              "type": "array", "minItems": 1,
+              "description": "lists whose referring entries the delete handles first",
+              "items": {
+                "type": "object", "required": ["model", "items", "field", "effect"], "additionalProperties": false,
+                "properties": {
+                  "model": {"type": "string", "minLength": 1, "description": "model class of the list"},
+                  "items": {"type": "string", "minLength": 1, "description": "path of the list in the model"},
+                  "field": {"type": "string", "minLength": 1, "description": "the field of its entries that names the deleted entry"},
+                  "effect": {"enum": ["deleted", "cleared"], "description": "deleted: the referring entries are deleted with it; cleared: the deleted entry is removed from their field"}
+                }
+              }
+            }
+          }
+        },
         "source": {"enum": ["base", "base-call", "signature-only"]},
         "gaps": {"$ref": "#/$defs/gaps"}
       }

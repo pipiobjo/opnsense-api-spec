@@ -450,6 +450,27 @@ are read from the PHP classes; they say that a value may be stored
 differently from the request, not how. A consumer that reads back after
 writing should expect differences there and report them as such.
 
+A `del` has `in_use` when it is known what the delete does with the
+entries that refer to the deleted one through a relation field.
+`refused`: while such an entry exists, the firewall deletes nothing and
+answers HTTP 500 with `errorTitle` "Item <list> {<name>} in use by:" and
+an `errorMessage` that names the referring entries (the base class's
+`delBase` checks before it deletes; read from its code for each release).
+`referrers`: lists whose referring entries the delete's own code handles
+before that check, each with the model, the list, the field that names
+the deleted entry and the `effect`: `deleted` (the referring entries are
+deleted with it: Unbound deletes a host's aliases, IPsec a connection's
+locals, remotes and children) or `cleared` (the deleted entry is removed
+from their field: WireGuard removes a client from the servers' peers).
+Without `in_use` the delete's code does neither in a form the generator
+reads; a consumer then knows nothing about it. A consumer that replaces
+an entry other entries refer to creates the new one first, moves the
+references, and deletes the old one; it says before a deletion which
+entries it deletes or changes with it. The contract test deletes an
+entry another one names and compares what happens with `in_use`; a get
+shows only the entries there are, so `cleared` also covers a reference
+that is left behind but no longer shown.
+
 Endpoints that are not resource operations (service actions such as
 `reconfigure`, custom actions, a second endpoint of the same kind) are in
 `actions`, keyed by path, with variants by fragment. A settings resource
@@ -769,6 +790,7 @@ rather than guess:
 | operation names in `api[].operations` | `get`, `set`, `search`, `add`, `del`, `toggle` | open | does not use the operation |
 | operation and action `source` | `base`, `base-call`, `signature-only` | open | treats it as `signature-only`, the least derived |
 | field `read_shape` | `string`, `select`, `rows`, `unknown` | open | treats it as `unknown` |
+| delete `in_use.referrers[].effect` | `deleted`, `cleared` | open | does not know what the delete does with those entries: treats the delete as one that may delete or change them |
 | `limits.format.kind` | `network`, `hostname`, `mac`, `ip-port`, `url`, `port` | open | does not check the value itself; the firewall checks it, as for the gap `validation-unknown` |
 | `limits.format.family` | `ipv4`, `ipv6` | closed | (does not occur) |
 | `limits.format.netmask` | `forbidden`, `allowed`, `required` | closed | (does not occur) |

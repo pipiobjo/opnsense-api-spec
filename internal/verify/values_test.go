@@ -105,11 +105,18 @@ type fakeInstance struct {
 	rejectOnly string            // a set of this field fails with a cross-field validation
 	needOnSet  string            // a set without this field is refused
 	setSent    []map[string]string
-	needZone   bool                      // hosts must refer to an existing zone
-	lockable   bool                      // entries have lock=1 by default and refuse deletion while locked
-	zones      map[string]string         // uuid -> name
-	sends      map[string]string         // what the data says goes with every set
-	requires   map[string][]ir.Condition // by operation (add, del)
+	needZone   bool              // hosts must refer to an existing zone
+	lockable   bool              // entries have lock=1 by default and refuse deletion while locked
+	zones      map[string]string // uuid -> name
+	// zoneDel: what deleting a zone a host names does: "" deletes the zone
+	// and leaves the host naming it; refused, deleted (the host too), cleared
+	// (the host no longer names it). inUse: what the data says of it
+	zoneDel  string
+	inUse    *ir.InUse
+	zoneN    int
+	readGone int                       // gets of a zone that is gone
+	sends    map[string]string         // what the data says goes with every set
+	requires map[string][]ir.Condition // by operation (add, del)
 	// a settings model with the fields enabled and ifaces: a delete needs the
 	// first to be 1, an entry an interface the second names
 	general               map[string]string
@@ -254,10 +261,45 @@ func (f *fakeInstance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			reply(map[string]any{"result": "failed", "validations": map[string]any{"zone.name": "required"}})
 			return
 		}
-		f.zones["z1"] = name
-		reply(map[string]any{"result": "saved", "uuid": "z1"})
+		f.zoneN++
+		id := fmt.Sprintf("z%d", f.zoneN)
+		f.zones[id] = name
+		reply(map[string]any{"result": "saved", "uuid": id})
+	case p == "/api/x/zones/searchZone":
+		var rows []any
+		for id, name := range f.zones {
+			rows = append(rows, map[string]any{"uuid": id, "name": name})
+		}
+		reply(map[string]any{"rows": rows, "total": len(rows), "rowCount": len(rows), "current": 1})
+	case strings.HasPrefix(p, "/api/x/zones/getZone/"):
+		if name, ok := f.zones[strings.TrimPrefix(p, "/api/x/zones/getZone/")]; ok {
+			reply(map[string]any{"zone": map[string]any{"name": name}})
+		} else {
+			f.readGone++
+			reply([]any{})
+		}
 	case strings.HasPrefix(p, "/api/x/zones/delZone/"):
-		delete(f.zones, strings.TrimPrefix(p, "/api/x/zones/delZone/"))
+		id := strings.TrimPrefix(p, "/api/x/zones/delZone/")
+		if _, ok := f.zones[id]; !ok {
+			reply(map[string]any{"result": "not found"})
+			return
+		}
+		for hid, e := range f.entries {
+			if e["zone"] != id {
+				continue
+			}
+			switch f.zoneDel {
+			case "refused":
+				w.WriteHeader(http.StatusInternalServerError)
+				reply(map[string]any{"errorMessage": "x - " + hid, "errorTitle": "Item zones.zone {" + f.zones[id] + "} in use by:"})
+				return
+			case "deleted":
+				delete(f.entries, hid)
+			case "cleared":
+				e["zone"] = ""
+			}
+		}
+		delete(f.zones, id)
 		reply(map[string]any{"result": "deleted"})
 	case p == "/api/x/settings/searchHost":
 		var rows []any
@@ -288,7 +330,12 @@ func (f *fakeInstance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		reply(map[string]any{"result": "saved", "uuid": "u1"})
 	case strings.HasPrefix(p, "/api/x/settings/getHost/"):
-		reply(map[string]any{"host": f.read(f.entries[strings.TrimPrefix(p, "/api/x/settings/getHost/")])})
+		e, ok := f.entries[strings.TrimPrefix(p, "/api/x/settings/getHost/")]
+		if !ok {
+			reply([]any{}) // as OPNsense answers an unknown uuid
+			return
+		}
+		reply(map[string]any{"host": f.read(e)})
 	case strings.HasPrefix(p, "/api/x/settings/setHost/") && f.setError:
 		w.WriteHeader(http.StatusInternalServerError)
 		reply(map[string]any{"errorMessage": "missing CA key", "errorTitle": "Certificate error"})
@@ -363,7 +410,9 @@ func hostCycle(t *testing.T, f *fakeInstance) *Result {
 	zep := func(action string, kind ir.Kind) *ir.Endpoint {
 		return &ir.Endpoint{Path: "/api/x/zones/" + action, Kind: kind, Wrapper: "zone", ModelPath: "zones.zone"}
 	}
-	zones := &family{get: zep("getZone", ir.KindItemGet), add: zep("addZone", ir.KindItemAdd), del: zep("delZone", ir.KindItemDel),
+	zdel := zep("delZone", ir.KindItemDel)
+	zdel.InUse = f.inUse
+	zones := &family{get: zep("getZone", ir.KindItemGet), add: zep("addZone", ir.KindItemAdd), del: zdel, search: zep("searchZone", ir.KindItemSearch),
 		entry: &model.Node{Kind: model.KindArray, Children: []*model.Node{{Name: "name", Kind: model.KindField, Type: "TextField", BaseType: "TextField"}}}}
 	if f.lockable {
 		entry.Children = append(entry.Children, &model.Node{Name: "lock", Kind: model.KindField, Type: "BooleanField", BaseType: "BooleanField"})
@@ -396,7 +445,8 @@ func TestWriteCycleGeneratesValues(t *testing.T) {
 	}
 	// hostname and iface are not marked Required in the model: a note,
 	// which must not fail the check. The instance has no zone and offers none
-	if len(r.Findings) != 0 || len(r.Notes) != 2 || !strings.Contains(r.Notes[0], "hostname, iface") || !strings.Contains(r.Notes[1], "zone: no entry") {
+	if len(r.Findings) != 0 || len(r.Notes) != 3 || !strings.Contains(r.Notes[0], "hostname, iface") || !strings.Contains(r.Notes[1], "zone: no entry") ||
+		r.Notes[2] != "deleting an entry of zones.zone that zone names: not tested (the entry added does not keep it)" {
 		t.Errorf("findings %v, notes %v", r.Findings, r.Notes)
 	}
 }

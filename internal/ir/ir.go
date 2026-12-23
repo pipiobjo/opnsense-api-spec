@@ -22,7 +22,7 @@ import (
 // v<GeneratorVersion> (tools/ci/publish.sh).
 const (
 	GeneratorName    = "opnsense-api-spec"
-	GeneratorVersion = "0.40.0"
+	GeneratorVersion = "0.41.0"
 )
 
 // Source says how an endpoint description was derived.
@@ -140,10 +140,13 @@ type Endpoint struct {
 	Once    []string `json:"once,omitempty"`
 	// Answer: how a write says that it stored when it does not answer
 	// {"result": "saved"}
-	Answer     *controller.Answer `json:"answer,omitempty"`
-	DeclaredIn string             `json:"declared_in"`
-	reads      []string           // what the action reads from the request itself (requests.go)
-	Gaps       []gap.Gap          `json:"gaps,omitempty"`
+	Answer *controller.Answer `json:"answer,omitempty"`
+	// InUse: for a delete, what becomes of the entries that refer to the
+	// deleted one (inuse.go)
+	InUse      *InUse    `json:"in_use,omitempty"`
+	DeclaredIn string    `json:"declared_in"`
+	reads      []string  // what the action reads from the request itself (requests.go)
+	Gaps       []gap.Gap `json:"gaps,omitempty"`
 }
 
 // CorePackage is the package name of the OPNsense core, which every
@@ -644,6 +647,9 @@ func classify(e *Endpoint, c *controller.Controller, a *controller.Action, mdl *
 		e.Map, e.MapField = bc.Map, bc.MapField
 		e.IDField, e.Needs, e.Replaces = bc.IDField, bc.Needs, bc.Replaces
 		e.Takes, e.Returns, e.Once = bc.Takes, bc.Returns, bc.Once
+		if bc.Func == "delBase" && !bc.Legacy {
+			e.InUse = inUse(c, a)
+		}
 		markStored(mdl, bc)
 		if e.Map && e.MapField == "" {
 			markPlain(mdl, bc.Path)

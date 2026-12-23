@@ -164,6 +164,9 @@ type writer struct {
 	probes    []*Result // field-probe results of the cycles
 	models    map[string]*model.Model
 	modelGets map[string]*ir.Endpoint // model class -> the get of the whole model
+	// gone: prerequisites a check deleted already (inuse.go); their cleanup
+	// does not delete them again
+	gone map[string]bool
 }
 
 // modelGaps: the gaps of the model class (nil if unknown).
@@ -471,9 +474,11 @@ func (w *writer) create(f *family, extra *need, depth int) (string, string, func
 	}
 	cleanup := func() []string {
 		var fs []string
-		now, _ := getEntry(w.c, f.get, a.uuid)
-		if d := w.remove(f, a.uuid, now, false); d.err != nil || d.code != 200 {
-			fs = append(fs, fmt.Sprintf("deleting prerequisite %s/%s: HTTP %d %s", f.del.Path, a.uuid, d.code, trunc(d.raw)))
+		if !w.gone[a.uuid] {
+			now, _ := getEntry(w.c, f.get, a.uuid)
+			if d := w.remove(f, a.uuid, now, false); d.err != nil || d.code != 200 {
+				fs = append(fs, fmt.Sprintf("deleting prerequisite %s/%s: HTTP %d %s", f.del.Path, a.uuid, d.code, trunc(d.raw)))
+			}
 		}
 		for _, cl := range a.cleanups {
 			fs = append(fs, cl()...)
@@ -613,6 +618,10 @@ func (w *writer) cycle(f *family) *Result {
 	default:
 		c.schema(f.del, "POST", f.del.Path+"/{uuid}", v)
 		r.Steps = append(r.Steps, "del")
+	}
+	// deleting an entry another one names: refused, or what becomes of it
+	if slices.Contains(r.Steps, "del") {
+		w.inUseStep(f, a, r)
 	}
 	for _, cl := range a.cleanups {
 		r.Findings = append(r.Findings, cl()...)

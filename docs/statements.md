@@ -34,6 +34,7 @@ reason why it has none.
 | `operation.transformed` | fields stored in another form than sent | `write-cycle` | do not compare them on read-back |
 | `operation.adds` | keys of an answer that are no fields | `shape` | leave them out of the object |
 | `operation.answer` | how the endpoint says that it stored | `write-cycle` | judge the answer by it, else by saved and deleted |
+| `operation.in_use` | what a delete does with the entries that refer to the deleted one: refuses while one does, or deletes or changes those of the lists named first | `write-cycle` | say before a deletion which entries it deletes or changes with it; on a refusal show the firewall's message, which names the referring entries; replace a referred-to entry by creating the new one first |
 | `operation.key` | entries are named by this field, not by a UUID | `write-cycle` | put its value into the path, percent-encoded; never send the field; no add, no delete |
 | `operation.map` | one object for the whole list | `write-cycle` | read the list first: an unknown key answers saved and is lost |
 | `operation.map_field` | each key of the map holds this field's value | `write-cycle` | send the values by key |

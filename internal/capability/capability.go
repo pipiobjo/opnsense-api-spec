@@ -216,6 +216,9 @@ type Operation struct {
 	Adds        []string          `json:"adds,omitempty"`        // an item get answers with these keys too, not stored
 	// Answer: how the endpoint says that it stored the values, when it is
 	// not {"result": "saved"}
+	// InUse: for a delete, what becomes of the entries that refer to the
+	// deleted one (ir.InUse)
+	InUse  *ir.InUse          `json:"in_use,omitempty"`
 	Answer *controller.Answer `json:"answer,omitempty"`
 	Source string             `json:"source"`
 	Gaps   []string           `json:"gaps,omitempty"`
@@ -709,7 +712,7 @@ func better(a, b *ir.Endpoint) bool {
 
 func operation(e *ir.Endpoint) *Operation {
 	o := &Operation{Path: e.Path, Methods: e.Methods, Params: params(e), Wrapper: e.Wrapper, Outer: e.Outer, Key: e.Key, Map: e.Map, MapField: e.MapField,
-		Forced: e.Forced, Computed: e.Computed, MayCompute: e.MayCompute, Sends: e.Sends, Transformed: e.Transformed, Adds: e.Adds, Answer: e.Answer,
+		Forced: e.Forced, Computed: e.Computed, MayCompute: e.MayCompute, Sends: e.Sends, Transformed: e.Transformed, Adds: e.Adds, Answer: e.Answer, InUse: e.InUse,
 		Source: string(e.Source), Gaps: gapCodes(e.Gaps),
 		Section: e.Section,
 		IDField: e.IDField, Requires: e.Requires, Joins: e.Joins, Needs: e.Needs, Takes: e.Takes, Returns: e.Returns, Once: e.Once}

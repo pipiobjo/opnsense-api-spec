@@ -25,6 +25,7 @@
   {"key":"operation.transformed","says":"fields stored in another form than sent","check":"write-cycle","consumer":"do not compare them on read-back"},
   {"key":"operation.adds","says":"keys of an answer that are no fields","check":"shape","consumer":"leave them out of the object"},
   {"key":"operation.answer","says":"how the endpoint says that it stored","check":"write-cycle","consumer":"judge the answer by it, else by saved and deleted"},
+  {"key":"operation.in_use","says":"what a delete does with the entries that refer to the deleted one: refuses while one does, or deletes or changes those of the lists named first","check":"write-cycle","consumer":"say before a deletion which entries it deletes or changes with it; on a refusal show the firewall's message, which names the referring entries; replace a referred-to entry by creating the new one first"},
   {"key":"operation.key","says":"entries are named by this field, not by a UUID","check":"write-cycle","consumer":"put its value into the path, percent-encoded; never send the field; no add, no delete"},
   {"key":"operation.map","says":"one object for the whole list","check":"write-cycle","consumer":"read the list first: an unknown key answers saved and is lost"},
   {"key":"operation.map_field","says":"each key of the map holds this field's value","check":"write-cycle","consumer":"send the values by key"},
