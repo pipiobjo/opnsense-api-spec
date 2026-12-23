@@ -59,6 +59,18 @@ is "release: what update recorded" 26.7.11 "$(TARGET= vm_version 26.7)"
 is "release: TARGET first" 26.7.5 "$(TARGET=26.7.5 vm_version 26.7)"
 is "release: another series ignores the record" 26.1 "$(TARGET= vm_version 26.1)"
 
+# install_plugin: a second attempt when the first ends without the
+# package; named in the output, and a failure after two attempts says so
+eval "$(sed -n '/^install_plugin() {/,/^}/p' "$HERE/../testvm.sh")"
+attempt() { # attempt RESULTS... : install_plugin_wait answers the next result each call
+  local -a r=("$@"); local n=0
+  install_plugin_wait() { n=$((n + 1)); return "${r[$((n - 1))]}"; }
+  install_plugin os-x 2>&1; echo "calls $n"
+}
+is "install: first attempt" "plugin os-x: 0 s|calls 1" "$(attempt 0 | tr "\n" "|" | sed "s/|$//")"
+is "install: second attempt named" "plugin os-x: second attempt|plugin os-x: installed on the second attempt|plugin os-x: 0 s|calls 2" "$(attempt 1 0 | tr "\n" "|" | sed "s/|$//")"
+is "install: two failures" "plugin os-x: second attempt|plugin os-x: failed after 0 s, two attempts|calls 2" "$(attempt 1 1 | tr "\n" "|" | sed "s/|$//")"
+
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails failed"; exit 1; fi
 echo "all passed"

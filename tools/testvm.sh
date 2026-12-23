@@ -307,7 +307,15 @@ fw_wait_idle() {
 
 install_plugin() {
   local p="$1" t0=$SECONDS
-  install_plugin_wait "$p" || { echo "plugin $p: failed after $((SECONDS - t0)) s"; return 1; }
+  # a firmware job can end without installing and without an error (CI,
+  # 2026-12-23: os-shadowsocks stopped after "Checking integrity", the
+  # same plugin installed in every other run): one second attempt, named
+  # in the output so a plugin that needs it every time is seen
+  if ! install_plugin_wait "$p"; then
+    echo "plugin $p: second attempt" >&2
+    install_plugin_wait "$p" || { echo "plugin $p: failed after $((SECONDS - t0)) s, two attempts"; return 1; }
+    echo "plugin $p: installed on the second attempt"
+  fi
   # one line per plugin: tools/parallel.sh balances its groups by it
   echo "plugin $p: $((SECONDS - t0)) s"
 }
