@@ -161,6 +161,28 @@ func chainItems(chain string) string {
 	return strings.Join(parts, ".")
 }
 
+var (
+	// $this->checkAndThrowValueInUse((string)$node->refid, false, false, ['cert', 'system.user']);
+	valueInUseRe = regexp.MustCompile(`\$this\s*->\s*checkAndThrowValueInUse\s*\(`)
+	delBaseRe    = regexp.MustCompile(`\$this\s*->\s*delBase\s*\(`)
+)
+
+// refusesInUse reads a delete action's code (fbody) for the base class's
+// checkAndThrowValueInUse, called by the action itself before its delBase:
+// Trust's certificates and, from 26.7, authorities, with the refid by which
+// their relation fields name them. A check by another key does not count:
+// the firewall alias's whereUsed searches by the alias's name, so a rule
+// or a nested alias makes the delete refuse, while a relation field that
+// names the alias by its uuid does not (dnsmasq's ipset, ndpproxy's alias
+// and nginx's trusted proxies: deleted, the reference left; contract test
+// 2026-12-24 on 25.7.11, 26.1.11, 26.7.11). Such checks and other throws
+// before delBase (a VLAN still in a QinQ interface, a cron job the system
+// registered) are what the action's gap custom-logic stands for.
+func refusesInUse(fbody string) bool {
+	loc := delBaseRe.FindStringIndex(fbody)
+	return loc != nil && valueInUseRe.MatchString(fbody[:loc[0]])
+}
+
 // What a class's delBase checks before it deletes: checkAndThrowValueInUse
 // always refuses an entry in use; checkAndThrowSafeDelete only where the
 // controller sets $internalModelUseSafeDelete = true (the base class sets

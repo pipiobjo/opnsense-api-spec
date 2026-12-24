@@ -113,6 +113,11 @@ type fakeInstance struct {
 	// (the host no longer names it). inUse: what the data says of it
 	zoneDel  string
 	inUse    *ir.InUse
+	zoneGaps []gap.Gap // the gaps the data gives the zone's delete
+	// byRefid: a host names a zone by its refid, as a certificate field
+	// names a certificate; only a reference by refid makes
+	// the delete refuse (the cycle itself names it by uuid)
+	byRefid bool
 	zoneN    int
 	readGone int                       // gets of a zone that is gone
 	sends    map[string]string         // what the data says goes with every set
@@ -163,6 +168,9 @@ func (f *fakeInstance) template() map[string]any {
 		zone := map[string]any{"": map[string]any{"value": "none", "selected": float64(1)}}
 		for k, v := range f.zones {
 			zone[k] = map[string]any{"value": v, "selected": float64(0)}
+			if f.byRefid {
+				zone["ref-"+k] = map[string]any{"value": v, "selected": float64(0)}
+			}
 		}
 		t["zone"] = zone
 	}
@@ -215,7 +223,8 @@ func (f *fakeInstance) validate(e map[string]string) map[string]any {
 	if f.needPick && !slices.Contains(strings.Split(f.general["ifaces"], ","), e["iface"]) {
 		v["host.iface"] = "Interface is not selected in the general settings."
 	}
-	if _, ok := f.zones[e["zone"]]; f.needZone && !ok {
+	zid := strings.TrimPrefix(e["zone"], "ref-")
+	if _, ok := f.zones[zid]; f.needZone && !ok {
 		v["host.zone"] = "A value is required."
 	}
 	return v
@@ -273,19 +282,27 @@ func (f *fakeInstance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(map[string]any{"rows": rows, "total": len(rows), "rowCount": len(rows), "current": 1})
 	case strings.HasPrefix(p, "/api/x/zones/getZone/"):
 		if name, ok := f.zones[strings.TrimPrefix(p, "/api/x/zones/getZone/")]; ok {
-			reply(map[string]any{"zone": map[string]any{"name": name}})
+			z := map[string]any{"name": name}
+			if f.byRefid {
+				z["refid"] = "ref-" + strings.TrimPrefix(p, "/api/x/zones/getZone/")
+			}
+			reply(map[string]any{"zone": z})
 		} else {
 			f.readGone++
 			reply([]any{})
 		}
 	case strings.HasPrefix(p, "/api/x/zones/delZone/"):
 		id := strings.TrimPrefix(p, "/api/x/zones/delZone/")
+		key := id
+		if f.byRefid {
+			key = "ref-" + id
+		}
 		if _, ok := f.zones[id]; !ok {
 			reply(map[string]any{"result": "not found"})
 			return
 		}
 		for hid, e := range f.entries {
-			if e["zone"] != id {
+			if e["zone"] != key {
 				continue
 			}
 			switch f.zoneDel {
@@ -412,6 +429,10 @@ func hostCycle(t *testing.T, f *fakeInstance) *Result {
 	}
 	zdel := zep("delZone", ir.KindItemDel)
 	zdel.InUse = f.inUse
+	zdel.Gaps = f.zoneGaps
+	if f.byRefid {
+		entry.Children[5].Type = "CertificateField"
+	}
 	zones := &family{get: zep("getZone", ir.KindItemGet), add: zep("addZone", ir.KindItemAdd), del: zdel, search: zep("searchZone", ir.KindItemSearch),
 		entry: &model.Node{Kind: model.KindArray, Children: []*model.Node{{Name: "name", Kind: model.KindField, Type: "TextField", BaseType: "TextField"}}}}
 	if f.lockable {

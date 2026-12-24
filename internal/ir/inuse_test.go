@@ -11,7 +11,7 @@ import (
 )
 
 // TestInUse: a delete through delBase refuses while its controller's
-// delBase does; the lists its own code handles get the controller's model
+// delBase does or its own code checks first; the lists its own code handles get the controller's model
 // where the code names none; a delete that does neither says nothing.
 func TestInUse(t *testing.T) {
 	c := &controller.Controller{ModelClass: `OPNsense\Unbound\Unbound`, DelRefuses: true}
@@ -35,5 +35,9 @@ func TestInUse(t *testing.T) {
 	}
 	if u := inUse(&controller.Controller{}, &controller.Action{}); u != nil {
 		t.Errorf("nothing to say: %+v", u)
+	}
+	// the action's own check refuses, whether or not delBase does
+	if u := inUse(&controller.Controller{}, &controller.Action{RefusesInUse: true}); u == nil || !u.Refused {
+		t.Errorf("own check: %+v", u)
 	}
 }

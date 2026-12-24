@@ -195,8 +195,12 @@ func relatedRun(t *testing.T, fault string) (cycle, probe *Result, f *relatedIns
 			if l.name == "Zone" && a.do == "set" {
 				continue
 			}
-			eps = append(eps, &ir.Endpoint{Path: "/api/x/settings/" + a.do + l.name, Module: "x", Controller: "settings", Package: "p",
-				Kind: a.kind, Source: ir.SourceBaseCall, Wrapper: l.wrap, Model: "M", ModelPath: l.path})
+			ep := &ir.Endpoint{Path: "/api/x/settings/" + a.do + l.name, Module: "x", Controller: "settings", Package: "p",
+				Kind: a.kind, Source: ir.SourceBaseCall, Wrapper: l.wrap, Model: "M", ModelPath: l.path}
+			if l.name == "Zone" && a.do == "del" {
+				ep.InUse = &ir.InUse{Refused: true} // the instance refuses a zone an item names
+			}
+			eps = append(eps, ep)
 		}
 	}
 	for _, r := range writeCycles(c, &ir.Release{Endpoints: eps}, map[string]*model.Model{"M": mdl}, map[string]bool{"p": true}) {

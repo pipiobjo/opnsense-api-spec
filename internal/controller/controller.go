@@ -142,6 +142,9 @@ type Action struct {
 	// Referrers: what a delete action does with the entries that refer to the
 	// deleted one, where its own code handles them (referrers.go)
 	Referrers []Referrer `json:"referrers,omitempty"`
+	// RefusesInUse: a delete action whose own code refuses, before its
+	// delBase, an entry something else names (referrers.go)
+	RefusesInUse bool `json:"refuses_in_use,omitempty"`
 	// setsUUID: the action's own code puts a uuid into its answer
 	setsUUID bool
 	// At: the path, when the action is one of another controller; Moved: that
@@ -400,6 +403,7 @@ func ParseFile(src, relFile string) []*Class {
 			a.read(fbody)
 			if strings.HasPrefix(strings.ToLower(name), "del") {
 				a.Referrers = referrers(fbody, header.Qualify)
+				a.RefusesInUse = refusesInUse(fbody)
 			}
 			code[strings.ToLower(name)] = fbody
 			if m := addsBySetRe.FindStringSubmatch(fbody); m != nil {

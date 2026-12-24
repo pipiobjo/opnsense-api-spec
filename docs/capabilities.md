@@ -451,28 +451,45 @@ differently from the request, not how. A consumer that reads back after
 writing should expect differences there and report them as such.
 
 A `del` has `in_use` when it is known what the delete does with the
-entries that refer to the deleted one through a relation field.
-`refused`: while such an entry exists, the firewall deletes nothing and
-answers HTTP 500 with `errorTitle` "Item <list> {<name>} in use by:" and
-an `errorMessage` that names the referring entries (the base class's
-`delBase` checks before it deletes when the controller switches the
-check on with `$internalModelUseSafeDelete = true`; both are read from
-the code for each release, so a controller without the switch has no
-`refused`).
+entries that refer to the deleted one.
+`refused`: while anything else in the configuration names the entry,
+the firewall deletes nothing and answers HTTP 500 with an
+`errorMessage` that names what does (the `errorTitle` differs: "Item
+<list> {<name>} in use by:", "CA in use"). The check is either the
+base class's `delBase`, where the controller switches it on with
+`$internalModelUseSafeDelete = true`, or `checkAndThrowValueInUse`
+called by the delete action before `delBase` (Trust certificates and,
+from 26.7, authorities, by the refid their fields name them by). Both
+are read from the code of each release, and both search the whole
+configuration for that key, so an entry the data does not describe as
+a reference makes the delete refuse too. Checks by another key are not
+`refused`: the firewall alias's delete looks for its name, so a rule or
+another alias that names it makes the delete refuse, while a relation
+field that names it by its uuid (dnsmasq, ndpproxy, nginx) does not;
+such deletes have the gap `custom-logic`.
 `referrers`: lists whose referring entries the delete's own code handles
 before that check, each with the model, the list, the field that names
 the deleted entry and the `effect`: `deleted` (the referring entries are
 deleted with it: Unbound deletes a host's aliases, IPsec a connection's
 locals, remotes and children) or `cleared` (the deleted entry is removed
 from their field: WireGuard removes a client from the servers' peers).
-Without `in_use` the delete's code does neither in a form the generator
-reads; a consumer then knows nothing about it. A consumer that replaces
-an entry other entries refer to creates the new one first, moves the
-references, and deletes the old one; it says before a deletion which
-entries it deletes or changes with it. The contract test deletes an
-entry another one names and compares what happens with `in_use`; a get
-shows only the entries there are, so `cleared` also covers a reference
-that is left behind but no longer shown.
+A delete without `in_use` checks nothing and handles nothing in a form
+the generator reads: it deletes the entry, and an entry naming it keeps
+the reference, which a get no longer shows. Where the delete has the
+gap `custom-logic`, its own code runs around `delBase` and may refuse
+in cases the data does not name (a VLAN used by a QinQ interface, a
+user the system needs). Data built by a generator before 0.41.0 has
+no `in_use` at all; the data says which generator built it. A consumer
+that replaces an entry other entries refer to creates the new one
+first, moves the references, and deletes the old one; it says before a
+deletion which entries it deletes or changes with it. The contract test
+deletes an entry another one names and compares what happens with
+`in_use`: a refusal or a deletion the data does not state fails the
+test, unless the delete has the gap `custom-logic`; the checks are
+counted in the report (confirmed, undeclared, explained, silent, not
+tested, mismatch). A get shows only the entries there are, so
+`cleared` also covers a reference that is left behind but no longer
+shown.
 
 Endpoints that are not resource operations (service actions such as
 `reconfigure`, custom actions, a second endpoint of the same kind) are in

@@ -9,9 +9,11 @@ package mutation
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -40,6 +42,30 @@ var mutants = []mutant{
 	{"a delete is said to refuse although delBase does not check", "internal/controller/controller.go",
 		"ctl.DelRefuses = check == checkAlways || check == checkSafeDelete && safe", "ctl.DelRefuses = safe && check != \"\"",
 		"./internal/controller", "^TestDelRefuses$"},
+	{"a delete action's own check for an entry in use is not read", "internal/controller/referrers.go",
+		"return loc != nil && valueInUseRe.MatchString(fbody[:loc[0]])", "return false && loc != nil",
+		"./internal/controller", "^TestRefusesInUse$"},
+	{"a check by name counts as a refusal", "internal/controller/referrers.go",
+		"return loc != nil && valueInUseRe.MatchString(fbody[:loc[0]])", "return loc != nil && regexp.MustCompile(`checkAndThrowValueInUse|whereUsed|isUsed`).MatchString(fbody[:loc[0]])",
+		"./internal/controller", "^TestRefusesInUse$"},
+	{"a check after delBase counts as a refusal", "internal/controller/referrers.go",
+		"valueInUseRe.MatchString(fbody[:loc[0]])", "valueInUseRe.MatchString(fbody)",
+		"./internal/controller", "^TestRefusesInUseNeedsItsShape$"},
+	{"a delete action's own refusal is lost in the data", "internal/ir/inuse.go",
+		"u := &InUse{Refused: c.DelRefuses || a.RefusesInUse}", "u := &InUse{Refused: c.DelRefuses}",
+		"./internal/ir", "^TestInUse$"},
+	{"a refusal or deletion the data does not state is a note", "internal/verify/inuse.go",
+		"\tcase want == \"\" && loud:\n", "\tcase false:\n",
+		"./internal/verify", "^TestInUse$"},
+	{"the gap custom-logic is not read when the data does not state a refusal", "internal/verify/inuse.go",
+		"\tcase want == \"\" && loud && gap.Has(to.del.Gaps, gap.CustomLogic):\n", "\tcase false:\n",
+		"./internal/verify", "^TestInUse$"},
+	{"a certificate is named by its uuid in the deletion check", "internal/verify/inuse.go",
+		"\t\t\tkey = wireString(e[\"refid\"])\n", "\t\t\t_ = e\n",
+		"./internal/verify", "^TestInUse$"},
+	{"the deletion checks are not counted in the summary", "internal/verify/probe.go",
+		"\t\t\ts.InUse[k] += n\n", "\t\t\t_, _ = k, n\n",
+		"./internal/verify", "^TestInUseCounted$"},
 	{"a referring list of the own model has no model", "internal/ir/inuse.go",
 		"\t\t\tr.Model = c.ModelClass\n", "\t\t\tr.Model = \"\"\n",
 		"./internal/ir", "^TestInUse$"},
@@ -633,6 +659,20 @@ func TestMutantsAreKilled(t *testing.T) {
 	gobin := filepath.Join(os.Getenv("GOROOT"), "bin", "go")
 	if _, err := os.Stat(gobin); err != nil {
 		gobin = "go"
+	}
+	// the guarding tests must pass without a mutant first: a test that is
+	// already red would count every mutant as killed
+	byPkg := map[string][]string{}
+	for _, m := range mutants {
+		byPkg[m.pkg] = append(byPkg[m.pkg], m.test)
+	}
+	for _, pkg := range slices.Sorted(maps.Keys(byPkg)) {
+		cmd := exec.Command(gobin, "test", "-count=1", "-run", "("+strings.Join(slices.Compact(slices.Sorted(slices.Values(byPkg[pkg]))), "|")+")", pkg)
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), "GOFLAGS=")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("the guarding tests of %s fail without a mutant; fix them first:\n%s", pkg, out)
+		}
 	}
 	for _, m := range mutants {
 		t.Run(m.name, func(t *testing.T) {

@@ -25,6 +25,20 @@ const (
 	inUseKept    = "kept" // deleted, and the referring entry still names it
 )
 
+// How one check of a delete compared with the data (Result.InUse, counted by
+// Summarize): as the data says; a refusal or a deletion the data does not
+// state (a finding), or does not state where the delete carries the gap
+// custom-logic (its own code runs around the helper); a cleared or kept
+// reference the data does not state; not tested; otherwise than said.
+const (
+	InUseConfirmed  = "confirmed"
+	InUseUndeclared = "undeclared"
+	InUseExplained  = "explained"
+	InUseSilent     = "silent"
+	InUseNotTested  = "not-tested"
+	InUseMismatch   = "mismatch"
+)
+
 // inUseStep runs the check for each relation field of f's entries; a is the
 // add of the cycle, whose values the referring entry takes.
 func (w *writer) inUseStep(f *family, a *added, r *Result) {
@@ -37,7 +51,13 @@ func (w *writer) inUseStep(f *family, a *added, r *Result) {
 		if named == nil {
 			continue
 		}
-		note, findings := w.inUse(f, a.body, pf)
+		note, findings, outcome := w.inUse(f, a.body, pf)
+		if outcome != "" {
+			if r.InUse == nil {
+				r.InUse = map[string]int{}
+			}
+			r.InUse[outcome]++
+		}
 		if note != "" {
 			r.Notes = append(r.Notes, note)
 		}
@@ -46,8 +66,9 @@ func (w *writer) inUseStep(f *family, a *added, r *Result) {
 }
 
 // inUse checks one relation field; a note, or a finding when the firewall
-// does otherwise than the data says.
-func (w *writer) inUse(f *family, sample map[string]any, pf probeField) (note string, findings []string) {
+// does otherwise than the data says, and how it compared ("" when the field
+// names no list the check can delete from).
+func (w *writer) inUse(f *family, sample map[string]any, pf probeField) (note string, findings []string, outcome string) {
 	named := naming(pf.node)
 	var to *family
 	for _, rel := range named.Relations {
@@ -57,23 +78,31 @@ func (w *writer) inUse(f *family, sample map[string]any, pf probeField) (note st
 		}
 	}
 	if to == nil {
-		return "", nil
+		return "", nil, ""
 	}
 	what := fmt.Sprintf("deleting an entry of %s that %s names", to.add.ModelPath, pf.path)
 	id, _, cleanup := w.prerequisite(named, 1)
 	if id == "" {
-		return what + ": not tested (no entry of it created)", nil
+		return what + ": not tested (no entry of it created)", nil, InUseNotTested
 	}
 	if !w.exists(to, id) {
 		// another relation of the field made it
-		return what + ": not tested (the entry created is of another list)", w.after(cleanup)
+		return what + ": not tested (the entry created is of another list)", w.after(cleanup), InUseNotTested
+	}
+	// the value that names it: the uuid, or a certificate's or an
+	// authority's refid (the firewall offers those by refid)
+	key := id
+	if strings.TrimPrefix(named.Type, `.\`) == "CertificateField" {
+		if e, err := getEntry(w.c, to.get, id); err == nil && wireString(e["refid"]) != "" {
+			key = wireString(e["refid"])
+		}
 	}
 	body := cloneBody(sample)
-	assign(body, pf.path, id)
+	assign(body, pf.path, key)
 	code, v, raw, err := w.c.do("POST", f.add.Path, f.add.Request(wireBody(f.entry, body)))
 	ref, _ := asMap(v)["uuid"].(string)
 	if saved, _ := f.add.Answer.Judge(asMap(v)); err != nil || code != 200 || !saved || ref == "" {
-		return fmt.Sprintf("%s: not tested (an entry naming it was not added: HTTP %d %s)", what, code, trunc(raw)), w.after(cleanup)
+		return fmt.Sprintf("%s: not tested (an entry naming it was not added: HTTP %d %s)", what, code, trunc(raw)), w.after(cleanup), InUseNotTested
 	}
 	if held, _ := getEntry(w.c, f.get, ref); strings.Trim(wireString(lookup(held, pf.path)), ",") == "" {
 		// the other values make the entry drop it (dnsmasq's set_tag of an
@@ -86,7 +115,7 @@ func (w *writer) inUse(f *family, sample map[string]any, pf probeField) (note st
 			}
 			return nil
 		})
-		return what + ": not tested (the entry added does not keep it)", append(fs, w.after(cleanup)...)
+		return what + ": not tested (the entry added does not keep it)", append(fs, w.after(cleanup)...), InUseNotTested
 	}
 	dc, dv, draw, _ := w.c.do("POST", to.del.Path+"/"+id, map[string]any{})
 	aStays, bStays := w.exists(to, id), w.exists(f, ref)
@@ -94,7 +123,7 @@ func (w *writer) inUse(f *family, sample map[string]any, pf probeField) (note st
 	if bStays {
 		now, _ = getEntry(w.c, f.get, ref)
 	}
-	got := inUseOutcome(aStays, bStays, dc, asMap(dv), wireString(lookup(now, pf.path)), id)
+	got := inUseOutcome(aStays, bStays, dc, asMap(dv), wireString(lookup(now, pf.path)), key)
 	if bStays {
 		if d := w.remove(f, ref, now, false); d.err != nil || d.code != 200 {
 			findings = append(findings, fmt.Sprintf("deleting the entry of %s added for this check: HTTP %d %s", f.add.ModelPath, d.code, trunc(d.raw)))
@@ -114,13 +143,21 @@ func (w *writer) inUse(f *family, sample map[string]any, pf probeField) (note st
 	if got == "" {
 		got = fmt.Sprintf("not deleted, HTTP %d %s", dc, trunc(draw))
 	}
+	// a refusal or a deletion the data does not state is what a consumer
+	// cannot plan for; a reference cleared or kept is what happens to any
+	// entry without the check, and the data has no value for it
+	loud := got == inUseRefused || got == controller.ReferrerDeleted
 	switch {
 	case got == want:
-		return fmt.Sprintf("%s: %s, as the data says", what, got), findings
+		return fmt.Sprintf("%s: %s, as the data says", what, got), findings, InUseConfirmed
+	case want == "" && loud && gap.Has(to.del.Gaps, gap.CustomLogic):
+		return fmt.Sprintf("%s: %s; the data does not say, its gap %s does", what, got, gap.CustomLogic), findings, InUseExplained
+	case want == "" && loud:
+		return "", append(findings, fmt.Sprintf("%s: %s; the data does not say", what, got)), InUseUndeclared
 	case want == "":
-		return fmt.Sprintf("%s: %s; the data does not say", what, got), findings
+		return fmt.Sprintf("%s: %s; the data does not say", what, got), findings, InUseSilent
 	}
-	return "", append(findings, fmt.Sprintf("%s: %s, the data says %s", what, got, want))
+	return "", append(findings, fmt.Sprintf("%s: %s, the data says %s", what, got, want)), InUseMismatch
 }
 
 // inUseOutcome: what the delete did, from whether the deleted entry (named)

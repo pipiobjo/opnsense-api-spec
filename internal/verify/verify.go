@@ -39,6 +39,10 @@ type Result struct {
 	// Generated (write-cycle only): fields that needed a generated value
 	// because the server default was rejected.
 	Generated []string `json:"generated,omitempty"`
+	// InUse (write-cycle only): the checks of what a delete does with an
+	// entry naming the deleted one, counted by how they compared with the
+	// data (InUseConfirmed ...)
+	InUse map[string]int `json:"in_use,omitempty"`
 	// diffs (shape checks only): the structured differences behind
 	// Findings, so knownGap decides by kind, never by message text
 	diffs []shapeDiff

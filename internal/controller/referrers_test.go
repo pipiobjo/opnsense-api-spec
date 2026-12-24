@@ -112,3 +112,58 @@ abstract class ApiMutableModelControllerBase extends ApiControllerBase
 		t.Error("refuses although delBase does not check")
 	}
 }
+
+// TestRefusesInUse: delete actions whose own code calls
+// checkAndThrowValueInUse before delBase (OPNsense 26.7.11 unless named):
+// Trust's certificate and authority; the 25.7.11 authority has no check and
+// deletes. The firewall alias (whereUsed by name), category (isUsed) and
+// virtual IPs (whereUsed by address) check by another key than the uuid
+// relation fields name them by, a VLAN's and a cron job's throws are other
+// checks; Unbound's delete of a host override refuses nothing itself.
+func TestRefusesInUse(t *testing.T) {
+	for _, c := range []struct {
+		file, action string
+		want         bool
+	}{
+		{"TrustCertController.php", "del", true},
+		{"TrustCaController.php", "del", true},
+		{"TrustCaController-25.7.php", "del", false},
+		{"FirewallAliasController.php", "delitem", false},
+		{"FirewallCategoryController.php", "delitem", false},
+		{"InterfacesVipSettingsController.php", "delitem", false},
+		{"InterfacesVlanSettingsController.php", "delitem", false},
+		{"CronSettingsController.php", "deljob", false},
+		{"UnboundSettingsController.php", "delhostoverride", false},
+		{"KeaDhcpv4Controller.php", "delsubnet", false},
+	} {
+		b, err := os.ReadFile("testdata/referrers/" + c.file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cls := ParseFile(string(b), c.file)
+		if len(cls) == 0 || cls[0].Actions[c.action] == nil {
+			t.Fatalf("%s: no action %s", c.file, c.action)
+		}
+		if got := cls[0].Actions[c.action].RefusesInUse; got != c.want {
+			t.Errorf("%s %s: refuses in use %v, want %v", c.file, c.action, got, c.want)
+		}
+	}
+}
+
+// TestRefusesInUseNeedsItsShape: a check after delBase, a check by name
+// (whereUsed, isUsed) with or without a throw, a throw alone, or a check
+// without delBase says nothing.
+func TestRefusesInUseNeedsItsShape(t *testing.T) {
+	for name, code := range map[string]string{
+		"after delBase":  `{ $r = $this->delBase('a', $uuid); $this->checkAndThrowValueInUse($x); return $r; }`,
+		"no throw":       `{ $uses = $this->getModel()->whereUsed($n); return $this->delBase('a', $uuid); }`,
+		"by name":        `{ if (!empty($this->getModel()->whereUsed($n))) { throw new UserException('x'); } return $this->delBase('a', $uuid); }`,
+		"throw only":     `{ if ($locked) { throw new UserException('locked'); } return $this->delBase('a', $uuid); }`,
+		"no delBase":     `{ $this->checkAndThrowValueInUse($x); return []; }`,
+		"used after del": `{ $r = $this->delBase('a', $uuid); if ($this->getModel()->isUsed($n)) { throw new UserException('x'); } }`,
+	} {
+		if refusesInUse(code) {
+			t.Errorf("%s: refuses in use", name)
+		}
+	}
+}

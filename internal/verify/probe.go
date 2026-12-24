@@ -1295,12 +1295,18 @@ type ClaimSummary struct {
 	Probes    map[Claim]map[Outcome]int `json:"probes"`
 	Unprobed  map[string]int            `json:"unprobed,omitempty"`
 	NotProbed int                       `json:"not_probed"`
+	// InUse: the checks of what a delete does with an entry naming the
+	// deleted one, by how they compared with the data (Result.InUse)
+	InUse map[string]int `json:"in_use,omitempty"`
 }
 
 // Summarize counts the field-probe results.
 func Summarize(results []*Result) ClaimSummary {
-	s := ClaimSummary{Probes: map[Claim]map[Outcome]int{}, Unprobed: map[string]int{}}
+	s := ClaimSummary{Probes: map[Claim]map[Outcome]int{}, Unprobed: map[string]int{}, InUse: map[string]int{}}
 	for _, r := range results {
+		for k, n := range r.InUse {
+			s.InUse[k] += n
+		}
 		if r.Check != CheckFieldProbe {
 			continue
 		}
@@ -1331,6 +1337,13 @@ func (s ClaimSummary) Lines() []string {
 		out = append(out, fmt.Sprintf("claim %-12s %s", c, strings.Join(parts, ", ")))
 	}
 	out = append(out, fmt.Sprintf("objects not probed: %d", s.NotProbed))
+	if len(s.InUse) > 0 {
+		var parts []string
+		for _, k := range slices.Sorted(maps.Keys(s.InUse)) {
+			parts = append(parts, fmt.Sprintf("%d %s", s.InUse[k], k))
+		}
+		out = append(out, "deletes of an entry in use: "+strings.Join(parts, ", "))
+	}
 	if len(s.Unprobed) > 0 {
 		var parts []string
 		for _, k := range slices.Sorted(maps.Keys(s.Unprobed)) {
