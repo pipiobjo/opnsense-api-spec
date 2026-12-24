@@ -5,12 +5,16 @@
 // (ir.InUse): for each relation field of a list, an entry of the list it
 // names is created, an entry of this list naming it is added, and the named
 // entry is deleted. The firewall refuses, deletes the referring entry with
-// it, or removes the reference from it; which, the data says.
+// it, removes the reference from it, or leaves it naming an entry that is
+// gone (what the entry stores tells, writer.stored); which, the data says.
 
 package verify
 
 import (
+	"bytes"
 	"encoding/json"
+	"encoding/xml"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -122,7 +126,16 @@ func (w *writer) inUse(f *family, sample map[string]any, pf probeField) (note st
 	if bStays {
 		now, _ = getEntry(w.c, f.get, ref)
 	}
-	got := inUseOutcome(aStays, bStays, dc, asMap(dv), wireString(lookup(now, pf.path)), key)
+	field, unread := wireString(lookup(now, pf.path)), ""
+	if bStays && !aStays && !slices.Contains(strings.Split(field, ","), key) {
+		// a get shows only the values its field offers: a reference left to
+		// the deleted entry reads as empty there
+		var ok bool
+		if field, ok = w.stored(f, ref, pf.path); !ok {
+			unread = "what the entry of " + f.add.ModelPath + " holds now is neither in the configuration nor in a search row"
+		}
+	}
+	got := inUseOutcome(aStays, bStays, dc, asMap(dv), field, key)
 	if bStays {
 		if d := w.remove(f, ref, now, false); d.err != nil || d.code != 200 {
 			findings = append(findings, fmt.Sprintf("deleting the entry of %s added for this check: HTTP %d %s", f.add.ModelPath, d.code, trunc(d.raw)))
@@ -135,6 +148,9 @@ func (w *writer) inUse(f *family, sample map[string]any, pf probeField) (note st
 		w.gone[id] = true
 	}
 	findings = append(findings, w.after(drop)...)
+	if unread != "" {
+		return fmt.Sprintf("%s: not tested (%s)", what, unread), findings, InUseNotTested
+	}
 	want := to.del.InUse.Handles(f.add.Model, f.add.ModelPath, pf.path)
 	if want == "" && to.del.InUse != nil && to.del.InUse.Refused {
 		want = inUseRefused
@@ -173,10 +189,86 @@ func inUseOutcome(named, referring bool, code int, answer map[string]any, field,
 	case slices.Contains(strings.Split(field, ","), id):
 		return inUseKept
 	}
-	// the referring entry no longer shows it: removed, or (a get shows only
-	// the entries there are) left behind; OPNsense checks only the fields a
-	// write changes, so writing the entry again would not tell
+	// field is what the entry stores (writer.stored), not what a get shows
 	return controller.ReferrerCleared
+}
+
+// configPath: the whole configuration the firewall keeps (config.xml).
+const configPath = "/api/core/backup/download/this"
+
+// stored: what field path of entry ref of f holds. A get shows a field that
+// names entries with the values it offers only, so a reference left to a
+// deleted entry reads as empty there; and OPNsense checks only the fields a
+// write changes, so writing the entry again would not tell either. The
+// configuration keeps an entry as the element with attribute uuid. A model
+// that keeps its entries under their own names (interface assignments:
+// <opt1>) and writes them there only when applied shows them in its search
+// rows. ok is false when neither has the entry.
+func (w *writer) stored(f *family, ref, path string) (string, bool) {
+	if _, _, raw, err := w.c.do("GET", configPath, nil); raw != nil {
+		var nj *NonJSON
+		if err == nil || errors.As(err, &nj) {
+			if v, ok := storedIn(raw, ref, path); ok {
+				return v, true
+			}
+		}
+	}
+	if f.search == nil {
+		return "", false
+	}
+	_, v, _, err := searchAll(w.c, f.search)
+	if err != nil {
+		return "", false
+	}
+	rows, _ := asMap(v)["rows"].([]any)
+	for _, row := range rows {
+		if r := asMap(row); r["uuid"] == ref {
+			if v, ok := r[path]; ok {
+				return wireString(v), true
+			}
+			if v := lookup(r, path); v != nil {
+				return wireString(v), true
+			}
+		}
+	}
+	return "", false
+}
+
+// storedIn: the text of element path (dotted, below the entry) of the entry
+// with attribute uuid in configuration cfg; "" when the entry has no such
+// element. ok is false when the entry is not there.
+func storedIn(cfg []byte, uuid, path string) (string, bool) {
+	d := xml.NewDecoder(bytes.NewReader(cfg))
+	want := strings.Split(path, ".")
+	var below []string // element names from the entry down; in: inside it
+	var val strings.Builder
+	in := false
+	for {
+		tok, err := d.Token()
+		if err != nil {
+			return "", false
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			if in {
+				below = append(below, t.Name.Local)
+				continue
+			}
+			in = slices.ContainsFunc(t.Attr, func(a xml.Attr) bool { return a.Name.Local == "uuid" && a.Value == uuid })
+		case xml.EndElement:
+			if !in {
+				continue
+			}
+			if len(below) == 0 {
+				return strings.TrimSpace(val.String()), true
+			}
+			below = below[:len(below)-1]
+		case xml.CharData:
+			if in && slices.Equal(below, want) {
+				val.Write(t)
+			}
+		}
+	}
 }
 
 // nameIn: an entry of list to that field path of f's entries can name, its

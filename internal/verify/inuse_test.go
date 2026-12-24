@@ -77,6 +77,63 @@ func TestInUse(t *testing.T) {
 	}
 }
 
+// TestInUseReadsStored: the zone is deleted and the host still names it, but
+// a get shows the field empty (it shows only the zones there are, as
+// OPNsense's option fields do). The check reads what the host stores: from
+// the configuration, else, where the configuration keeps the hosts without
+// their uuid (interface assignments), from the search row; a reference left
+// behind is kept, not cleared. Where neither has it, the delete is not
+// tested rather than counted as cleared.
+func TestInUseReadsStored(t *testing.T) {
+	const what = "deleting an entry of zones.zone that zone names: "
+	for _, c := range []struct {
+		name, does                 string
+		configByName, searchNoZone bool
+		note, outcome              string
+	}{
+		{"left behind, in the configuration", "", false, false, inUseKept + "; the data does not say", InUseSilent},
+		{"left behind, in the search row", "", true, false, inUseKept + "; the data does not say", InUseSilent},
+		{"cleared, in the search row", "cleared", true, false, controller.ReferrerCleared + "; the data does not say", InUseSilent},
+		{"left behind, nowhere to read", "", true, true, "not tested (what the entry of hosts.host holds now is neither in the configuration nor in a search row)", InUseNotTested},
+	} {
+		f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN"},
+			needZone: true, zoneDel: c.does, configByName: c.configByName, searchNoZone: c.searchNoZone}
+		r := hostCycle(t, f)
+		if !slices.Contains(r.Notes, what+c.note) || len(r.Findings) > 0 {
+			t.Errorf("%s: notes %q, findings %q", c.name, r.Notes, r.Findings)
+		}
+		if !maps.Equal(r.InUse, map[string]int{c.outcome: 1}) {
+			t.Errorf("%s: counted %v, want 1 %s", c.name, r.InUse, c.outcome)
+		}
+		if len(f.entries) > 0 || len(f.zones) > 0 {
+			t.Errorf("%s: left hosts %v, zones %v", c.name, f.entries, f.zones)
+		}
+	}
+}
+
+// TestStoredIn: the text of a field of the entry with the uuid, nested
+// fields by their dotted path; another entry's field, a uuid only named in
+// text, or a missing entry do not count.
+func TestStoredIn(t *testing.T) {
+	cfg := []byte(`<?xml version="1.0"?>
+<opnsense><monit><service uuid="a"><tests>t1,t2</tests><opts><depends>s9</depends></opts></service>
+<service uuid="b"><tests/></service></monit><revision><description>/api/x/del/c made changes</description></revision></opnsense>`)
+	for _, c := range []struct {
+		uuid, path, want string
+		ok               bool
+	}{
+		{"a", "tests", "t1,t2", true},
+		{"a", "opts.depends", "s9", true},
+		{"a", "depends", "", true},
+		{"b", "tests", "", true},
+		{"c", "tests", "", false},
+	} {
+		if got, ok := storedIn(cfg, c.uuid, c.path); got != c.want || ok != c.ok {
+			t.Errorf("%s %s: %q %v, want %q %v", c.uuid, c.path, got, ok, c.want, c.ok)
+		}
+	}
+}
+
 // TestInUseWithOtherValues: a host may name a zone only on interface opt1
 // (a rule over several fields), and the cycle's host is on lan. The host
 // for the check is added as the sample has it, and the zone written with

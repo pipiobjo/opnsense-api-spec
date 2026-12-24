@@ -140,6 +140,9 @@ type fakeInstance struct {
 	leakGet     bool // get returns the secret
 	searchShows bool // search returns the secret (OPNsense 26.1.8 and later)
 	sortList    bool // the list is read back sorted
+	// the configuration (configPath) keeps the hosts without their uuid, as
+	// OPNsense keeps interface assignments; search rows leave out the zone
+	configByName, searchNoZone bool
 }
 
 // orderedSelect encodes a select map with its members in this order
@@ -343,10 +346,26 @@ func (f *fakeInstance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		delete(f.zones, id)
 		reply(map[string]any{"result": "deleted"})
+	case p == configPath:
+		var b strings.Builder
+		b.WriteString("<?xml version=\"1.0\"?>\n<opnsense><x><hosts>")
+		for id, e := range f.entries {
+			attr := fmt.Sprintf(" uuid=\"%s\"", id)
+			if f.configByName {
+				attr = ""
+			}
+			fmt.Fprintf(&b, "<host%s><hostname>%s</hostname><zone>%s</zone></host>", attr, e["hostname"], e["zone"])
+		}
+		b.WriteString("</hosts></x></opnsense>\n")
+		w.Header().Set("Content-Type", "application/x-download")
+		_, _ = w.Write([]byte(b.String()))
 	case p == "/api/x/settings/searchHost":
 		var rows []any
 		for id, e := range f.entries {
 			row := map[string]any{"uuid": id, "hostname": e["hostname"]}
+			if !f.searchNoZone {
+				row["zone"] = e["zone"]
+			}
 			if f.searchShows {
 				row["secret"] = e["secret"]
 			}
