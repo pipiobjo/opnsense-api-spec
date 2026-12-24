@@ -12,11 +12,13 @@ package verify
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
 	"github.com/pipiobjo/opnsense-api-spec/internal/controller"
 	"github.com/pipiobjo/opnsense-api-spec/internal/gap"
+	"github.com/pipiobjo/opnsense-api-spec/internal/model"
 )
 
 // What a delete did with an entry that refers to the deleted one.
@@ -38,6 +40,9 @@ const (
 	InUseNotTested  = "not-tested"
 	InUseMismatch   = "mismatch"
 )
+
+// maxNamed bounds the entries one check tries to name.
+const maxNamed = 4
 
 // inUseStep runs the check for each relation field of f's entries; a is the
 // add of the cycle, whose values the referring entry takes.
@@ -81,41 +86,35 @@ func (w *writer) inUse(f *family, sample map[string]any, pf probeField) (note st
 		return "", nil, ""
 	}
 	what := fmt.Sprintf("deleting an entry of %s that %s names", to.add.ModelPath, pf.path)
-	id, _, cleanup := w.prerequisite(named, 1)
-	if id == "" {
-		return what + ": not tested (no entry of it created)", nil, InUseNotTested
-	}
-	if !w.exists(to, id) {
-		// another relation of the field made it
-		return what + ": not tested (the entry created is of another list)", w.after(cleanup), InUseNotTested
-	}
-	// the value that names it: the uuid, or a certificate's or an
-	// authority's refid (the firewall offers those by refid)
-	key := id
-	if strings.TrimPrefix(named.Type, `.\`) == "CertificateField" {
-		if e, err := getEntry(w.c, to.get, id); err == nil && wireString(e["refid"]) != "" {
-			key = wireString(e["refid"])
+	// an entry made before, the next one when the entry added for the check
+	// is refused with it (a unique name the entry made before took), and a
+	// new one last; a few at most, each try adds and deletes entries. Where
+	// that names none, the referring entry first (referringFirst)
+	offered := func() []string { return w.templateOffers(f, pf.path) }
+	passed := map[string]bool{}
+	var id, key, ref, why string
+	var drop func() []string // deletes the entry named, if the check made it
+	for range maxNamed {
+		var cleanup func() []string
+		if id, key, cleanup, why = w.nameIn(f, to, named, pf.path, sample, passed, offered); id == "" {
+			findings = append(findings, w.after(cleanup)...)
+			break
 		}
+		if ref, why = w.referring(f, sample, pf.path, key); ref != "" {
+			drop = cleanup
+			break
+		}
+		if cleanup != nil {
+			findings = append(findings, w.after(cleanup)...)
+			break
+		}
+		passed[id] = true
 	}
-	body := cloneBody(sample)
-	assign(body, pf.path, key)
-	code, v, raw, err := w.c.do("POST", f.add.Path, f.add.Request(wireBody(f.entry, body)))
-	ref, _ := asMap(v)["uuid"].(string)
-	if saved, _ := f.add.Answer.Judge(asMap(v)); err != nil || code != 200 || !saved || ref == "" {
-		return fmt.Sprintf("%s: not tested (an entry naming it was not added: HTTP %d %s)", what, code, trunc(raw)), w.after(cleanup), InUseNotTested
-	}
-	if held, _ := getEntry(w.c, f.get, ref); strings.Trim(wireString(lookup(held, pf.path)), ",") == "" {
-		// the other values make the entry drop it (dnsmasq's set_tag of an
-		// option of type "set"): nothing refers to it. Any value is the one
-		// written: some fields show their entries by another key (os-frr's
-		// prefix lists on 26.7 by name)
-		fs := w.after(func() []string {
-			if d := w.remove(f, ref, held, false); d.err != nil || d.code != 200 {
-				return []string{fmt.Sprintf("deleting the entry of %s added for this check: HTTP %d %s", f.add.ModelPath, d.code, trunc(d.raw))}
-			}
-			return nil
-		})
-		return what + ": not tested (the entry added does not keep it)", append(fs, w.after(cleanup)...), InUseNotTested
+	if ref == "" {
+		first := ""
+		if id, key, ref, drop, first = w.referringFirst(f, to, named, pf.path, sample); ref == "" {
+			return fmt.Sprintf("%s: not tested (%s; added first: %s)", what, why, first), append(findings, w.after(drop)...), InUseNotTested
+		}
 	}
 	dc, dv, draw, _ := w.c.do("POST", to.del.Path+"/"+id, map[string]any{})
 	aStays, bStays := w.exists(to, id), w.exists(f, ref)
@@ -135,7 +134,7 @@ func (w *writer) inUse(f *family, sample map[string]any, pf probeField) (note st
 		}
 		w.gone[id] = true
 	}
-	findings = append(findings, w.after(cleanup)...)
+	findings = append(findings, w.after(drop)...)
 	want := to.del.InUse.Handles(f.add.Model, f.add.ModelPath, pf.path)
 	if want == "" && to.del.InUse != nil && to.del.InUse.Refused {
 		want = inUseRefused
@@ -178,6 +177,203 @@ func inUseOutcome(named, referring bool, code int, answer map[string]any, field,
 	// the entries there are) left behind; OPNsense checks only the fields a
 	// write changes, so writing the entry again would not tell
 	return controller.ReferrerCleared
+}
+
+// nameIn: an entry of list to that field path of f's entries can name, its
+// uuid and the key the field names it by, and what deletes it again (nil for
+// one made before). First an entry this run made and has not deleted yet
+// and not passed: a list whose values must be unique (a subnet, an area id, a
+// public key, an address) has none left for another one. Not one the sample
+// of f names in another field: the entry added for the check takes the
+// sample's other values with it. Else a new one. offered: the keys the field
+// offers now. why: the reason when there is none.
+func (w *writer) nameIn(f, to *family, named *model.Node, path string, sample map[string]any, passed map[string]bool, offered func() []string) (id, key string, cleanup func() []string, why string) {
+	inSample := map[string]bool{}
+	for _, p := range probeFields(f.entry, "") {
+		if p.path == path {
+			continue
+		}
+		for _, v := range strings.Split(wireString(lookup(sample, p.path)), ",") {
+			inSample[v] = true
+		}
+	}
+	keys := offered()
+	for _, made := range slices.Backward(w.made[listKey(to.add.Model, to.add.ModelPath)]) {
+		if w.gone[made] || passed[made] || len(keys) == 0 {
+			// without options, nothing tells whether the field can name it
+			continue
+		}
+		if k := w.keyOf(to, made, keys); k != "" && !inSample[k] && !inSample[made] {
+			return made, k, nil, ""
+		}
+	}
+	id, why, cleanup = w.prerequisite(named, 1)
+	if id == "" {
+		return "", "", nil, "no entry of it created: " + why
+	}
+	if !w.exists(to, id) {
+		// another relation of the field made it
+		return "", "", cleanup, "the entry created is of another list"
+	}
+	if key = w.keyOf(to, id, offered()); key == "" {
+		return "", "", cleanup, "the entry created is not offered for " + path
+	}
+	return id, key, cleanup, ""
+}
+
+// templateOffers: the keys field path of a new entry of f offers.
+func (w *writer) templateOffers(f *family, path string) []string {
+	code, v, _, err := w.c.do("GET", f.get.Path, nil)
+	if err != nil || code != 200 {
+		return nil
+	}
+	root := asMap(v)
+	if f.get.Outer != "" {
+		root = asMap(root[f.get.Outer])
+	}
+	return optionKeys(lookup(f.get.Split(asMap(root[f.get.Wrapper])), path))
+}
+
+// keyOf: the key a field offers entry id of list to by, among keys: its uuid,
+// else a value of the entry (a certificate's refid, a category's or a
+// gateway's name); "" when it is not offered. A field that offers nothing
+// (its get shows no options) is given the uuid.
+func (w *writer) keyOf(to *family, id string, keys []string) string {
+	if len(keys) == 0 || slices.Contains(keys, id) {
+		return id
+	}
+	e, err := getEntry(w.c, to.get, id)
+	if err != nil {
+		return ""
+	}
+	for _, k := range slices.Sorted(maps.Keys(e)) {
+		if v := wireString(e[k]); v != "" && slices.Contains(keys, v) {
+			return v
+		}
+	}
+	return ""
+}
+
+// referring adds an entry of f from sample whose field path names key, and
+// returns its uuid; why: the reason when there is none. Where a rule over
+// several fields refuses the value with the sample's others (os-caddy's
+// static key with a TLS SNI matcher), or the entry drops it (dnsmasq's
+// set_tag of an option of type "set"), the entry is added as the sample has
+// it and the field written then (nameFrom).
+func (w *writer) referring(f *family, sample map[string]any, path, key string) (ref, why string) {
+	body := cloneBody(sample)
+	assign(body, path, key)
+	ref, refusal := w.addFrom(f, body)
+	if ref != "" && w.keeps(f, ref, path) {
+		return ref, ""
+	}
+	whyNot := "an entry naming it was not added: " + refusal
+	if ref != "" {
+		whyNot = "the entry added does not keep it"
+		if f.set == nil {
+			return "", whyNot + w.dropAdded(f, ref)
+		}
+	} else {
+		if f.set == nil {
+			return "", whyNot
+		}
+		if ref, refusal = w.addFrom(f, cloneBody(sample)); ref == "" {
+			return "", whyNot + "; nor without it: " + refusal
+		}
+	}
+	if w.nameFrom(f, ref, path, key) {
+		return ref, ""
+	}
+	return "", whyNot + w.dropAdded(f, ref)
+}
+
+// referringFirst: the entry of f added from sample first, then the entry of
+// list to its field path names (nameIn), then the field written (nameFrom).
+// For what the other order cannot: an entry of the same list whose values
+// must be unique takes the sample's (a monit service another one depends
+// on), and a field that offers its entries only for an entry's other values
+// (the gateways of an interface). Results as nameIn, and the entry of f.
+func (w *writer) referringFirst(f, to *family, named *model.Node, path string, sample map[string]any) (id, key, ref string, cleanup func() []string, why string) {
+	if f.set == nil {
+		return "", "", "", nil, "no set to write " + path + " with"
+	}
+	ref, refusal := w.addFrom(f, cloneBody(sample))
+	if ref == "" {
+		return "", "", "", nil, "an entry to name it was not added: " + refusal
+	}
+	offered := func() []string {
+		held, _ := getEntry(w.c, f.get, ref)
+		return optionKeys(lookup(held, path))
+	}
+	passed := map[string]bool{}
+	for range maxNamed {
+		if id, key, cleanup, why = w.nameIn(f, to, named, path, sample, passed, offered); id == "" {
+			return "", "", "", cleanup, why + w.dropAdded(f, ref)
+		}
+		if w.nameFrom(f, ref, path, key) {
+			return id, key, ref, cleanup, ""
+		}
+		if cleanup != nil {
+			break
+		}
+		passed[id] = true
+	}
+	return "", "", "", cleanup, "the entry added does not keep it" + w.dropAdded(f, ref)
+}
+
+// nameFrom writes key into field path of entry ref of f: alone, with the
+// values of other fields the sample gives for the field, else with those the
+// field probes look for (findContext); whether the entry has it then.
+func (w *writer) nameFrom(f *family, ref, path, key string) bool {
+	t := entryTarget(w.c, f.get, f.set, ref, f.entry)
+	try := func(ctx map[string]string) bool {
+		vals := maps.Clone(ctx)
+		if vals == nil {
+			vals = map[string]string{}
+		}
+		vals[path] = key
+		return t.write(vals).saved && w.keeps(f, ref, path)
+	}
+	if try(nil) {
+		return true
+	}
+	for _, c := range t.with[path] {
+		if try(c.Values) {
+			return true
+		}
+	}
+	orig, _ := t.read()
+	var tried []map[string]string
+	ctx, _ := t.findContext(path, key, probeFields(f.entry, ""), orig, &tried)
+	return ctx != nil && w.keeps(f, ref, path)
+}
+
+// addFrom adds an entry of f with body; its uuid, or why not.
+func (w *writer) addFrom(f *family, body map[string]any) (string, string) {
+	code, v, raw, err := w.c.do("POST", f.add.Path, f.add.Request(wireBody(f.entry, body)))
+	id, _ := asMap(v)["uuid"].(string)
+	if saved, _ := f.add.Answer.Judge(asMap(v)); err != nil || code != 200 || !saved || id == "" {
+		return "", fmt.Sprintf("HTTP %d %s", code, trunc(raw))
+	}
+	return id, ""
+}
+
+// keeps: entry id of f names something in field path. Any value: it is the
+// one written (a field may show its entries by another key than the one
+// written, os-frr's prefix lists by name).
+func (w *writer) keeps(f *family, id, path string) bool {
+	held, _ := getEntry(w.c, f.get, id)
+	return strings.Trim(wireString(lookup(held, path)), ",") != ""
+}
+
+// dropAdded deletes entry id of f added for the check; "" or why not, to
+// append to a note.
+func (w *writer) dropAdded(f *family, id string) string {
+	held, _ := getEntry(w.c, f.get, id)
+	if d := w.remove(f, id, held, false); d.err != nil || d.code != 200 {
+		return fmt.Sprintf("; deleting the entry of %s added for this check: HTTP %d %s", f.add.ModelPath, d.code, trunc(d.raw))
+	}
+	return ""
 }
 
 // after runs a prerequisite's cleanup and returns its findings.

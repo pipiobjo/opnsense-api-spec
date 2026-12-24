@@ -5,6 +5,7 @@ package verify
 
 import (
 	"maps"
+	"net/http/httptest"
 	"slices"
 	"testing"
 
@@ -47,7 +48,7 @@ func TestInUse(t *testing.T) {
 		{"refused by refid as said", "refused", refused, nil, true, "refused, as the data says", "", InUseConfirmed},
 	} {
 		f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN"},
-			needZone: true, zoneDel: c.does, inUse: c.says, zoneGaps: c.gaps, byRefid: c.byRefid}
+			needZone: !c.byRefid, zoneDel: c.does, inUse: c.says, zoneGaps: c.gaps, byRefid: c.byRefid}
 		r := hostCycle(t, f)
 		const what = "deleting an entry of zones.zone that zone names: "
 		hasNote := slices.Contains(r.Notes, what+c.note)
@@ -64,9 +65,123 @@ func TestInUse(t *testing.T) {
 		if f.readGone > 0 {
 			t.Errorf("%s: %d gets of a zone that is gone", c.name, f.readGone)
 		}
+		// the add's zone and one more for the field probes: the check names
+		// the second rather than make a third (a list of unique values has
+		// none left for it)
+		if f.zoneN != 2 {
+			t.Errorf("%s: %d zones made, want 2", c.name, f.zoneN)
+		}
 		if len(f.entries) > 0 || len(f.zones) > 0 {
 			t.Errorf("%s: left hosts %v, zones %v", c.name, f.entries, f.zones)
 		}
+	}
+}
+
+// TestInUseWithOtherValues: a host may name a zone only on interface opt1
+// (a rule over several fields), and the cycle's host is on lan. The host
+// for the check is added as the sample has it, and the zone written with
+// the value of iface that lets it: the one the list's sample gives for the
+// field, else the one the field probes find where the data names the rule
+// (model-validation). Without either the delete stays untested.
+func TestInUseWithOtherValues(t *testing.T) {
+	const id = "x/settings#hosts.host"
+	for _, c := range []struct {
+		name       string
+		ruleUnsaid bool
+		sample     *sample
+		outcome    string
+	}{
+		{"the data names the rule", false, nil, InUseConfirmed},
+		{"the sample gives the value", true, &sample{With: []with{{Fields: []string{"zone"}, Values: map[string]string{"iface": "opt1"}}}}, InUseConfirmed},
+		{"neither", true, nil, InUseNotTested},
+	} {
+		samples[id] = c.sample
+		f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN", "opt1": "OPT1"},
+			byRefid: true, zoneOnOpt1: true, ruleUnsaid: c.ruleUnsaid, zoneDel: "refused", inUse: &ir.InUse{Refused: true}}
+		r := hostCycle(t, f)
+		delete(samples, id)
+		if !maps.Equal(r.InUse, map[string]int{c.outcome: 1}) {
+			t.Errorf("%s: notes %q, findings %q, counted %v", c.name, r.Notes, r.Findings, r.InUse)
+		}
+		if len(f.entries) > 0 || len(f.zones) > 0 {
+			t.Errorf("%s: left hosts %v, zones %v", c.name, f.entries, f.zones)
+		}
+	}
+}
+
+// TestInUseNamesAnEntryMadeBefore: the check names the newest entry the run
+// made, and makes one only when there is none: not one the sample names in
+// another field (the host it adds keeps the sample's other values, and an
+// entry deleted under them would make that add fail), and not one passed
+// over (the host was refused with it). The sample naming it in the field
+// itself is no reason: the host names it anyway.
+func TestInUseNamesAnEntryMadeBefore(t *testing.T) {
+	f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN"}, needZone: true}
+	srv := httptest.NewTLSServer(f)
+	defer srv.Close()
+	w, hosts := hostWriter(t, srv, f)
+	zones := w.byList[listKey(`Test\Zones`, "zones.zone")]
+	field := naming(node(hosts.entry, "zone"))
+	z1, _, drop := w.create(zones, nil, 1)
+	if z1 == "" {
+		t.Fatal("no zone made")
+	}
+	defer drop()
+	for _, c := range []struct {
+		name   string
+		sample map[string]any
+		passed map[string]bool
+		reuse  bool
+	}{
+		{"sample names none", map[string]any{}, nil, true},
+		{"sample names it in the field", map[string]any{"zone": z1}, nil, true},
+		{"sample names it in another field", map[string]any{"description": z1}, nil, false},
+		{"passed over", map[string]any{}, map[string]bool{z1: true}, false},
+	} {
+		n := f.zoneN
+		id, key, cleanup, why := w.nameIn(hosts, zones, field, "zone", c.sample, c.passed, func() []string { return w.templateOffers(hosts, "zone") })
+		if c.reuse && (id != z1 || key != z1 || cleanup != nil || f.zoneN != n) {
+			t.Errorf("%s: %q %q %v %q, want the zone made", c.name, id, key, cleanup != nil, why)
+		}
+		if !c.reuse && (id == "" || id == z1 || key != id || cleanup == nil || f.zoneN != n+1) {
+			t.Errorf("%s: %q %q %v %q, want a new zone", c.name, id, key, cleanup != nil, why)
+		}
+		if cleanup != nil {
+			cleanup()
+		}
+	}
+}
+
+// TestInUseNextWhenRefused: the host for the check is refused with the
+// zone made last (for another field: a monit service that took the name the
+// sample gives), and the list has no set to name it afterwards. The check
+// names the zone made before it.
+func TestInUseNextWhenRefused(t *testing.T) {
+	f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN"},
+		needZone: true, refuseZone: "z2", zoneDel: "refused", inUse: &ir.InUse{Refused: true}}
+	srv := httptest.NewTLSServer(f)
+	defer srv.Close()
+	w, hosts := hostWriter(t, srv, f)
+	hosts.set = nil
+	zones := w.byList[listKey(`Test\Zones`, "zones.zone")]
+	var drops []func() []string
+	for range 2 {
+		id, _, drop := w.create(zones, nil, 1)
+		if id == "" {
+			t.Fatal("no zone made")
+		}
+		drops = append(drops, drop)
+	}
+	sample := map[string]any{"hostname": "ct1", "server": "192.0.2.10", "iface": "lan", "zone": "z1"}
+	note, findings, outcome := w.inUse(hosts, sample, probeField{path: "zone", node: node(hosts.entry, "zone")})
+	if outcome != InUseConfirmed || len(findings) > 0 {
+		t.Errorf("note %q, findings %q, outcome %s, zones %v", note, findings, outcome, f.zones)
+	}
+	for _, d := range drops {
+		d()
+	}
+	if len(f.entries) > 0 || len(f.zones) > 0 {
+		t.Errorf("left hosts %v, zones %v", f.entries, f.zones)
 	}
 }
 
@@ -106,5 +221,22 @@ func TestInUseOutcome(t *testing.T) {
 		if got := inUseOutcome(c.named, c.referring, c.code, c.answer, c.field, "z1"); got != c.want {
 			t.Errorf("%+v: %q", c, got)
 		}
+	}
+}
+
+// TestInUseReferringFirst: two zones the instance came with, so the cycle
+// makes none, and a host and a zone must not share a name. A new zone takes
+// the name the host's sample gives (the cycle's host is gone): the host for
+// the check is added first, then the zone, then the zone written into it.
+// The zones the instance came with stay.
+func TestInUseReferringFirst(t *testing.T) {
+	f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{"s1": "system1", "s2": "system2"}, options: map[string]string{"lan": "LAN"},
+		byRefid: true, sharedNames: true, zoneDel: "refused", inUse: &ir.InUse{Refused: true}}
+	r := hostCycle(t, f)
+	if !maps.Equal(r.InUse, map[string]int{InUseConfirmed: 1}) || len(r.Findings) > 0 {
+		t.Errorf("notes %q, findings %q, counted %v", r.Notes, r.Findings, r.InUse)
+	}
+	if len(f.entries) > 0 || !maps.Equal(f.zones, map[string]string{"s1": "system1", "s2": "system2"}) {
+		t.Errorf("left hosts %v, zones %v", f.entries, f.zones)
 	}
 }

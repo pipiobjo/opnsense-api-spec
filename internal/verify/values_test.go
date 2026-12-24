@@ -114,14 +114,22 @@ type fakeInstance struct {
 	zoneDel  string
 	inUse    *ir.InUse
 	zoneGaps []gap.Gap // the gaps the data gives the zone's delete
-	// byRefid: a host names a zone by its refid, as a certificate field
-	// names a certificate; only a reference by refid makes
-	// the delete refuse (the cycle itself names it by uuid)
+	// byRefid: a host may name a zone, by its refid only, as a certificate
+	// field names a certificate (the field is optional then)
 	byRefid bool
-	zoneN    int
-	readGone int                       // gets of a zone that is gone
-	sends    map[string]string         // what the data says goes with every set
-	requires map[string][]ir.Condition // by operation (add, del)
+	// zoneOnOpt1: a host may name a zone only on interface opt1 (a rule over
+	// several fields: iface carries model-validation, unless ruleUnsaid)
+	zoneOnOpt1, ruleUnsaid bool
+	// refuseZone: a host naming this zone is refused for another field (the
+	// zone took a name that must be unique)
+	refuseZone string
+	// sharedNames: a host and a zone must not have the same name (as a monit
+	// service and the one it depends on, of the same list)
+	sharedNames bool
+	zoneN       int
+	readGone    int                       // gets of a zone that is gone
+	sends       map[string]string         // what the data says goes with every set
+	requires    map[string][]ir.Condition // by operation (add, del)
 	// a settings model with the fields enabled and ifaces: a delete needs the
 	// first to be 1, an entry an interface the second names
 	general               map[string]string
@@ -164,13 +172,14 @@ func (f *fakeInstance) template() map[string]any {
 	if f.lockable {
 		t["lock"] = "1"
 	}
-	if f.needZone {
+	if f.needZone || f.byRefid {
 		zone := map[string]any{"": map[string]any{"value": "none", "selected": float64(1)}}
 		for k, v := range f.zones {
-			zone[k] = map[string]any{"value": v, "selected": float64(0)}
 			if f.byRefid {
-				zone["ref-"+k] = map[string]any{"value": v, "selected": float64(0)}
+				// offered by refid only, as a certificate field; a uuid is taken too
+				k = "ref-" + k
 			}
+			zone[k] = map[string]any{"value": v, "selected": float64(0)}
 		}
 		t["zone"] = zone
 	}
@@ -227,6 +236,18 @@ func (f *fakeInstance) validate(e map[string]string) map[string]any {
 	if _, ok := f.zones[zid]; f.needZone && !ok {
 		v["host.zone"] = "A value is required."
 	}
+	if f.byRefid && e["zone"] != "" && (zid == e["zone"] || f.zones[zid] == "") {
+		v["host.zone"] = "Option not in list."
+	}
+	if zs := slices.Collect(maps.Values(f.zones)); f.sharedNames && (slices.Contains(zs, e["hostname"]) || slices.Contains(zs, e["description"])) {
+		v["host.hostname"] = "Name must be unique."
+	}
+	if f.refuseZone != "" && e["zone"] == f.refuseZone {
+		v["host.hostname"] = "Name must be unique."
+	}
+	if f.zoneOnOpt1 && e["zone"] != "" && e["iface"] != "opt1" {
+		v["host.zone"] = "A zone needs interface opt1."
+	}
 	return v
 }
 
@@ -268,6 +289,10 @@ func (f *fakeInstance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		name, _ := z["name"].(string)
 		if name == "" {
 			reply(map[string]any{"result": "failed", "validations": map[string]any{"zone.name": "required"}})
+			return
+		}
+		if f.sharedNames && slices.ContainsFunc(slices.Collect(maps.Values(f.entries)), func(e map[string]string) bool { return e["hostname"] == name || e["description"] == name }) {
+			reply(map[string]any{"result": "failed", "validations": map[string]any{"zone.name": "Name must be unique."}})
 			return
 		}
 		f.zoneN++
@@ -362,6 +387,17 @@ func (f *fakeInstance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		e := f.entries[strings.TrimPrefix(p, "/api/x/settings/setHost/")]
 		in := body()
 		f.setSent = append(f.setSent, in)
+		if merged := maps.Clone(e); f.zoneOnOpt1 || f.refuseZone != "" {
+			// the rules over several fields hold for a change too
+			maps.Copy(merged, in)
+			v := f.validate(merged)
+			for _, k := range []string{"host.zone", "host.hostname"} {
+				if v[k] != nil {
+					reply(map[string]any{"result": "failed", "validations": map[string]any{k: v[k]}})
+					return
+				}
+			}
+		}
 		_, bad := in[f.rejectOnly]
 		if _, ok := in[f.needOnSet]; bad || f.needOnSet != "" && !ok {
 			reply(map[string]any{"result": "failed", "validations": map[string]any{"host.server": "does not match the other field"}})
@@ -391,6 +427,13 @@ func hostCycle(t *testing.T, f *fakeInstance) *Result {
 	t.Helper()
 	srv := httptest.NewTLSServer(f)
 	defer srv.Close()
+	w, hosts := hostWriter(t, srv, f)
+	return w.cycle(hosts)
+}
+
+// hostWriter: a writer against the fake, and its list of hosts.
+func hostWriter(t *testing.T, srv *httptest.Server, f *fakeInstance) (*writer, *family) {
+	t.Helper()
 	c, err := NewClient(srv.URL, "k", "s", []string{"127.0.0.1"})
 	if err != nil {
 		t.Fatal(err)
@@ -433,6 +476,9 @@ func hostCycle(t *testing.T, f *fakeInstance) *Result {
 	if f.byRefid {
 		entry.Children[5].Type = "CertificateField"
 	}
+	if f.zoneOnOpt1 && !f.ruleUnsaid {
+		entry.Children[3].Gaps = []gap.Gap{gap.New(gap.ModelValidation, "test")}
+	}
 	zones := &family{get: zep("getZone", ir.KindItemGet), add: zep("addZone", ir.KindItemAdd), del: zdel, search: zep("searchZone", ir.KindItemSearch),
 		entry: &model.Node{Kind: model.KindArray, Children: []*model.Node{{Name: "name", Kind: model.KindField, Type: "TextField", BaseType: "TextField"}}}}
 	if f.lockable {
@@ -440,7 +486,7 @@ func hostCycle(t *testing.T, f *fakeInstance) *Result {
 	}
 	w := &writer{c: c, byList: map[string]*family{listKey(`Test\Zones`, "zones.zone"): zones},
 		settings: map[string]settingsPair{"x/service": {&ir.Endpoint{Path: "/api/x/service/get", Wrapper: "general"}, &ir.Endpoint{Path: "/api/x/service/set", Wrapper: "general"}}}}
-	return w.cycle(f2)
+	return w, f2
 }
 
 func TestWriteCycleGeneratesValues(t *testing.T) {
@@ -467,7 +513,7 @@ func TestWriteCycleGeneratesValues(t *testing.T) {
 	// hostname and iface are not marked Required in the model: a note,
 	// which must not fail the check. The instance has no zone and offers none
 	if len(r.Findings) != 0 || len(r.Notes) != 3 || !strings.Contains(r.Notes[0], "hostname, iface") || !strings.Contains(r.Notes[1], "zone: no entry") ||
-		r.Notes[2] != "deleting an entry of zones.zone that zone names: not tested (the entry added does not keep it)" {
+		r.Notes[2] != "deleting an entry of zones.zone that zone names: not tested (the entry added does not keep it; added first: the entry added does not keep it)" {
 		t.Errorf("findings %v, notes %v", r.Findings, r.Notes)
 	}
 }

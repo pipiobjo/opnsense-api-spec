@@ -167,6 +167,10 @@ type writer struct {
 	// gone: prerequisites a check deleted already (inuse.go); their cleanup
 	// does not delete them again
 	gone map[string]bool
+	// made: per list (listKey), the entries create made that are not deleted
+	// yet, oldest first; the in-use check names one of them before it makes
+	// another (a list whose values must be unique has few left)
+	made map[string][]string
 }
 
 // modelGaps: the gaps of the model class (nil if unknown).
@@ -440,9 +444,11 @@ func (w *writer) prerequisite(n *model.Node, depth int) (string, string, func() 
 	if n == nil {
 		return "", "", nil
 	}
+	var why []string // without an entry: what each list answered
 	for _, rel := range n.Relations {
 		f := w.byList[listKey(rel.Source, rel.Items)]
 		if f == nil {
+			why = append(why, rel.Items+": no list the contract test can add to")
 			continue
 		}
 		var own map[string]string
@@ -456,11 +462,25 @@ func (w *writer) prerequisite(n *model.Node, depth int) (string, string, func() 
 			}
 			maps.Copy(with.Values, vals)
 		}
-		if id, note, cleanup := w.create(f, with, depth); id != "" {
+		id, note, cleanup := w.create(f, with, depth)
+		if id != "" {
 			return id, note, cleanup
 		}
+		why = append(why, note)
 	}
-	return "", "", nil
+	return "", strings.Join(why, "; "), nil
+}
+
+// notCreated: why add made no entry, for the note of whoever needed it.
+func notCreated(f *family, a *added) string {
+	why := "no answer"
+	if a.err != nil && len(a.err.Findings) > 0 {
+		why = strings.Join(a.err.Findings, "; ")
+	}
+	if s := f.add.Path + ": " + why; len(s) > 400 {
+		return s[:400] + "..."
+	}
+	return f.add.Path + ": " + why
 }
 
 // create adds an entry another one needs; results as prerequisite.
@@ -470,9 +490,15 @@ func (w *writer) create(f *family, extra *need, depth int) (string, string, func
 		for _, cl := range a.cleanups {
 			cl()
 		}
-		return "", "", nil
+		return "", notCreated(f, a), nil
 	}
+	lk := listKey(f.add.Model, f.add.ModelPath)
+	if w.made == nil {
+		w.made = map[string][]string{}
+	}
+	w.made[lk] = append(w.made[lk], a.uuid)
 	cleanup := func() []string {
+		w.made[lk] = slices.DeleteFunc(w.made[lk], func(id string) bool { return id == a.uuid })
 		var fs []string
 		if !w.gone[a.uuid] {
 			now, _ := getEntry(w.c, f.get, a.uuid)
