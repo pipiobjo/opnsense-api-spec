@@ -626,7 +626,8 @@ func TestEntryGet(t *testing.T) {
 }
 
 func TestWriteCycleCreatesPrerequisite(t *testing.T) {
-	f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN"}, needZone: true}
+	f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN"}, needZone: true,
+		inUse: &ir.InUse{Kept: true}}
 	r := hostCycle(t, f)
 	if r.Status != "ok" {
 		t.Fatalf("status %s, findings %v", r.Status, r.Findings)
@@ -666,6 +667,11 @@ func TestWriteCyclePrerequisiteFromTheCoreWhenItIsNotTested(t *testing.T) {
 	}
 	for a, k := range map[string]ir.Kind{"getZone": ir.KindItemGet, "addZone": ir.KindItemAdd, "delZone": ir.KindItemDel} {
 		ep(ir.CorePackage, "zones", a, `Test\Zones`, "zones.zone", "zone", k)
+	}
+	for _, e := range eps {
+		if e.Action == "delZone" {
+			e.InUse = &ir.InUse{Kept: true} // as delBase without its check
+		}
 	}
 	list := func(name, item string, children ...*model.Node) *model.Node {
 		return &model.Node{Kind: model.KindContainer, Children: []*model.Node{{Name: name, Kind: model.KindContainer,

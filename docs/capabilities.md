@@ -450,8 +450,9 @@ are read from the PHP classes; they say that a value may be stored
 differently from the request, not how. A consumer that reads back after
 writing should expect differences there and report them as such.
 
-A `del` has `in_use` when it is known what the delete does with the
-entries that refer to the deleted one.
+A `del` through `delBase` has `in_use`: what the delete does with the
+entries that refer to the deleted one. Each such entry is refused for,
+deleted with it, cleared, or left naming an entry that is gone.
 `refused`: while anything else in the configuration names the entry,
 the firewall deletes nothing and answers HTTP 500 with an
 `errorMessage` that names what does (the `errorTitle` differs: "Item
@@ -473,23 +474,33 @@ the deleted entry and the `effect`: `deleted` (the referring entries are
 deleted with it: Unbound deletes a host's aliases, IPsec a connection's
 locals, remotes and children) or `cleared` (the deleted entry is removed
 from their field: WireGuard removes a client from the servers' peers).
-A delete without `in_use` checks nothing and handles nothing in a form
-the generator reads: it deletes the entry, and an entry naming it keeps
-the reference, which a get no longer shows. Where the delete has the
-gap `custom-logic`, its own code runs around `delBase` and may refuse
-in cases the data does not name (a VLAN used by a QinQ interface, a
-user the system needs). Data built by a generator before 0.41.0 has
-no `in_use` at all; the data says which generator built it. A consumer
+A field whose value is kept in the deleted entries themselves (a
+WireGuard client's `servers` are the servers' `peers`) is a referrer
+with `cleared` as well: the reference goes with the deleted entry.
+`kept`: the delete does not look for entries naming the deleted one;
+every referring entry `referrers` does not list keeps naming an entry
+that is gone (OPNsense's `delBase` without its check: monit's tests and
+services, OpenVPN's static keys). Such an entry reads
+back as if the field were empty, because a get shows only the values a
+field offers, while the configuration still holds the reference; a
+later change of the entry can be refused for it until the field names
+something that exists (measured for an OpenVPN instance and an
+interface assignment). Neither `refused` nor `kept`:
+the delete has the gap `custom-logic`, its own code runs around
+`delBase` and may refuse or leave references in cases the data does not
+name (a VLAN used by a QinQ interface, a user the system needs). Data
+built by a generator before 0.41.0 has no `in_use` at all, data before
+0.43.0 no `kept` (a delete without `refused` left references then as
+well); the data says which generator built it. A consumer
 that replaces an entry other entries refer to creates the new one
 first, moves the references, and deletes the old one; it says before a
-deletion which entries it deletes or changes with it. The contract test
-deletes an entry another one names and compares what happens with
-`in_use`: a refusal or a deletion the data does not state fails the
-test, unless the delete has the gap `custom-logic`; the checks are
-counted in the report (confirmed, undeclared, explained, silent, not
-tested, mismatch). A get shows only the entries there are, so
-`cleared` also covers a reference that is left behind but no longer
-shown.
+deletion which entries it deletes or changes with it, and which it
+leaves naming an entry that is gone. The contract test deletes an entry
+another one names, reads what the referring entry stores (in the
+configuration, not through a get) and compares the outcome with
+`in_use`: an outcome the data does not state fails the test, unless the
+delete has the gap `custom-logic`; the checks are counted in the report
+(confirmed, undeclared, explained, not tested, mismatch).
 
 Endpoints that are not resource operations (service actions such as
 `reconfigure`, custom actions, a second endpoint of the same kind) are in

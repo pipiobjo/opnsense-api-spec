@@ -22,7 +22,7 @@ import (
 // v<GeneratorVersion> (tools/ci/publish.sh).
 const (
 	GeneratorName    = "opnsense-api-spec"
-	GeneratorVersion = "0.42.0"
+	GeneratorVersion = "0.43.0"
 )
 
 // Source says how an endpoint description was derived.
@@ -315,6 +315,7 @@ func Build(models []*model.Model, ctls []*controller.Controller) []*Endpoint {
 	addRequestNeeds(out)
 	addJoins(out)
 	addConditions(out, byClass)
+	completeInUse(out, byClass)
 	addReads(out, byClass)
 	addServices(out, ctls)
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })

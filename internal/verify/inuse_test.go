@@ -23,7 +23,7 @@ import (
 // how it compared. A zone named by its refid (as a certificate) is named
 // so. Nothing the check made is left.
 func TestInUse(t *testing.T) {
-	refused := &ir.InUse{Refused: true}
+	refused, kept := &ir.InUse{Refused: true}, &ir.InUse{Kept: true}
 	handles := func(effect string) *ir.InUse {
 		return &ir.InUse{Refused: true, Referrers: []controller.Referrer{{Items: "hosts.host", Field: "zone", Effect: effect}}}
 	}
@@ -44,7 +44,11 @@ func TestInUse(t *testing.T) {
 		{"deleted, said nothing", "deleted", nil, nil, false, "", "deleted; the data does not say", InUseUndeclared},
 		{"refused, said nothing", "refused", nil, nil, false, "", "refused; the data does not say", InUseUndeclared},
 		{"refused, said nothing, custom-logic", "refused", nil, custom, false, "refused; the data does not say, its gap custom-logic does", "", InUseExplained},
-		{"cleared, said nothing", "cleared", nil, nil, false, "cleared; the data does not say", "", InUseSilent},
+		{"cleared, said nothing", "cleared", nil, nil, false, "", "cleared; the data does not say", InUseUndeclared},
+		{"kept as said", "", kept, nil, false, "kept, as the data says", "", InUseConfirmed},
+		{"kept, said refused", "", refused, nil, false, "", "kept, the data says refused", InUseMismatch},
+		{"cleared, said kept", "cleared", kept, nil, false, "", "cleared, the data says kept", InUseMismatch},
+		{"kept, said nothing, custom-logic", "", nil, custom, false, "kept; the data does not say, its gap custom-logic does", "", InUseExplained},
 		{"refused by refid as said", "refused", refused, nil, true, "refused, as the data says", "", InUseConfirmed},
 	} {
 		f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN"},
@@ -82,7 +86,8 @@ func TestInUse(t *testing.T) {
 // OPNsense's option fields do). The check reads what the host stores: from
 // the configuration, else, where the configuration keeps the hosts without
 // their uuid (interface assignments), from the search row; a reference left
-// behind is kept, not cleared. Where neither has it, the delete is not
+// behind is kept, not cleared. The data says kept: a reference cleared
+// contradicts it. Where neither has it, the delete is not
 // tested rather than counted as cleared.
 func TestInUseReadsStored(t *testing.T) {
 	const what = "deleting an entry of zones.zone that zone names: "
@@ -91,15 +96,19 @@ func TestInUseReadsStored(t *testing.T) {
 		configByName, searchNoZone bool
 		note, outcome              string
 	}{
-		{"left behind, in the configuration", "", false, false, inUseKept + "; the data does not say", InUseSilent},
-		{"left behind, in the search row", "", true, false, inUseKept + "; the data does not say", InUseSilent},
-		{"cleared, in the search row", "cleared", true, false, controller.ReferrerCleared + "; the data does not say", InUseSilent},
+		{"left behind, in the configuration", "", false, false, "kept, as the data says", InUseConfirmed},
+		{"left behind, in the search row", "", true, false, "kept, as the data says", InUseConfirmed},
+		{"cleared, in the search row", "cleared", true, false, "cleared, the data says kept", InUseMismatch},
 		{"left behind, nowhere to read", "", true, true, "not tested (what the entry of hosts.host holds now is neither in the configuration nor in a search row)", InUseNotTested},
 	} {
 		f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN"},
-			needZone: true, zoneDel: c.does, configByName: c.configByName, searchNoZone: c.searchNoZone}
+			needZone: true, zoneDel: c.does, configByName: c.configByName, searchNoZone: c.searchNoZone, inUse: &ir.InUse{Kept: true}}
 		r := hostCycle(t, f)
-		if !slices.Contains(r.Notes, what+c.note) || len(r.Findings) > 0 {
+		said := r.Notes
+		if c.outcome == InUseMismatch {
+			said = r.Findings
+		}
+		if !slices.Contains(said, what+c.note) || c.outcome != InUseMismatch && len(r.Findings) > 0 {
 			t.Errorf("%s: notes %q, findings %q", c.name, r.Notes, r.Findings)
 		}
 		if !maps.Equal(r.InUse, map[string]int{c.outcome: 1}) {

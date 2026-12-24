@@ -32,15 +32,13 @@ const (
 )
 
 // How one check of a delete compared with the data (Result.InUse, counted by
-// Summarize): as the data says; a refusal or a deletion the data does not
-// state (a finding), or does not state where the delete carries the gap
-// custom-logic (its own code runs around the helper); a cleared or kept
-// reference the data does not state; not tested; otherwise than said.
+// Summarize): as the data says; an outcome the data does not state (a
+// finding), or does not state where the delete carries the gap custom-logic
+// (its own code runs around the helper); not tested; otherwise than said.
 const (
 	InUseConfirmed  = "confirmed"
 	InUseUndeclared = "undeclared"
 	InUseExplained  = "explained"
-	InUseSilent     = "silent"
 	InUseNotTested  = "not-tested"
 	InUseMismatch   = "mismatch"
 )
@@ -152,25 +150,25 @@ func (w *writer) inUse(f *family, sample map[string]any, pf probeField) (note st
 		return fmt.Sprintf("%s: not tested (%s)", what, unread), findings, InUseNotTested
 	}
 	want := to.del.InUse.Handles(f.add.Model, f.add.ModelPath, pf.path)
-	if want == "" && to.del.InUse != nil && to.del.InUse.Refused {
+	switch u := to.del.InUse; {
+	case want != "" || u == nil:
+	case u.Refused:
 		want = inUseRefused
+	case u.Kept:
+		want = inUseKept
 	}
 	if got == "" {
 		got = fmt.Sprintf("not deleted, HTTP %d %s", dc, trunc(draw))
 	}
-	// a refusal or a deletion the data does not state is what a consumer
-	// cannot plan for; a reference cleared or kept is what happens to any
-	// entry without the check, and the data has no value for it
-	loud := got == inUseRefused || got == controller.ReferrerDeleted
+	// every outcome is one a consumer plans for: the data states each, or
+	// the delete's own code (custom-logic) is why it does not
 	switch {
 	case got == want:
 		return fmt.Sprintf("%s: %s, as the data says", what, got), findings, InUseConfirmed
-	case want == "" && loud && gap.Has(to.del.Gaps, gap.CustomLogic):
+	case want == "" && gap.Has(to.del.Gaps, gap.CustomLogic):
 		return fmt.Sprintf("%s: %s; the data does not say, its gap %s does", what, got, gap.CustomLogic), findings, InUseExplained
-	case want == "" && loud:
-		return "", append(findings, fmt.Sprintf("%s: %s; the data does not say", what, got)), InUseUndeclared
 	case want == "":
-		return fmt.Sprintf("%s: %s; the data does not say", what, got), findings, InUseSilent
+		return "", append(findings, fmt.Sprintf("%s: %s; the data does not say", what, got)), InUseUndeclared
 	}
 	return "", append(findings, fmt.Sprintf("%s: %s, the data says %s", what, got, want)), InUseMismatch
 }
