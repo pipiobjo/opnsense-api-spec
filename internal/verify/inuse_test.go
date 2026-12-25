@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/pipiobjo/opnsense-api-spec/internal/gap"
 	"github.com/pipiobjo/opnsense-api-spec/internal/ir"
@@ -378,5 +380,191 @@ func TestInUseApplies(t *testing.T) {
 		if f.applied != c.applied {
 			t.Errorf("%s: applied %d times, want %d", c.name, f.applied, c.applied)
 		}
+	}
+}
+
+// TestInUseMeetsTheDeletesConditions: the entry the check deletes is
+// unlocked first, as the delete requires (an interface assignment), so
+// what the firewall answers is about the reference: a zone nothing refuses
+// for is deleted and the host keeps naming it. Deleting it locked would
+// be refused for the lock, and count as a confirmed refusal.
+func TestInUseMeetsTheDeletesConditions(t *testing.T) {
+	f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN"},
+		needZone: true, zoneLock: true, inUse: zoneUse(model.EffectKept)}
+	r := hostCycle(t, f)
+	const what = "deleting an entry of zones.zone that zone names: "
+	if !slices.Contains(r.Notes, what+"kept, as the data says") || len(r.Findings) > 0 {
+		t.Errorf("notes %q, findings %q", r.Notes, r.Findings)
+	}
+}
+
+// TestWaitsForTheCache: a zone made for the host is offered only a while
+// later, as a configd action that keeps its answer (a gateway 20 s, a
+// device 60 s); the relation says so (Cache), and the write cycle and the
+// deletion check send again until it is offered. Without Cache in the data
+// the host is refused and the check is not tested.
+func TestWaitsForTheCache(t *testing.T) {
+	defer func(p time.Duration) { freshPoll = p }(freshPoll)
+	freshPoll = 100 * time.Millisecond
+	f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN"},
+		needZone: true, zoneOnce: true, zoneSlow: 1500 * time.Millisecond, inUse: zoneUse(model.EffectKept)}
+	r := hostCycle(t, f)
+	const what = "deleting an entry of zones.zone that zone names: "
+	if r.Status != "ok" || !slices.Contains(r.Notes, what+"kept, as the data says") {
+		t.Errorf("waited: status %s, notes %q, findings %q", r.Status, r.Notes, r.Findings)
+	}
+}
+
+// TestInUseCombined: a field the firewall takes only together with another
+// one naming the same entry (zone2 only the zone of zone, as a bridge's stp
+// only its members) is checked together with it: the outcome is what the
+// data says of both (a refusal by zone refuses), counted as combined, not
+// as confirmed: zone2's own effect is not seen.
+func TestInUseCombined(t *testing.T) {
+	both := &ir.InUse{Fields: []ir.FieldEffect{{Items: "hosts.host", Field: "zone", Effect: model.EffectRefused}, {Items: "hosts.host", Field: "zone2", Effect: model.EffectKept}}}
+	f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN"},
+		needZone: true, zone2: true, zoneDel: "refused", inUse: both}
+	r := hostCycle(t, f)
+	const what = "deleting an entry of zones.zone that "
+	if !slices.Contains(r.Notes, what+"zone2 names: refused, as the data says of it together with zone (its own effect not seen)") || r.InUse[InUseCombined] != 1 || len(r.Findings) > 0 {
+		t.Errorf("notes %q, findings %q, counted %v", r.Notes, r.Findings, r.InUse)
+	}
+}
+
+// TestCombined: together, a refusal by any field refuses and a deletion by
+// any deletes; else the first field's own effect; a field the data does not
+// name makes it unknown.
+func TestCombined(t *testing.T) {
+	u := &ir.InUse{Fields: []ir.FieldEffect{{Items: "l", Field: "a", Effect: model.EffectKept}, {Items: "l", Field: "b", Effect: model.EffectRefused},
+		{Items: "l", Field: "c", Effect: model.EffectDeleted}, {Items: "l", Field: "d", Effect: model.EffectCleared}}}
+	for fields, want := range map[string]string{"a,b": model.EffectRefused, "a,c": model.EffectDeleted, "c,b": model.EffectRefused, "d,a": model.EffectCleared, "a,x": ""} {
+		if got := combined(u, "", "l", strings.Split(fields, ",")); got != want {
+			t.Errorf("%s: %q, want %q", fields, got, want)
+		}
+	}
+}
+
+// TestUsable: a value naming an entry a cycle works on, or one deleted
+// within its relation's cache (still offered, but gone), is no candidate for
+// what the cycle makes later (an assignment made for a bridge's members
+// does not take that bridge as its device); other values stay.
+func TestUsable(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"zone": map[string]any{"name": "bridge0", "if": "vtnet0"}})
+	}))
+	defer srv.Close()
+	c, err := NewClient(srv.URL, "k", "s", []string{"127.0.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.HTTP = srv.Client()
+	zones := &family{add: &ir.Endpoint{Model: `Test\Zones`, ModelPath: "zones.zone"}, get: &ir.Endpoint{Path: "/api/x/zones/getZone", Wrapper: "zone"}}
+	w := &writer{c: c, byList: map[string]*family{listKey("test.zones", "zones.zone"): zones}}
+	n := &model.Node{Relations: []model.Relation{{Source: "test.zones", Items: "zones.zone", Key: "name"}}}
+	cands := []string{"vtnet2", "bridge0", "lo1"}
+	if got := w.usable(nil, n, cands); !slices.Equal(got, cands) {
+		t.Errorf("nothing busy: %v", got)
+	}
+	w.busy = map[string][]string{listKey(`Test\Zones`, "zones.zone"): {"u1"}}
+	if got := w.usable(nil, n, cands); !slices.Equal(got, []string{"vtnet2", "lo1"}) || len(cands) != 3 {
+		t.Errorf("busy: %v (cands %v)", got, cands)
+	}
+	// deleted less than the relation's cache ago: still offered, but gone
+	w.busy = nil
+	w.forget(zones, "u9", map[string]any{"name": "lo1"})
+	cached := &model.Node{Relations: []model.Relation{{Source: "test.zones", Items: "zones.zone", Key: "name", Cache: 60}}}
+	if got := w.usable(nil, cached, cands); !slices.Equal(got, []string{"vtnet2", "bridge0"}) {
+		t.Errorf("deleted within the cache: %v", got)
+	}
+	w.deleted[listKey(`Test\Zones`, "zones.zone")][0].at = time.Now().Add(-time.Hour)
+	if got := w.usable(nil, cached, cands); !slices.Equal(got, cands) {
+		t.Errorf("deleted long ago: %v", got)
+	}
+	// a device list (one an assignment's field if names) never takes the
+	// assignment the test reaches the firewall through, nor its device
+	assign := &family{add: &ir.Endpoint{Model: `OPNsense\Interfaces\NetworkInterface`, ModelPath: "interface"}, get: &ir.Endpoint{Path: "/api/x/zones/getZone", Wrapper: "zone"},
+		entry: &model.Node{Children: []*model.Node{{Name: "if", Kind: model.KindField, Relations: []model.Relation{{Source: "test.zones", Items: "zones.zone"}}}}}}
+	w.byList[assignments] = assign
+	w.deleted = nil
+	all := []string{"lan", "vtnet0", "opt1"}
+	if got := w.usable(zones, n, all); !slices.Equal(got, []string{"opt1"}) {
+		t.Errorf("a device: %v", got)
+	}
+	if got := w.usable(assign, n, all); !slices.Equal(got, all) {
+		t.Errorf("not a device: %v", got)
+	}
+}
+
+// TestSimplestFirst: a prerequisite is tried first from the list whose
+// entries name the fewest other entries (a loopback before a bridge with
+// its members), lists nothing adds to last, equal ones in the data's order.
+func TestSimplestFirst(t *testing.T) {
+	ref := &model.Node{Name: "members", Kind: model.KindField, Relations: []model.Relation{{Source: "x", Items: "y"}}}
+	plain := &model.Node{Name: "description", Kind: model.KindField}
+	w := &writer{byList: map[string]*family{
+		listKey("t.bridge", "b"): {entry: &model.Node{Children: []*model.Node{ref, plain}}},
+		listKey("t.lo", "l"):     {entry: &model.Node{Children: []*model.Node{plain}}},
+		listKey("t.tap", "t"):    {entry: &model.Node{Children: []*model.Node{plain}}},
+	}}
+	rels := []model.Relation{{Source: "t.bridge", Items: "b"}, {Config: "ppps.ppp"}, {Source: "t.lo", Items: "l"}, {Source: "t.tap", Items: "t"}}
+	var got []string
+	for _, r := range w.simplestFirst(rels) {
+		got = append(got, r.Source+r.Config)
+	}
+	if want := []string{"t.lo", "t.tap", "t.bridge", "ppps.ppp"}; !slices.Equal(got, want) {
+		t.Errorf("order %v, want %v", got, want)
+	}
+}
+
+// TestPrerequisiteLeftIsAFinding: a prerequisite whose delete answers HTTP
+// 200 but does not delete it (an interface assignment that stays) is a
+// finding, not counted as cleaned up.
+func TestPrerequisiteLeftIsAFinding(t *testing.T) {
+	f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN"},
+		needZone: true, zoneKeeps: true, inUse: zoneUse(model.EffectKept)}
+	r := hostCycle(t, f)
+	if !slices.ContainsFunc(r.Findings, func(s string) bool { return strings.HasPrefix(s, "deleting prerequisite /api/x/zones/delZone/") }) {
+		t.Errorf("findings %q", r.Findings)
+	}
+}
+
+// TestNameInWaitsForTheCache: an entry the deletion check makes is named
+// once the field offers it, up to the relation's cache; before that the
+// check would give up ("not offered").
+func TestNameInWaitsForTheCache(t *testing.T) {
+	defer func(p time.Duration) { freshPoll = p }(freshPoll)
+	freshPoll = 100 * time.Millisecond
+	f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{"s1": "system1"}, options: map[string]string{"lan": "LAN"},
+		needZone: true, zoneSlow: 700 * time.Millisecond}
+	srv := httptest.NewTLSServer(f)
+	defer srv.Close()
+	w, hosts := hostWriter(t, srv, f)
+	zones := w.byList[listKey(`Test\Zones`, "zones.zone")]
+	named := node(hosts.entry, "zone")
+	id, key, cleanup, why := w.nameIn(hosts, zones, named, "zone", map[string]any{}, map[string]bool{}, func() []string { return w.templateOffers(hosts, "zone") })
+	if id == "" || key != id || why != "" {
+		t.Errorf("id %q key %q why %q", id, key, why)
+	}
+	if cleanup != nil {
+		cleanup()
+	}
+}
+
+// TestNewEntryUnderAKeyUsedBefore: an entry made under the key of one the
+// check deleted before (OPNsense names a new interface assignment opt1
+// again) is deleted when its cleanup runs; it is not the deleted one.
+func TestNewEntryUnderAKeyUsedBefore(t *testing.T) {
+	f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN"}, zoneReuse: true}
+	srv := httptest.NewTLSServer(f)
+	defer srv.Close()
+	w, _ := hostWriter(t, srv, f)
+	zones := w.byList[listKey(`Test\Zones`, "zones.zone")]
+	w.gone = map[string]bool{"z1": true} // a zone z1 the check deleted earlier
+	id, _, cleanup := w.create(zones, nil, 1)
+	if id != "z1" {
+		t.Fatalf("made %q, want the key used before (z1)", id)
+	}
+	if fs := cleanup(); len(fs) > 0 || len(f.zones) != 0 {
+		t.Errorf("findings %v, zones left %v", fs, f.zones)
 	}
 }

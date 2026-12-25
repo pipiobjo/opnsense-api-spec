@@ -128,9 +128,9 @@ func TestLiveRelations(t *testing.T) {
 		{`OPNsense\Auth\User`, "user.group_memberships", rel(Relation{Source: authGroups, Items: "group", Key: "gid"})},
 		// a gateway by name from the backend (gateways.php): all of them;
 		// with -g also the groups; with -l not the disabled ones
-		{`OPNsense\Routes\Route`, "route.gateway", rel(Relation{Source: gateways, Items: "gateway_item", Key: "name"})},
-		{`OPNsense\Firewall\Filter`, "rules.rule.gateway", rel(Relation{Source: gateways, Items: "gateway_item", Key: "name"}, Relation{Source: gatewayGroups, Items: "gateway_group", Key: "name"})},
-		{`OPNsense\Routing\GatewayGroups`, "gateway_group.item", rel(Relation{Source: gateways, Items: "gateway_item", Key: "name", Filters: []Filter{filter("disabled", notEmpty)}})},
+		{`OPNsense\Routes\Route`, "route.gateway", rel(Relation{Source: gateways, Items: "gateway_item", Key: "name", Cache: 20})},
+		{`OPNsense\Firewall\Filter`, "rules.rule.gateway", rel(Relation{Source: gateways, Items: "gateway_item", Key: "name", Cache: 20}, Relation{Source: gatewayGroups, Items: "gateway_group", Key: "name", Cache: 20})},
+		{`OPNsense\Routing\GatewayGroups`, "gateway_group.item", rel(Relation{Source: gateways, Items: "gateway_item", Key: "name", Filters: []Filter{filter("disabled", notEmpty)}, Cache: 20})},
 		// values of the system: no relation, no gap
 		{`OPNsense\Auth\User`, "user.shell", nil},
 		{`OPNsense\Kea\KeaDhcpv4`, "options.option.code", nil},
@@ -159,8 +159,10 @@ func TestLiveRelations(t *testing.T) {
 	}
 	lagg := Relation{Source: "OPNsense.Interfaces.Lagg", Items: "lagg", Key: "laggif"}
 	gif := Relation{Source: "OPNsense.Interfaces.Gif", Items: "gif", Key: "gifif"}
-	if n := find(`OPNsense\Interfaces\NetworkInterface`, "interface.if"); !has(n.Relations, lagg) || !has(n.Relations, gif) ||
-		!has(n.Relations, Relation{Source: "OPNsense.Interfaces.Loopback", Items: "loopback", Key: "deviceId", Prefix: "lo"}) || gap.Has(n.Gaps, gap.ReferencesUnknown) {
+	// assign-opts keeps its answer 60 s: a new device is offered up to then
+	cached := func(r Relation) Relation { r.Cache = 60; return r }
+	if n := find(`OPNsense\Interfaces\NetworkInterface`, "interface.if"); !has(n.Relations, cached(lagg)) || !has(n.Relations, cached(gif)) ||
+		!has(n.Relations, Relation{Source: "OPNsense.Interfaces.Loopback", Items: "loopback", Key: "deviceId", Prefix: "lo", Cache: 60}) || gap.Has(n.Gaps, gap.ReferencesUnknown) {
 		t.Errorf("device of an assignment: %+v %v", n.Relations, n.Gaps)
 	}
 	tapClient := Relation{Source: "OPNsense.OpenVPN.OpenVPN", Items: "Instances.Instance", Key: "vpnid", Prefix: "ovpnc", Filters: []Filter{filter("role", "/^client$/"), filter("dev_type", "/^tap$/")}}

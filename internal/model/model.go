@@ -145,6 +145,12 @@ type Relation struct {
 	// was described from when nobody reviewed it; a claim once the
 	// contract test confirmed it (ADR 0018)
 	Unreviewed string `json:"unreviewed,omitempty"`
+	// Cache: the field offers a new entry of the list up to this many
+	// seconds after it was made: its options come from a configd action
+	// that keeps its answer (cache_ttl; a new gateway reaches a rule's
+	// gateway after up to 20 s, a new device an assignment after up to 60 s).
+	// A write naming it before is refused as not offered
+	Cache int `json:"cache,omitempty"`
 }
 
 // Filter is one filter of a relation: the field of the related entry, the
@@ -281,7 +287,9 @@ type TypeIndex struct {
 	callsParent map[string]bool // its getValidators (if any) calls parent::getValidators
 	// the backend (backend.go): configd actions defined, device hooks present
 	actions map[string]bool
-	hooks   []string
+	// actionCache: seconds a configd action keeps its answer (cache_ttl)
+	actionCache map[string]int
+	hooks       []string
 }
 
 var (

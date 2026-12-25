@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/pipiobjo/opnsense-api-spec/internal/php"
@@ -46,7 +47,7 @@ var (
 // readBackend reads the configd actions and the device hooks below dir.
 // A release without them (fixtures) has none.
 func (t *TypeIndex) readBackend(dir string) error {
-	t.actions = map[string]bool{}
+	t.actions, t.actionCache = map[string]bool{}, map[string]int{}
 	confs, err := filepath.Glob(filepath.Join(dir, "opnsense", "service", "conf", "actions.d", "actions_*.conf"))
 	if err != nil {
 		return err
@@ -68,6 +69,9 @@ func (t *TypeIndex) readBackend(dir string) error {
 				}
 			}
 			t.actions[key] = true
+			if def.cache > 0 {
+				t.actionCache[key] = def.cache
+			}
 			t.code[configdNS+key] = code
 		}
 	}
@@ -119,6 +123,9 @@ func (t *TypeIndex) readBackend(dir string) error {
 // ones that change nothing about the result (message, description,
 // cache_ttl), the code its form is computed over.
 type actionDef struct {
+	// cache: seconds configd keeps the answer (cache_ttl); no part of the
+	// form, it changes no result, only when a new entry shows
+	cache   int
 	command string
 	lines   []string
 }
@@ -141,7 +148,12 @@ func actionSections(src string) map[string]actionDef {
 		}
 		k, v = strings.ToLower(strings.TrimSpace(k)), strings.TrimSpace(v)
 		switch k {
-		case "message", "description", "cache_ttl":
+		case "cache_ttl":
+			d := out[sec]
+			d.cache, _ = strconv.Atoi(v)
+			out[sec] = d
+			continue
+		case "message", "description":
 			continue
 		}
 		d := out[sec]
@@ -260,6 +272,9 @@ func (t *TypeIndex) configdRelations(cmd string, keep keepDevice) ([]Relation, e
 		apply = a
 	}
 	rels, err := apply(t, params, keep)
+	for i := range rels {
+		rels[i].Cache = t.actionCache[key]
+	}
 	return t.reviewed(rels, err, r.forms[f] != "", "configd "+key+" "+f)
 }
 

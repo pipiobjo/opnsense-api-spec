@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"sync/atomic"
 
 	"github.com/pipiobjo/opnsense-api-spec/internal/gap"
 	"github.com/pipiobjo/opnsense-api-spec/internal/ir"
@@ -90,13 +91,43 @@ var sourceValues = map[string]func(with map[string]string) map[string]string{
 	model.ClassKey(`OPNsense\OpenVPN\OpenVPN`): func(map[string]string) map[string]string {
 		return map[string]string{"role": "server", "cert": "", "verify_client_cert": "none", "authmode": "Local Database"}
 	},
-	model.ClassKey(`OPNsense\Routing\Gateways`): func(with map[string]string) map[string]string {
-		if with["ipprotocol"] == "inet" {
-			return map[string]string{"interface": "opt1", "gateway": "192.0.2.1", "fargw": "1"}
+	// an interface assignment whose IPv6 type a filter asks for: OPNsense
+	// keeps it as the legacy ipaddrv6 (dhcp6, 6rd, 6to4, what
+	// track6-interface offers), the API takes it as type6
+	model.ClassKey(`OPNsense\Interfaces\NetworkInterface`): func(with map[string]string) map[string]string {
+		if with["ipaddrv6"] == "" {
+			return nil
 		}
-		return map[string]string{"interface": "opt1"}
+		return map[string]string{"type6": "dhcp6", "ipaddrv6": ""}
+	},
+	// a gateway beyond the interface's network (fargw) on WAN, with an
+	// address and a monitor of its own: each gateway needs a monitor no other
+	// has (measured on 26.7.11p3); an interface a filter asks for stays
+	model.ClassKey(`OPNsense\Routing\Gateways`): func(with map[string]string) map[string]string {
+		out := map[string]string{"interface": "wan", "fargw": "1", "monitor_disable": "1"}
+		if with["interface"] != "" {
+			out["interface"] = with["interface"]
+		}
+		if with["ipprotocol"] == "inet6" {
+			out["gateway"], out["monitor"] = freshAddress(6), freshAddress(6)
+		} else {
+			out["ipprotocol"], out["gateway"], out["monitor"] = "inet", freshAddress(4), freshAddress(4)
+		}
+		return out
 	},
 }
+
+// freshAddress: an address of the documentation networks (192.0.2.0/24,
+// 2001:db8::/64) no earlier call of this run gave.
+func freshAddress(family int) string {
+	n := freshAddresses.Add(1)%240 + 10
+	if family == 6 {
+		return fmt.Sprintf("2001:db8::%x", n)
+	}
+	return fmt.Sprintf("192.0.2.%d", n)
+}
+
+var freshAddresses atomic.Int64
 
 // revocationLists: the configuration's revocation lists (model.Relation.Config),
 // which no model serves; see writer.revocationList.

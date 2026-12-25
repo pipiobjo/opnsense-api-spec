@@ -1,6 +1,8 @@
 {
  "about": "Test values for objects whose valid combination no rule of the data gives (docs/testing.md). The write test uses them first; a field the firewall still refuses gets generated values. resource: as in the capability data. values: by field. needs: an entry of another list created first; field gets its uuid, or the field named in use. with: values of other fields under which the own values of the named fields decide, each put back afterwards; value: tried instead of a made-up text. lacks: what the test VM does not have, reported when nothing was accepted. '@offered' is the first option the firewall offers. Documentation addresses only.",
  "samples": [
+  {"resource":"firewall/d_nat#rule","values":{"interface":"wan"},
+   "why": "never the LAN the test reaches the firewall through: a port forward on it for port 443, once the filter is loaded, would take the API"},
   {"resource":"firewall/one_to_one#onetoone.rule","values":{"source_net":"192.0.2.0/24","external":"198.51.100.0/24"},"with":[{"fields":["external"],"values":{"source_net":"2001:db8:1::10"}}],
    "why": "the firewall offers aliases for source_net, but type binat takes addresses only"},
   {"resource":"interfaces/gif_settings#gif","values":{"local-addr":"192.0.2.10","remote-addr":"198.51.100.10","tunnel-local-addr":"203.0.113.1","tunnel-remote-addr":"203.0.113.2"},"with":[{"fields":["remote-addr"],"values":{"local-addr":"2001:db8::1"}},{"fields":["tunnel-remote-addr"],"values":{"tunnel-local-addr":"2001:db8::1"}}],
@@ -9,7 +11,7 @@
    "why": "as for gif"},
   {"resource":"interfaces/vip_settings#vip","values":{"interface":"lan","mode":"ipalias","subnet":"192.0.2.10","subnet_bits":"24"},"with":[{"fields":["vhid"],"values":{"mode":"carp","password":"contracttest1"}},{"fields":["subnet"],"values":{"subnet_bits":"24"},"value":"192.0.2.20"},{"fields":["subnet_bits"],"values":{"subnet":"192.0.2.20"},"value":"25"}],
    "why": "the controller splits network into subnet and subnet_bits, and get returns network only"},
-  {"resource":"interfaces/vlan_settings#vlan","values":{"if":"@offered","tag":"100","vlanif":"vlan0.100"},"with":[{"fields":["vlanif"],"values":{},"value":"vlan0.101"}],
+  {"resource":"interfaces/vlan_settings#vlan","values":{"if":"@offered","tag":"100","vlanif":"vlan0.100"},"with":[{"fields":["vlanif"],"values":{},"value":"vlan0.101"},{"fields":["if"],"values":{"vlanif":"qinq0.102","tag":"102"}}],
    "why": "performValidation wants a device name that starts with vlan0"},
   {"resource":"interfaces/vxlan_settings#vxlan","values":{"vxlanid":"100","vxlanlocal":"192.0.2.10","vxlanremote":"192.0.2.20"},"with":[{"fields":["vxlangroup"],"values":{"vxlanremote":"","vxlandev":"lan"}},{"fields":["vxlandev","vxlanremote"],"values":{"vxlanremote":"","vxlangroup":"192.0.2.10","vxlandev":"lan"}}],
    "why": "either a remote address or a multicast group, not both"},
@@ -75,7 +77,7 @@
    "why": "rules over several fields"},
   {"resource":"dnsmasq/settings#hosts","with":[{"fields":["host","ip"],"values":{"host":"ct1","ip":"192.0.2.10","hwaddr":"02:00:00:00:00:01"}}],
    "why": "rules over several fields"},
-  {"resource":"firewall/filter#rules.rule","with":[{"fields":["received-on-not"],"values":{"direction":"out","received-on":"lan"}},{"fields":["max-src-conn-rate"],"values":{"protocol":"TCP","max-src-conn-rates":"10"}},{"fields":["max-src-conn-rates"],"values":{"protocol":"TCP","max-src-conn-rate":"10"}},{"fields":["adaptivestart"],"values":{"max":"10","adaptiveend":"0"}},{"fields":["tcpflags1"],"values":{"protocol":"TCP","tcpflags2":"syn,ack"}},{"fields":["interfacenot"],"values":{"interface":"lan"}},{"fields":["adaptiveend"],"values":{"max":"10","adaptivestart":"1"}},{"fields":["max-pkt-rate-number"],"values":{"max-pkt-rate-seconds":"10"}},{"fields":["max-pkt-rate-seconds"],"values":{"max-pkt-rate-number":"10"}}],
+  {"resource":"firewall/filter#rules.rule","values":{"interface":"wan"},"why":"never the LAN the test reaches the firewall through: a probe's block rule on it, once the filter is loaded, would cut the test off","with":[{"fields":["received-on-not"],"values":{"direction":"out","received-on":"lan"}},{"fields":["max-src-conn-rate"],"values":{"protocol":"TCP","max-src-conn-rates":"10"}},{"fields":["max-src-conn-rates"],"values":{"protocol":"TCP","max-src-conn-rate":"10"}},{"fields":["adaptivestart"],"values":{"max":"10","adaptiveend":"0"}},{"fields":["tcpflags1"],"values":{"protocol":"TCP","tcpflags2":"syn,ack"}},{"fields":["interfacenot"],"values":{"interface":"lan"}},{"fields":["adaptiveend"],"values":{"max":"10","adaptivestart":"1"}},{"fields":["max-pkt-rate-number"],"values":{"max-pkt-rate-seconds":"10"}},{"fields":["max-pkt-rate-seconds"],"values":{"max-pkt-rate-number":"10"}}],
    "why": "rules over several fields"},
   {"resource":"interfaces/assignment#interface","with":[{"fields":["dhcp6_ifid","track6_ifid","dhcp6-prefix-id","track6-prefix-id"],"values":{},"value":"0x1"},{"fields":["ipaddr"],"values":{"type4":"staticv4"}},{"fields":["ipaddrv6"],"values":{"type6":"staticv6"}},{"fields":["dhcp6-ia-pd-len"],"values":{"type6":"dhcp6"}},{"fields":["track6-interface"],"values":{"type6":"track6"}}],
    "why": "rules over several fields"},

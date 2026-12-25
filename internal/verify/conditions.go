@@ -207,6 +207,9 @@ func (w *writer) remove(f *family, id string, body map[string]any, try bool) (d 
 		}
 	}
 	del()
+	if d.gone {
+		w.forget(f, id, body)
+	}
 	for _, u := range slices.Backward(undo) {
 		d.findings = append(d.findings, u()...)
 	}
@@ -236,4 +239,13 @@ func condition(c ir.Condition) string {
 		return of + " holds the value of " + c.Holds
 	}
 	return of + " = " + c.Value
+}
+
+// because: what meeting a delete's conditions found, for a finding about
+// the delete ("" when nothing).
+func because(fs []string) string {
+	if len(fs) == 0 {
+		return ""
+	}
+	return " (" + strings.Join(fs, "; ") + ")"
 }

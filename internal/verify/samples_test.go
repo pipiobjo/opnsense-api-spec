@@ -42,6 +42,7 @@ func TestSamples(t *testing.T) {
 		"trust/ca":                   `OPNsense\Trust\Ca`,
 		"dnsmasq/settings":           `OPNsense\Dnsmasq\Dnsmasq`,
 		"firewall/filter":            `OPNsense\Firewall\Filter`,
+		"firewall/d_nat":             `OPNsense\Firewall\DNat`,
 		"interfaces/assignment":      `OPNsense\Interfaces\NetworkInterface`,
 		"interfaces/bridge_settings": `OPNsense\Interfaces\Bridge`,
 		"quagga/bfd":                 `OPNsense\Quagga\BFD`,

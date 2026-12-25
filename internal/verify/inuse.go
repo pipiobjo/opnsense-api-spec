@@ -21,18 +21,24 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/pipiobjo/opnsense-api-spec/internal/gap"
+	"github.com/pipiobjo/opnsense-api-spec/internal/ir"
 	"github.com/pipiobjo/opnsense-api-spec/internal/model"
 )
 
 // How one check of a delete compared with the data (Result.InUse, counted by
-// Summarize): as the data says; an outcome the data does not state (a
+// Summarize): as the data says; as the data says of the field together
+// with others that name the entry too (combined: the firewall takes the
+// value only so, a bridge's stp only for members; the field's own effect
+// is not seen); an outcome the data does not state (a
 // finding), or does not state where the delete carries the gap
 // in-use-unknown (its own code is not reviewed); not tested; otherwise
 // than said.
 const (
 	InUseConfirmed  = "confirmed"
+	InUseCombined   = "combined"
 	InUseUndeclared = "undeclared"
 	InUseExplained  = "explained"
 	InUseNotTested  = "not-tested"
@@ -108,14 +114,24 @@ func (w *writer) inUse(f *family, sample map[string]any, pf probeField) (note st
 		}
 		passed[id] = true
 	}
+	var also []string // other fields of the entry that name it too (combined)
 	if ref == "" {
 		first := ""
 		if id, key, ref, drop, first = w.referringFirst(f, to, named, pf.path, sample); ref == "" {
-			return fmt.Sprintf("%s: not tested (%s; added first: %s)", what, why, first), append(findings, w.after(drop)...), InUseNotTested
+			findings = append(findings, w.after(drop)...)
+			others := ""
+			if id, key, ref, also, drop, others = w.referringWithOthers(f, to, named, pf.path, sample); ref == "" {
+				return fmt.Sprintf("%s: not tested (%s; added first: %s%s)", what, why, first, others), append(findings, w.after(drop)...), InUseNotTested
+			}
 		}
 	}
 	stated, said := to.del.InUse.Effect(f.add.Model, f.add.ModelPath, pf.path)
-	dc, dv, draw, _ := w.c.do("POST", to.del.Path+"/"+id, map[string]any{})
+	// what the delete needs first (an interface assignment unlocked) is met,
+	// so a refusal is the reference's, not the lock's
+	held, _ := getEntry(w.c, to.get, id)
+	d := w.remove(to, id, held, false)
+	findings = append(findings, d.findings...)
+	dc, dv, draw := d.code, d.v, d.raw
 	if said && stated.Apply && to.del.Apply != "" && dc == 200 {
 		// the effect comes with the delete's apply (the interface
 		// assignment's reconfigure removes the rules on it)
@@ -139,8 +155,8 @@ func (w *writer) inUse(f *family, sample map[string]any, pf probeField) (note st
 	}
 	got := inUseOutcome(aStays, bStays, dc, asMap(dv), field, key)
 	if bStays {
-		if d := w.remove(f, ref, now, false); d.err != nil || d.code != 200 {
-			findings = append(findings, fmt.Sprintf("deleting the entry of %s added for this check: HTTP %d %s", f.add.ModelPath, d.code, trunc(d.raw)))
+		if d := w.remove(f, ref, now, false); d.err != nil || d.code != 200 || !d.gone {
+			findings = append(findings, fmt.Sprintf("deleting the entry of %s added for this check: HTTP %d %s%s", f.add.ModelPath, d.code, trunc(d.raw), because(d.findings)))
 		}
 	}
 	if !aStays {
@@ -159,12 +175,19 @@ func (w *writer) inUse(f *family, sample map[string]any, pf probeField) (note st
 	if said {
 		want = stated.Effect
 	}
+	if len(also) > 0 {
+		want = combined(to.del.InUse, f.add.Model, f.add.ModelPath, append([]string{pf.path}, also...))
+	}
 	if got == "" {
 		got = fmt.Sprintf("not deleted, HTTP %d %s", dc, trunc(draw))
 	}
 	// every outcome is one a consumer plans for: the data states each, or
 	// says that it does not know (the delete's own code is not reviewed)
 	switch {
+	case got == want && len(also) > 0:
+		// the field's own effect is not seen: the firewall takes the value
+		// only with the same entry in another field
+		return fmt.Sprintf("%s: %s, as the data says of it together with %s (its own effect not seen)", what, got, strings.Join(also, ", ")), findings, InUseCombined
 	case got == want:
 		return fmt.Sprintf("%s: %s, as the data says", what, got), findings, InUseConfirmed
 	case want == "" && gap.Has(to.del.Gaps, gap.InUseUnknown):
@@ -299,7 +322,11 @@ func (w *writer) nameIn(f, to *family, named *model.Node, path string, sample ma
 			return made, k, nil, ""
 		}
 	}
-	id, why, cleanup = w.prerequisite(named, 1)
+	// an entry of this list, not of another the field names too (an
+	// assignment's device: a bridge for the bridge's delete, not a loopback)
+	own := *named
+	own.Relations = slices.DeleteFunc(slices.Clone(named.Relations), func(r model.Relation) bool { return w.byList[listKey(r.Source, r.Items)] != to })
+	id, why, cleanup = w.prerequisite(&own, 1)
 	if id == "" {
 		return "", "", nil, "no entry of it created: " + why
 	}
@@ -307,7 +334,13 @@ func (w *writer) nameIn(f, to *family, named *model.Node, path string, sample ma
 		// another relation of the field made it
 		return "", "", cleanup, "the entry created is of another list"
 	}
-	if key = w.keyOf(to, named.Relations, id, offered()); key == "" {
+	// a list kept by a configd action's cache offers it up to that long
+	// after (model.Relation.Cache)
+	until := time.Now().Add(relationCache(named))
+	for key = w.keyOf(to, named.Relations, id, offered()); key == "" && time.Now().Before(until); key = w.keyOf(to, named.Relations, id, offered()) {
+		time.Sleep(min(freshPoll, time.Until(until)))
+	}
+	if key == "" {
 		return "", "", cleanup, "the entry created is not offered for " + path
 	}
 	return id, key, cleanup, ""
@@ -481,7 +514,7 @@ func (w *writer) keeps(f *family, id, path string) bool {
 // append to a note.
 func (w *writer) dropAdded(f *family, id string) string {
 	held, _ := getEntry(w.c, f.get, id)
-	if d := w.remove(f, id, held, false); d.err != nil || d.code != 200 {
+	if d := w.remove(f, id, held, false); d.err != nil || d.code != 200 || !d.gone {
 		return fmt.Sprintf("; deleting the entry of %s added for this check: HTTP %d %s", f.add.ModelPath, d.code, trunc(d.raw))
 	}
 	return ""
@@ -523,4 +556,69 @@ func (w *writer) exists(f *family, uuid string) bool {
 	}
 	_, ok := root[get.Wrapper].(map[string]any)
 	return ok
+}
+
+// referringWithOthers: an entry of f that names a new entry of list to in
+// field path and in another field of the sample naming that list, where
+// the firewall takes path only together with them (a bridge's stp, edge or
+// span only for its members). The others, and the results of nameIn; why:
+// "; with <others>: <reason>" when it tried and made none.
+func (w *writer) referringWithOthers(f, to *family, named *model.Node, path string, sample map[string]any) (id, key, ref string, others []string, cleanup func() []string, why string) {
+	for _, p := range probeFields(f.entry, "") {
+		if p.path == path || naming(p.node) == nil {
+			continue
+		}
+		if slices.ContainsFunc(p.node.Relations, func(r model.Relation) bool { return w.byList[listKey(r.Source, r.Items)] == to }) {
+			others = append(others, p.path)
+		}
+	}
+	if len(others) == 0 {
+		return "", "", "", nil, nil, ""
+	}
+	with := "; with another field: "
+	id, key, cleanup, why = w.nameIn(f, to, named, path, sample, map[string]bool{}, func() []string { return w.templateOffers(f, path) })
+	if id == "" {
+		return "", "", "", nil, cleanup, with + why
+	}
+	// one other field at a time: a bridge takes stp with members, but no
+	// member as its span
+	var refusals []string
+	for _, o := range others {
+		body := cloneBody(sample)
+		assign(body, path, key)
+		assign(body, o, key)
+		ref, refusal := w.addFrom(f, body)
+		if ref != "" && w.keeps(f, ref, path) {
+			return id, key, ref, []string{o}, cleanup, ""
+		}
+		if ref != "" {
+			w.dropAdded(f, ref)
+			refusal = "the entry added does not keep it"
+		}
+		refusals = append(refusals, o+": "+refusal)
+	}
+	return "", "", "", nil, cleanup, with + strings.Join(refusals, "; ")
+}
+
+// combined: what the data says a delete does to an entry of list items of
+// class that names the deleted one in all of fields: a refusal by any
+// refuses, a deletion by any deletes the entry; else the first field's own
+// effect. "" when the data names one of them not.
+func combined(u *ir.InUse, class, items string, fields []string) string {
+	effects := map[string]bool{}
+	for _, fld := range fields {
+		fe, ok := u.Effect(class, items, fld)
+		if !ok {
+			return ""
+		}
+		effects[fe.Effect] = true
+	}
+	switch {
+	case effects[model.EffectRefused]:
+		return model.EffectRefused
+	case effects[model.EffectDeleted]:
+		return model.EffectDeleted
+	}
+	fe, _ := u.Effect(class, items, fields[0])
+	return fe.Effect
 }

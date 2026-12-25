@@ -294,7 +294,8 @@
             "required": ["source", "items"],
             "properties": {"source": {"type": "string"}, "items": {"type": "string"},
               "filters": {"type": "array", "items": {"type": "object", "required": ["field", "php"],
-                "properties": {"field": {"type": "string"}, "php": {"type": "string"}, "pattern": {"type": "string"}}}}}
+                "properties": {"field": {"type": "string"}, "php": {"type": "string"}, "pattern": {"type": "string"}}}},
+              "cache": {"type": "integer", "minimum": 1, "description": "the field offers a new entry of the list up to this many seconds after it was made (a configd action keeps its answer); a write naming it before is refused as not offered, and an entry deleted is offered as long"}}
           }
         },
         "constraints": {"type": "object", "additionalProperties": {"type": "string"}},

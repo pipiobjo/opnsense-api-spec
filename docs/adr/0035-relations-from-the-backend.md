@@ -116,3 +116,18 @@ the plugin hooks that register devices (`etc/inc/plugins.inc.d`,
   `TestLiveRelations`, `TestLiveBackendRelations`,
   `TestWriteCyclePrerequisiteByKey`, `TestKeyOf`; 18 mutants in
   `internal/mutation`.
+
+## Amendment 2026-12-25: how long a new entry is not offered (generator 0.47.0)
+
+`cache_ttl` changes no entries an action names, but when a new one shows:
+configd answers from its cache for that many seconds. Measured on
+26.7.11p3: a gateway made reaches a firewall rule's, a static route's and
+a gateway group's options after up to 20 seconds (`interface
+gateways.list`, `cache_ttl:20`), a loopback made reaches an interface
+assignment's devices after up to 60 (`interface list.assign-opts`,
+`cache_ttl:60`); a write naming them before is refused as not offered. The other way round, an entry deleted is still offered as long: an interface assignment made then takes a bridge that no longer exists (seen in the contract test on 26.7.11p3).
+A relation from a configd action carries the action's `cache_ttl` as
+`cache` (seconds); it stays out of the form. The contract test sends a
+write that names an entry it just made again until then, and waits for
+the entry to be offered before it names it (`TestActionCache`,
+`TestWaitsForTheCache`).

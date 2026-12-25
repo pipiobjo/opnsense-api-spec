@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/pipiobjo/opnsense-api-spec/internal/gap"
 	"github.com/pipiobjo/opnsense-api-spec/internal/ir"
@@ -171,6 +172,13 @@ type writer struct {
 	// yet, oldest first; the in-use check names one of them before it makes
 	// another (a list whose values must be unique has few left)
 	made map[string][]string
+	// busy: per list, the entries a cycle works on; what its later steps
+	// make for it never names them (an interface assignment made for a
+	// bridge's members does not take that bridge as its device)
+	busy map[string][]string // by listKey
+	// deleted: per list, the entries deleted and when: a list kept by a
+	// configd action's cache still offers them that long (writer.usable)
+	deleted map[string][]deletedEntry
 }
 
 // modelGaps: the gaps of the model class (nil if unknown).
@@ -251,6 +259,9 @@ func (w *writer) add(f *family, extra *need, depth int) *added {
 	w.rowValues(f, body, depth, res)
 	prefix := f.add.Root() + "."
 	related := map[string]bool{}
+	// fresh: until when a field naming an entry just made may be refused as
+	// not offered (model.Relation.Cache)
+	fresh := map[string]time.Time{}
 	// an add that answers without the new uuid (gap id-not-returned, the
 	// hand-written adds of older controllers): the new entry is the one
 	// the search lists after the add and did not before
@@ -315,6 +326,9 @@ func (w *writer) add(f *family, extra *need, depth int) *added {
 		}
 		if id, _ := out["uuid"].(string); saved && id != "" {
 			res.uuid, res.body = id, body
+			// OPNsense gives a new entry a key a deleted one had (an interface
+			// assignment opt1 again): it is not the one deleted
+			delete(w.gone, id)
 			return res
 		}
 		if saved && before != nil {
@@ -330,6 +344,7 @@ func (w *writer) add(f *family, extra *need, depth int) *added {
 				return res
 			}
 			res.uuid, res.body = fresh[0], body
+			delete(w.gone, fresh[0]) // a new entry under a key used before
 			return res
 		}
 		vals, _ := out["validations"].(map[string]any)
@@ -350,6 +365,12 @@ func (w *writer) add(f *family, extra *need, depth int) *added {
 				}
 			}
 		}
+		if waitFresh(fields, fresh) {
+			// the entry made for it is not offered yet: the same request
+			// again, the round not counted
+			round--
+			continue
+		}
 		var stuck []string
 		for _, fld := range fields {
 			if i := slices.IndexFunc(open, func(c ir.Condition) bool { return c.Holds == fld && wireString(lookup(body, fld)) != "" }); i >= 0 {
@@ -367,7 +388,7 @@ func (w *writer) add(f *family, extra *need, depth int) *added {
 				}
 			}
 			n := node(f.entry, fld)
-			cands := candidates(n, lookup(tmpl, fld))
+			cands := w.usable(f, n, candidates(n, lookup(tmpl, fld)))
 			i, seen := res.tried[fld]
 			if seen {
 				i++
@@ -391,6 +412,9 @@ func (w *writer) add(f *family, extra *need, depth int) *added {
 			if !related[fld] && depth < maxDepth {
 				if id, note, cleanup := w.prerequisiteValue(n, depth+1); id != "" {
 					related[fld] = true
+					if c := relationCache(n); c > 0 {
+						fresh[fld] = time.Now().Add(c)
+					}
 					res.tried[fld] = len(cands)
 					res.chosen[fld] = true
 					res.notes = append(res.notes, note)
@@ -483,7 +507,7 @@ func (w *writer) prereq(n *model.Node, depth int) (string, model.Relation, *fami
 		return "", model.Relation{}, nil, "", nil
 	}
 	var why []string // without an entry: what each list answered
-	for _, rel := range n.Relations {
+	for _, rel := range w.simplestFirst(n.Relations) {
 		f := w.byList[listKey(rel.Source, rel.Items)]
 		if rel.Config != "" {
 			why = append(why, rel.Config+": a list of the configuration no model serves")
@@ -542,10 +566,12 @@ func (w *writer) create(f *family, extra *need, depth int) (string, string, func
 	cleanup := func() []string {
 		w.made[lk] = slices.DeleteFunc(w.made[lk], func(id string) bool { return id == a.uuid })
 		var fs []string
-		if !w.gone[a.uuid] {
+		// gone already (deleted by a check, or its key given to a new entry
+		// and that one deleted): nothing left to clean up
+		if !w.gone[a.uuid] && w.exists(f, a.uuid) {
 			now, _ := getEntry(w.c, f.get, a.uuid)
-			if d := w.remove(f, a.uuid, now, false); d.err != nil || d.code != 200 {
-				fs = append(fs, fmt.Sprintf("deleting prerequisite %s/%s: HTTP %d %s", f.del.Path, a.uuid, d.code, trunc(d.raw)))
+			if d := w.remove(f, a.uuid, now, false); d.err != nil || d.code != 200 || !d.gone {
+				fs = append(fs, fmt.Sprintf("deleting prerequisite %s/%s: HTTP %d %s%s", f.del.Path, a.uuid, d.code, trunc(d.raw), because(d.findings)))
 			}
 		}
 		for _, cl := range a.cleanups {
@@ -559,6 +585,14 @@ func (w *writer) create(f *family, extra *need, depth int) (string, string, func
 func (w *writer) cycle(f *family) *Result {
 	c := w.c
 	a := w.add(f, nil, 0)
+	if a.uuid != "" {
+		if w.busy == nil {
+			w.busy = map[string][]string{}
+		}
+		lk := listKey(f.add.Model, f.add.ModelPath)
+		w.busy[lk] = append(w.busy[lk], a.uuid)
+		defer func() { w.busy[lk] = slices.DeleteFunc(w.busy[lk], func(id string) bool { return id == a.uuid }) }()
+	}
 	defer func() {
 		for _, cl := range a.cleanups {
 			cl()
@@ -1019,4 +1053,155 @@ func modelGets(rel *ir.Release) map[string]*ir.Endpoint {
 		}
 	}
 	return out
+}
+
+// relationCache: how long after an entry is made field n may not offer it
+// yet (the longest model.Relation.Cache of its relations), with a margin.
+func relationCache(n *model.Node) time.Duration {
+	most := 0
+	for _, r := range n.Relations {
+		most = max(most, r.Cache)
+	}
+	if most == 0 {
+		return 0
+	}
+	return time.Duration(most+2) * time.Second
+}
+
+// waitFresh: some field of refused names an entry made for it whose list may
+// not be offered yet (fresh); it waits a little, true while that may still
+// change the answer.
+func waitFresh(refused []string, fresh map[string]time.Time) bool {
+	for _, fld := range refused {
+		if until, ok := fresh[fld]; ok && time.Now().Before(until) {
+			time.Sleep(min(freshPoll, time.Until(until)))
+			return true
+		}
+	}
+	return false
+}
+
+// freshPoll: how often a request refused for a fresh entry is sent again.
+var freshPoll = 3 * time.Second
+
+// usable: cands without the keys field n would name an entry a cycle works
+// on by (writer.busy: an entry must not depend on itself), or an entry
+// deleted less than its relation's cache ago (writer.deleted: the list may
+// still offer it, but it is gone; a new interface assignment would take a
+// bridge that no longer exists).
+func (w *writer) usable(f *family, n *model.Node, cands []string) []string {
+	if n == nil {
+		return cands
+	}
+	var skip []string
+	if f != nil && w.isDevice(f) {
+		// a device the test makes (a bridge, a LAGG) never takes the
+		// interface the test reaches the firewall through: applied, it
+		// would cut the test off (testvm forwards the API to the LAN)
+		skip = append(skip, connection, w.connectionDevice())
+	}
+	for _, r := range n.Relations {
+		fam := w.byList[listKey(r.Source, r.Items)]
+		if fam == nil || fam.get == nil {
+			continue
+		}
+		lk := listKey(fam.add.Model, fam.add.ModelPath)
+		for _, d := range w.deleted[lk] {
+			if time.Since(d.at) < time.Duration(r.Cache+2)*time.Second {
+				if k, ok := keyIn(r, d.id, d.row); ok {
+					skip = append(skip, k)
+				}
+			}
+		}
+		for _, id := range w.busy[lk] {
+			// read as exists does, not checked against the schema: an entry
+			// that is gone answers []
+			_, v, _, _ := w.c.do("GET", fam.get.Path+"/"+id, nil)
+			root := asMap(v)
+			if fam.get.Outer != "" {
+				root = asMap(root[fam.get.Outer])
+			}
+			row, _ := root[fam.get.Wrapper].(map[string]any)
+			if k, ok := keyIn(r, id, row); ok {
+				skip = append(skip, k)
+			}
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(cands), func(c string) bool { return slices.Contains(skip, c) })
+}
+
+// simplestFirst: rels ordered by how many fields naming other
+// entries an entry of each list has, fewest first (stable): the device of an
+// interface assignment is made a loopback, which needs nothing, before a
+// bridge, which needs members (assignments again), so prerequisite chains
+// stay short and free of cycles.
+func (w *writer) simplestFirst(rels []model.Relation) []model.Relation {
+	needs := func(r model.Relation) int {
+		f := w.byList[listKey(r.Source, r.Items)]
+		if f == nil || f.entry == nil {
+			return 1 << 10 // a list nothing adds to: last
+		}
+		n := 0
+		for _, p := range probeFields(f.entry, "") {
+			if len(p.node.Relations) > 0 {
+				n++
+			}
+		}
+		return n
+	}
+	out := slices.Clone(rels)
+	slices.SortStableFunc(out, func(a, b model.Relation) int { return needs(a) - needs(b) })
+	return out
+}
+
+// deletedEntry: an entry remove deleted, as it was, and when.
+type deletedEntry struct {
+	id  string
+	row map[string]any
+	at  time.Time
+}
+
+// forget records entry id of f (row: as it was) as deleted now.
+func (w *writer) forget(f *family, id string, row map[string]any) {
+	if w.deleted == nil {
+		w.deleted = map[string][]deletedEntry{}
+	}
+	lk := listKey(f.add.Model, f.add.ModelPath)
+	w.deleted[lk] = append(w.deleted[lk], deletedEntry{id, row, time.Now()})
+}
+
+// connection: the interface assignment the test reaches the firewall
+// through (tools/testvm.sh forwards the API to 192.168.1.1 on the LAN).
+const connection = "lan"
+
+// assignments: the list of interface assignments, whose field if names the
+// devices an assignment takes.
+var assignments = listKey(`OPNsense\Interfaces\NetworkInterface`, "interface")
+
+// isDevice: entries of f are devices an interface assignment can take (the
+// lists its field if names: bridges, LAGGs, VLANs, ...).
+func (w *writer) isDevice(f *family) bool {
+	a := w.byList[assignments]
+	if a == nil || a.entry == nil {
+		return false
+	}
+	dev := node(a.entry, "if")
+	if dev == nil {
+		return false
+	}
+	return slices.ContainsFunc(dev.Relations, func(r model.Relation) bool { return w.byList[listKey(r.Source, r.Items)] == f })
+}
+
+// connectionDevice: the device of the connection's assignment ("" when it
+// cannot be read): a LAGG names devices, not assignments.
+func (w *writer) connectionDevice() string {
+	a := w.byList[assignments]
+	if a == nil || a.get == nil {
+		return ""
+	}
+	row, err := getEntry(w.c, a.get, connection)
+	if err != nil {
+		return ""
+	}
+	return wireString(row["if"])
 }

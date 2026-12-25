@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/pipiobjo/opnsense-api-spec/internal/controller"
 	"github.com/pipiobjo/opnsense-api-spec/internal/gap"
@@ -105,9 +106,31 @@ type fakeInstance struct {
 	rejectOnly string            // a set of this field fails with a cross-field validation
 	needOnSet  string            // a set without this field is refused
 	setSent    []map[string]string
-	needZone   bool              // hosts must refer to an existing zone
-	lockable   bool              // entries have lock=1 by default and refuse deletion while locked
-	zones      map[string]string // uuid -> name
+	needZone   bool            // hosts must refer to an existing zone
+	lockable   bool            // entries have lock=1 by default and refuse deletion while locked
+	zoneLocks  map[string]bool // zones locked when added (zoneLock): their delete refuses until set lock=0
+	zoneLock   bool
+	// zoneSlow: a new zone is offered only this long after it was made, as
+	// a configd action that keeps its answer; the host's relation says Cache 1
+	zoneSlow time.Duration
+	// zone2: hosts have a second zone field that takes only the zone of
+	// zone (as a bridge's stp only its members); the data says kept for it
+	zone2 bool
+	// zoneKeeps: deleting a zone answers HTTP 200 without deleting it
+	zoneKeeps bool
+	// zoneOnce: a zone can be named by one host only
+	zoneOnce bool
+	// zoneReuse: a new zone gets the lowest key free, one a deleted zone had
+	// (as OPNsense names interface assignments)
+	zoneReuse bool
+	// hostStaged: hosts are kept elsewhere until applied (a model in memory,
+	// as interface assignments): a zone a host names refuses its delete only
+	// once the host is applied (/api/x/settings/reconfigure)
+	hostStaged   bool
+	delPending   bool // a host deleted and not applied since
+	appliedHosts map[string]bool
+	zoneMade     map[string]time.Time
+	zones        map[string]string // uuid -> name
 	// zoneDel: what deleting a zone a host names does: "" deletes the zone
 	// and leaves the host naming it; refused, deleted (the host too), cleared
 	// (the host no longer names it), on-apply (the zones' reconfigure deletes
@@ -183,6 +206,9 @@ func (f *fakeInstance) template() map[string]any {
 	if f.needZone || f.byRefid {
 		zone := map[string]any{"": map[string]any{"value": "none", "selected": float64(1)}}
 		for k, v := range f.zones {
+			if !f.offered(k) {
+				continue
+			}
 			if f.byRefid {
 				// offered by refid only, as a certificate field; a uuid is taken too
 				k = "ref-" + k
@@ -190,6 +216,9 @@ func (f *fakeInstance) template() map[string]any {
 			zone[k] = map[string]any{"value": v, "selected": float64(0)}
 		}
 		t["zone"] = zone
+		if f.zone2 {
+			t["zone2"] = maps.Clone(zone)
+		}
 	}
 	return t
 }
@@ -241,8 +270,13 @@ func (f *fakeInstance) validate(e map[string]string) map[string]any {
 		v["host.iface"] = "Interface is not selected in the general settings."
 	}
 	zid := strings.TrimPrefix(e["zone"], "ref-")
-	if _, ok := f.zones[zid]; f.needZone && !ok {
+	if _, ok := f.zones[zid]; f.needZone && ok && !f.offered(zid) {
+		v["host.zone"] = "Option not in list."
+	} else if f.needZone && !ok {
 		v["host.zone"] = "A value is required."
+	}
+	if f.zone2 && e["zone2"] != "" && e["zone2"] != e["zone"] {
+		v["host.zone2"] = "Contains non zone members."
 	}
 	if f.byRefid && e["zone"] != "" && (zid == e["zone"] || f.zones[zid] == "") {
 		v["host.zone"] = "Option not in list."
@@ -305,7 +339,25 @@ func (f *fakeInstance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		f.zoneN++
 		id := fmt.Sprintf("z%d", f.zoneN)
+		if f.zoneReuse {
+			for n := 1; ; n++ {
+				if _, used := f.zones[fmt.Sprintf("z%d", n)]; !used {
+					id = fmt.Sprintf("z%d", n)
+					break
+				}
+			}
+		}
 		f.zones[id] = name
+		if f.zoneMade == nil {
+			f.zoneMade = map[string]time.Time{}
+		}
+		f.zoneMade[id] = time.Now()
+		if f.zoneLock {
+			if f.zoneLocks == nil {
+				f.zoneLocks = map[string]bool{}
+			}
+			f.zoneLocks[id] = true
+		}
 		reply(map[string]any{"result": "saved", "uuid": id})
 	case p == "/api/x/zones/searchZone":
 		var rows []any
@@ -319,11 +371,25 @@ func (f *fakeInstance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if f.byRefid {
 				z["refid"] = "ref-" + strings.TrimPrefix(p, "/api/x/zones/getZone/")
 			}
+			if f.zoneLock {
+				z["lock"] = map[bool]string{true: "1", false: "0"}[f.zoneLocks[strings.TrimPrefix(p, "/api/x/zones/getZone/")]]
+			}
 			reply(map[string]any{"zone": z})
 		} else {
 			f.readGone++
 			reply([]any{})
 		}
+	case strings.HasPrefix(p, "/api/x/zones/setZone/"):
+		id := strings.TrimPrefix(p, "/api/x/zones/setZone/")
+		if l, ok := zone()["lock"].(string); ok {
+			f.zoneLocks[id] = l == "1"
+		}
+		reply(map[string]any{"result": "saved"})
+	case strings.HasPrefix(p, "/api/x/zones/delZone/") && f.zoneKeeps:
+		reply(map[string]any{"result": "failed"})
+	case strings.HasPrefix(p, "/api/x/zones/delZone/") && f.zoneLocks[strings.TrimPrefix(p, "/api/x/zones/delZone/")]:
+		w.WriteHeader(http.StatusInternalServerError)
+		reply(map[string]any{"errorMessage": "Interface locked, unset lock first before removal", "errorTitle": "locked"})
 	case strings.HasPrefix(p, "/api/x/zones/delZone/"):
 		id := strings.TrimPrefix(p, "/api/x/zones/delZone/")
 		key := id
@@ -340,6 +406,9 @@ func (f *fakeInstance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			switch f.zoneDel {
 			case "refused":
+				if f.hostStaged && !f.appliedHosts[hid] {
+					continue
+				}
 				w.WriteHeader(http.StatusInternalServerError)
 				reply(map[string]any{"errorMessage": "x - " + hid, "errorTitle": "Item zones.zone {" + f.zones[id] + "} in use by:"})
 				return
@@ -354,6 +423,13 @@ func (f *fakeInstance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		delete(f.zones, id)
 		reply(map[string]any{"result": "deleted"})
+	case p == "/api/x/settings/reconfigure":
+		f.delPending = false
+		f.appliedHosts = map[string]bool{}
+		for id := range f.entries {
+			f.appliedHosts[id] = true
+		}
+		reply(map[string]any{"status": "ok"})
 	case p == "/api/x/zones/reconfigure":
 		f.applied++
 		for hid, e := range f.entries {
@@ -392,6 +468,10 @@ func (f *fakeInstance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(map[string]any{"host": f.template()})
 	case p == "/api/x/settings/addHost":
 		e := body()
+		if f.zoneOnce && slices.ContainsFunc(slices.Collect(maps.Values(f.entries)), func(o map[string]string) bool { return o["zone"] == e["zone"] }) {
+			reply(map[string]any{"result": "failed", "validations": map[string]any{"host.zone": "Zone already used."}})
+			return
+		}
 		if v := f.validate(e); len(v) > 0 {
 			reply(map[string]any{"result": "failed", "validations": v})
 			return
@@ -422,11 +502,11 @@ func (f *fakeInstance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		e := f.entries[strings.TrimPrefix(p, "/api/x/settings/setHost/")]
 		in := body()
 		f.setSent = append(f.setSent, in)
-		if merged := maps.Clone(e); f.zoneOnOpt1 || f.refuseZone != "" {
+		if merged := maps.Clone(e); f.zoneOnOpt1 || f.refuseZone != "" || f.zone2 {
 			// the rules over several fields hold for a change too
 			maps.Copy(merged, in)
 			v := f.validate(merged)
-			for _, k := range []string{"host.zone", "host.hostname"} {
+			for _, k := range []string{"host.zone", "host.zone2", "host.hostname"} {
 				if v[k] != nil {
 					reply(map[string]any{"result": "failed", "validations": map[string]any{k: v[k]}})
 					return
@@ -452,6 +532,7 @@ func (f *fakeInstance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(map[string]any{"errorMessage": "Cannot delete this automatically registered cron job."})
 	case strings.HasPrefix(p, "/api/x/settings/delHost/"):
 		delete(f.entries, strings.TrimPrefix(p, "/api/x/settings/delHost/"))
+		f.delPending = f.hostStaged
 		reply(map[string]any{"result": "deleted"})
 	default:
 		http.NotFound(w, r)
@@ -484,8 +565,12 @@ func hostWriter(t *testing.T, srv *httptest.Server, f *fakeInstance) (*writer, *
 		{Name: "iface", Kind: model.KindField, Type: "InterfaceField", BaseType: "BaseListField", Shape: model.ShapeSelect},
 		{Name: "description", Kind: model.KindField, Type: "DescriptionField", BaseType: "DescriptionField"},
 		{Name: "zone", Kind: model.KindField, Type: "ModelRelationField", BaseType: "BaseListField", Shape: model.ShapeSelect,
-			Relations: []model.Relation{{Source: "test.zones", Items: "zones.zone", Key: f.zoneKey}}}, // case as in real models
+			Relations: []model.Relation{{Source: "test.zones", Items: "zones.zone", Key: f.zoneKey, Cache: map[bool]int{true: 1}[f.zoneSlow > 0]}}}, // case as in real models
 	}}
+	if f.zone2 {
+		entry.Children = append(entry.Children, &model.Node{Name: "zone2", Kind: model.KindField, Type: "ModelRelationField", BaseType: "BaseListField", Shape: model.ShapeSelect,
+			Relations: []model.Relation{{Source: "test.zones", Items: "zones.zone"}}})
+	}
 	if f.props {
 		entry.Children = append(entry.Children,
 			&model.Node{Name: "secret", Kind: model.KindField, Type: "UpdateOnlyTextField", BaseType: "TextField", GetEmpty: true},
@@ -493,12 +578,18 @@ func hostWriter(t *testing.T, srv *httptest.Server, f *fakeInstance) (*writer, *
 				List: &model.List{Separator: ",", Ordered: true}})
 	}
 	add := ep("addHost", ir.KindItemAdd)
+	if f.hostStaged {
+		add.Apply = "/api/x/settings/reconfigure"
+	}
 	if f.noID {
 		add.Gaps = []gap.Gap{gap.New(gap.IDNotReturned, "test")}
 	}
 	set := ep("setHost", ir.KindItemSet)
 	set.Gaps, set.Sends = f.setGaps, f.sends
 	del := ep("delHost", ir.KindItemDel)
+	if f.hostStaged {
+		del.Apply = add.Apply
+	}
 	add.Requires, del.Requires = f.requires["add"], f.requires["del"]
 	f2 := &family{get: ep("getHost", ir.KindItemGet), add: add, set: set, del: del,
 		search: ep("searchHost", ir.KindItemSearch), entry: entry}
@@ -508,6 +599,13 @@ func hostWriter(t *testing.T, srv *httptest.Server, f *fakeInstance) (*writer, *
 	zdel := zep("delZone", ir.KindItemDel)
 	zdel.InUse = f.inUse
 	zdel.Gaps = f.zoneGaps
+	var zset *ir.Endpoint
+	zentry := &model.Node{Kind: model.KindArray, Children: []*model.Node{{Name: "name", Kind: model.KindField, Type: "TextField", BaseType: "TextField"}}}
+	if f.zoneLock {
+		zset = zep("setZone", ir.KindItemSet)
+		zdel.Requires = []ir.Condition{{Field: "lock", Value: "0"}}
+		zentry.Children = append(zentry.Children, &model.Node{Name: "lock", Kind: model.KindField, Type: "BooleanField", BaseType: "BooleanField"})
+	}
 	if f.zoneDel == "on-apply" {
 		zdel.Apply = "/api/x/zones/reconfigure"
 	}
@@ -517,13 +615,16 @@ func hostWriter(t *testing.T, srv *httptest.Server, f *fakeInstance) (*writer, *
 	if f.zoneOnOpt1 && !f.ruleUnsaid {
 		entry.Children[3].Gaps = []gap.Gap{gap.New(gap.ModelValidation, "test")}
 	}
-	zones := &family{get: zep("getZone", ir.KindItemGet), add: zep("addZone", ir.KindItemAdd), del: zdel, search: zep("searchZone", ir.KindItemSearch),
-		entry: &model.Node{Kind: model.KindArray, Children: []*model.Node{{Name: "name", Kind: model.KindField, Type: "TextField", BaseType: "TextField"}}}}
+	zones := &family{get: zep("getZone", ir.KindItemGet), add: zep("addZone", ir.KindItemAdd), set: zset, del: zdel, search: zep("searchZone", ir.KindItemSearch),
+		entry: zentry}
 	if f.lockable {
 		entry.Children = append(entry.Children, &model.Node{Name: "lock", Kind: model.KindField, Type: "BooleanField", BaseType: "BooleanField"})
 	}
 	w := &writer{c: c, byList: map[string]*family{listKey(`Test\Zones`, "zones.zone"): zones},
 		settings: map[string]settingsPair{"x/service": {&ir.Endpoint{Path: "/api/x/service/get", Wrapper: "general"}, &ir.Endpoint{Path: "/api/x/service/set", Wrapper: "general"}}}}
+	if f.hostStaged {
+		w.models = map[string]*model.Model{"": {Mount: ":memory:"}} // the hosts' model (its endpoints name none)
+	}
 	return w, f2
 }
 
@@ -1148,4 +1249,9 @@ func (f *fakeInstance) changed(id string) bool {
 		}
 	}
 	return false
+}
+
+// offered: the template offers zone id (zoneSlow).
+func (f *fakeInstance) offered(id string) bool {
+	return f.zoneSlow == 0 || time.Since(f.zoneMade[id]) >= f.zoneSlow
 }

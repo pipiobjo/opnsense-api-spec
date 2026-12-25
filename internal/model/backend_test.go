@@ -213,7 +213,7 @@ func TestLiveBackendRelations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Relation{{Source: gateways, Items: "gateway_item", Key: "name"}, {Config: "gateways.gateway_group", Key: "name"}}
+	want := []Relation{{Source: gateways, Items: "gateway_item", Key: "name", Cache: 20}, {Config: "gateways.gateway_group", Key: "name", Cache: 20}}
 	for _, m := range ms {
 		if m.Class == `OPNsense\Firewall\Filter` {
 			if n := m.Find("rules.rule.gateway"); n == nil || !reflect.DeepEqual(n.Relations, want) {
@@ -223,4 +223,29 @@ func TestLiveBackendRelations(t *testing.T) {
 		}
 	}
 	t.Error("no firewall filter model")
+}
+
+// TestActionCache: an action that keeps its answer (cache_ttl) gives its
+// relations Cache: a new entry is offered up to that many seconds later
+// (measured on 26.7.11p3: a new gateway after up to 20 s, a new loopback for
+// an assignment after up to 60 s). The setting is no part of the form.
+func TestActionCache(t *testing.T) {
+	cached := strings.Replace(demoActions, "message:list things\n", "message:list things\ncache_ttl: 60\n", 1)
+	idx := backendIndex(t, map[string]string{"opnsense/service/conf/actions.d/actions_demo.conf": cached})
+	plain := backendIndex(t, map[string]string{"opnsense/service/conf/actions.d/actions_demo.conf": demoActions})
+	f := idx.form(configdNS+"demo list.things", &checker{})
+	if f != plain.form(configdNS+"demo list.things", &checker{}) {
+		t.Error("cache_ttl changes the form")
+	}
+	rel := Relation{Source: "OPNsense.Demo.Demo", Items: "things.thing", Key: "name"}
+	configdRefs["demo list.things"] = &backendRef{forms: forms(f, "test"), apply: func(*TypeIndex, []string, keepDevice) ([]Relation, error) {
+		return []Relation{rel}, nil
+	}}
+	defer delete(configdRefs, "demo list.things")
+	if got, err := idx.configdRelations("demo list things", allDevices); err != nil || len(got) != 1 || got[0].Cache != 60 {
+		t.Errorf("cached: %+v %v", got, err)
+	}
+	if got, err := plain.configdRelations("demo list things", allDevices); err != nil || len(got) != 1 || got[0].Cache != 0 {
+		t.Errorf("not cached: %+v %v", got, err)
+	}
 }

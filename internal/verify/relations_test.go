@@ -348,3 +348,32 @@ func TestOwnEntriesFirst(t *testing.T) {
 		t.Errorf("got %v", got)
 	}
 }
+
+// TestGatewayValues: a gateway made as a prerequisite lies beyond WAN's
+// network with an address and a monitor of its own each time (a second
+// gateway with the same monitor is refused, measured on 26.7.11p3); an
+// interface a filter asks for stays; IPv6 gets IPv6 addresses.
+func TestGatewayValues(t *testing.T) {
+	gw := sourceValues[model.ClassKey(`OPNsense\Routing\Gateways`)]
+	a, b := gw(map[string]string{}), gw(map[string]string{"ipprotocol": "inet"})
+	if a["interface"] != "wan" || a["fargw"] != "1" || a["ipprotocol"] != "inet" || a["gateway"] == b["gateway"] || a["monitor"] == b["monitor"] || a["gateway"] == a["monitor"] {
+		t.Errorf("two gateways: %v %v", a, b)
+	}
+	if c := gw(map[string]string{"interface": "opt1", "ipprotocol": "inet6"}); c["interface"] != "opt1" || !strings.HasPrefix(c["gateway"], "2001:db8::") || c["ipprotocol"] != "" {
+		t.Errorf("IPv6 on opt1: %v", c)
+	}
+}
+
+// TestAssignmentValues: an interface assignment a filter wants with an IPv6
+// type (ipaddrv6 dhcp6, 6rd or 6to4, as track6-interface offers it) is made
+// with that type through the API's type6; without such a filter nothing is
+// added.
+func TestAssignmentValues(t *testing.T) {
+	ni := sourceValues[model.ClassKey(`OPNsense\Interfaces\NetworkInterface`)]
+	if got := ni(map[string]string{"ipaddrv6": "6rd"}); got["type6"] != "dhcp6" || got["ipaddrv6"] != "" {
+		t.Errorf("filtered: %v", got)
+	}
+	if got := ni(map[string]string{"descr": "x"}); got != nil {
+		t.Errorf("unfiltered: %v", got)
+	}
+}
