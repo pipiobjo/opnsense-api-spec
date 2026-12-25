@@ -90,7 +90,7 @@ func (w *writer) rowValues(f *family, body map[string]any, depth int, res *added
 		for _, m := range c.Rows.Fields {
 			vals := candidates(m, nil)
 			if len(vals) == 0 && depth < maxDepth {
-				if id, note, cleanup := w.prerequisite(m, depth+1); id != "" {
+				if id, note, cleanup := w.prerequisiteValue(m, depth+1); id != "" {
 					vals = []string{id}
 					res.notes = append(res.notes, note)
 					if f.set != nil && gap.Has(f.set.Gaps, gap.RowsLeft) {

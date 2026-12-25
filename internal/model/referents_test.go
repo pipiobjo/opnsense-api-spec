@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -70,7 +71,8 @@ func TestRelationsFromClass(t *testing.T) {
 
 // TestLiveRelations: the descriptions on the code of a real release: which
 // list, by which key, with which filters each class names, and the classes
-// whose options name nothing or come from the backend.
+// whose options name nothing or come from the backend (configd actions,
+// device hooks).
 func TestLiveRelations(t *testing.T) {
 	if _, err := os.Stat(liveApp); err != nil {
 		if os.Getenv("GOLDEN_REQUIRED") == "1" {
@@ -124,6 +126,16 @@ func TestLiveRelations(t *testing.T) {
 		{`OPNsense\IPsec\Swanctl`, "Connections.Connection.pools", rel(Relation{Source: "OPNsense.IPsec.Swanctl", Items: "Pools.Pool"})},
 		// a group by gid
 		{`OPNsense\Auth\User`, "user.group_memberships", rel(Relation{Source: authGroups, Items: "group", Key: "gid"})},
+		// a gateway by name from the backend (gateways.php): all of them;
+		// with -g also the groups; with -l not the disabled ones
+		{`OPNsense\Routes\Route`, "route.gateway", rel(Relation{Source: gateways, Items: "gateway_item", Key: "name"})},
+		{`OPNsense\Firewall\Filter`, "rules.rule.gateway", rel(Relation{Source: gateways, Items: "gateway_item", Key: "name"}, Relation{Source: gatewayGroups, Items: "gateway_group", Key: "name"})},
+		{`OPNsense\Routing\GatewayGroups`, "gateway_group.item", rel(Relation{Source: gateways, Items: "gateway_item", Key: "name", Filters: []Filter{filter("disabled", notEmpty)}})},
+		// values of the system: no relation, no gap
+		{`OPNsense\Auth\User`, "user.shell", nil},
+		{`OPNsense\Kea\KeaDhcpv4`, "options.option.code", nil},
+		{`OPNsense\Core\Hasync`, "syncitems", nil},
+		{`OPNsense\Proxy\Proxy`, "forward.acl.remoteACLs.blacklists.blacklist.filter", nil},
 	} {
 		n := find(c.class, c.path)
 		if !reflect.DeepEqual(n.Relations, c.want) || gap.Has(n.Gaps, gap.ReferencesUnknown) {
@@ -139,9 +151,21 @@ func TestLiveRelations(t *testing.T) {
 	if n := find(`OPNsense\Dnsmasq\Dnsmasq`, "domainoverrides.port"); n.Relations != nil || gap.Has(n.Gaps, gap.ReferencesUnknown) {
 		t.Errorf("a port without aliases: %+v %v", n.Relations, n.Gaps)
 	}
-	// devices from the backend: the gap, nothing claimed
-	if n := find(`OPNsense\Interfaces\NetworkInterface`, "interface.if"); n.Relations != nil || !gap.Has(n.Gaps, gap.ReferencesUnknown) {
+	// devices from the backend: what the hooks register by name, among
+	// them VLANs, LAGGs and loopbacks (lo<deviceId>); a VLAN's parent takes
+	// LAGGs, not GIF tunnels, and OpenVPN only in tap mode
+	has := func(rels []Relation, r Relation) bool {
+		return slices.ContainsFunc(rels, func(x Relation) bool { return reflect.DeepEqual(x, r) })
+	}
+	lagg := Relation{Source: "OPNsense.Interfaces.Lagg", Items: "lagg", Key: "laggif"}
+	gif := Relation{Source: "OPNsense.Interfaces.Gif", Items: "gif", Key: "gifif"}
+	if n := find(`OPNsense\Interfaces\NetworkInterface`, "interface.if"); !has(n.Relations, lagg) || !has(n.Relations, gif) ||
+		!has(n.Relations, Relation{Source: "OPNsense.Interfaces.Loopback", Items: "loopback", Key: "deviceId", Prefix: "lo"}) || gap.Has(n.Gaps, gap.ReferencesUnknown) {
 		t.Errorf("device of an assignment: %+v %v", n.Relations, n.Gaps)
+	}
+	tapClient := Relation{Source: "OPNsense.OpenVPN.OpenVPN", Items: "Instances.Instance", Key: "vpnid", Prefix: "ovpnc", Filters: []Filter{filter("role", "/^client$/"), filter("dev_type", "/^tap$/")}}
+	if n := find(`OPNsense\Interfaces\Vlan`, "vlan.if"); !has(n.Relations, lagg) || has(n.Relations, gif) || !has(n.Relations, tapClient) || gap.Has(n.Gaps, gap.ReferencesUnknown) {
+		t.Errorf("parent of a VLAN: %+v %v", n.Relations, n.Gaps)
 	}
 	// countries name nothing: no relation, no gap
 	for _, m := range ms {

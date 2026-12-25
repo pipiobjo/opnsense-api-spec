@@ -26,6 +26,7 @@ import (
 	"github.com/pipiobjo/opnsense-api-spec/internal/fragment"
 	"github.com/pipiobjo/opnsense-api-spec/internal/ir"
 	"github.com/pipiobjo/opnsense-api-spec/internal/jsonfile"
+	"github.com/pipiobjo/opnsense-api-spec/internal/model"
 	"github.com/pipiobjo/opnsense-api-spec/internal/openapi"
 	"github.com/pipiobjo/opnsense-api-spec/internal/pkgrepo"
 	"github.com/pipiobjo/opnsense-api-spec/internal/quality"
@@ -126,6 +127,23 @@ func (p *Pipeline) logf(format string, a ...any) {
 
 const mvcPrefix = "usr/local/opnsense/mvc/app/"
 
+// sourcePath maps a file of a package to its place in the app dir, or ""
+// when the generator does not read it.
+func sourcePath(name string) string {
+	if strings.HasPrefix(name, mvcPrefix) {
+		if strings.HasSuffix(name, ".xml") || strings.HasSuffix(name, ".php") || strings.HasSuffix(name, ".volt") {
+			return strings.TrimPrefix(name, mvcPrefix)
+		}
+		return ""
+	}
+	for _, p := range []string{"usr/local/opnsense/service/conf/actions.d/", "usr/local/opnsense/scripts/", "usr/local/etc/inc/plugins.inc.d/"} {
+		if strings.HasPrefix(name, p) {
+			return model.BackendDir + "/" + strings.TrimPrefix(name, "usr/local/")
+		}
+	}
+	return ""
+}
+
 // Fetched is the result of Fetch: verified, extracted sources of one
 // release and their attribution to packages.
 type Fetched struct {
@@ -157,7 +175,7 @@ func (p *Pipeline) VerifiedCatalog(version string) (*pkgrepo.Catalog, pkgrepo.Ke
 }
 
 // Fetch downloads and verifies the catalog and packages of a release and
-// unpacks their MVC sources into one app directory, as on a firewall. With
+// unpacks their MVC and backend sources (model.BackendDir) into one app directory, as on a firewall. With
 // plugins, all os-* packages except -devel variants are included. An empty
 // dir means <SrcRoot>/<release>/{core,core+plugins}.
 func (p *Pipeline) Fetch(version string, plugins bool, dir string) (*Fetched, error) {
@@ -204,7 +222,7 @@ func (p *Pipeline) Fetch(version string, plugins bool, dir string) (*Fetched, er
 			return nil, err
 		}
 		files, err := pkgrepo.ReadArchive(bytes.NewReader(data), func(n string) bool {
-			return strings.HasPrefix(n, mvcPrefix) && (strings.HasSuffix(n, ".xml") || strings.HasSuffix(n, ".php") || strings.HasSuffix(n, ".volt"))
+			return sourcePath(n) != ""
 		})
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", pk.Name, err)
@@ -216,7 +234,7 @@ func (p *Pipeline) Fetch(version string, plugins bool, dir string) (*Fetched, er
 		sort.Strings(names)
 		for _, name := range names {
 			content := files[name]
-			rel := strings.TrimPrefix(name, mvcPrefix)
+			rel := sourcePath(name)
 			sum := sha256.Sum256(content)
 			if prev, ok := f.Owners.Owner[rel]; ok {
 				if digest[rel] == sum {

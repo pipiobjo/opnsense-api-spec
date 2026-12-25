@@ -349,6 +349,13 @@ func expectedKey(rel model.Relation, id string, row map[string]any) (string, boo
 			return "", false
 		}
 	}
+	return keyIn(rel, id, row)
+}
+
+// keyIn: the value a field of relation rel names entry id by, row its
+// values: the uuid or its key, with prefix and suffix; false when the
+// entry has no key.
+func keyIn(rel model.Relation, id string, row map[string]any) (string, bool) {
 	key := id
 	if rel.Key != "" {
 		v, ok := row[rel.Key]

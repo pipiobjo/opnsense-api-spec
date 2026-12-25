@@ -51,10 +51,10 @@ misreading would go unnoticed.
    apply, becomes the relation's filters.
 3. A class whose options name no entries (countries, protocols, ciphers,
    privileges) is described as naming nothing. A class without a
-   description, options from a backend script (`configd`), or a setting
-   the description cannot place leave the field the gap
-   `references-unknown`, next to the relations the description does
-   place.
+   description or a setting the description cannot place leave the
+   field the gap `references-unknown`, next to the relations the
+   description does place. Options from the backend (`configd`) are
+   described by [ADR 0035](0035-relations-from-the-backend.md).
 4. A form nobody reviewed keeps the description, marked with the form
    (`relations[].unreviewed`). The contract test confirms or refutes it:
    every entry of the list that the filters let through must be offered
@@ -74,7 +74,7 @@ misreading would go unnoticed.
   groups and users, 6 virtual IPs, 2 gateways and 4 more; 40 fields carry `references-unknown`, 33 of them
   `JsonKeyValueStoreField`s whose options come from `configd` (among them
   the gateway of a firewall rule), and the device of an interface
-  assignment. Reading those backend scripts is a later step.
+  assignment. ADR 0035 reads those (generator 0.45.0).
 - The contract test now also creates entries for and deletes entries
   named by these fields (`in_use`).
 - A consumer must read `key`, `prefix`, `suffix` and `config` before it

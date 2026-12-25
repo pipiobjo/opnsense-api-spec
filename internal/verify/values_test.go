@@ -117,6 +117,8 @@ type fakeInstance struct {
 	// byRefid: a host may name a zone, by its refid only, as a certificate
 	// field names a certificate (the field is optional then)
 	byRefid bool
+	// zoneKey: the key the host's relation names a zone by (model.Relation.Key)
+	zoneKey string
 	// zoneOnOpt1: a host may name a zone only on interface opt1 (a rule over
 	// several fields: iface carries model-validation, unless ruleUnsaid)
 	zoneOnOpt1, ruleUnsaid bool
@@ -468,7 +470,7 @@ func hostWriter(t *testing.T, srv *httptest.Server, f *fakeInstance) (*writer, *
 		{Name: "iface", Kind: model.KindField, Type: "InterfaceField", BaseType: "BaseListField", Shape: model.ShapeSelect},
 		{Name: "description", Kind: model.KindField, Type: "DescriptionField", BaseType: "DescriptionField"},
 		{Name: "zone", Kind: model.KindField, Type: "ModelRelationField", BaseType: "BaseListField", Shape: model.ShapeSelect,
-			Relations: []model.Relation{{Source: "test.zones", Items: "zones.zone"}}}, // case as in real models
+			Relations: []model.Relation{{Source: "test.zones", Items: "zones.zone", Key: f.zoneKey}}}, // case as in real models
 	}}
 	if f.props {
 		entry.Children = append(entry.Children,
@@ -637,6 +639,21 @@ func TestWriteCycleCreatesPrerequisite(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(r.Notes, " "), "prerequisite entry created via /api/x/zones/addZone") {
 		t.Errorf("prerequisite must be visible: %v", r.Notes)
+	}
+	if len(f.zones) != 0 || len(f.entries) != 0 {
+		t.Errorf("left behind: zones %v, entries %v", f.zones, f.entries)
+	}
+}
+
+// Claim: a prerequisite entry is named by the key the relation says, not
+// by its uuid: a field naming zones by refid gets the new zone's refid.
+// Before, the uuid was written and refused ("Option not in list").
+func TestWriteCyclePrerequisiteByKey(t *testing.T) {
+	f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN"}, needZone: true,
+		byRefid: true, zoneKey: "refid", inUse: &ir.InUse{Kept: true}}
+	r := hostCycle(t, f)
+	if r.Status != "ok" || r.Sample["zone"] != "ref-z1" {
+		t.Errorf("status %s, sample %v, findings %v: the zone's refid must be written", r.Status, r.Sample, r.Findings)
 	}
 	if len(f.zones) != 0 || len(f.entries) != 0 {
 		t.Errorf("left behind: zones %v, entries %v", f.zones, f.entries)

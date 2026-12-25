@@ -389,7 +389,7 @@ func (w *writer) add(f *family, extra *need, depth int) *added {
 				continue
 			}
 			if !related[fld] && depth < maxDepth {
-				if id, note, cleanup := w.prerequisite(n, depth+1); id != "" {
+				if id, note, cleanup := w.prerequisiteValue(n, depth+1); id != "" {
 					related[fld] = true
 					res.tried[fld] = len(cands)
 					res.chosen[fld] = true
@@ -441,8 +441,46 @@ func listKey(class, items string) string {
 }
 
 func (w *writer) prerequisite(n *model.Node, depth int) (string, string, func() []string) {
+	id, _, _, note, cleanup := w.prereq(n, depth)
+	return id, note, cleanup
+}
+
+// prerequisiteValue is prerequisite, with the value field n names the
+// entry by: its uuid, or its key with prefix and suffix (a gateway's
+// name, a loopback's lo<deviceId>). An entry whose key cannot be read is
+// deleted again.
+func (w *writer) prerequisiteValue(n *model.Node, depth int) (string, string, func() []string) {
+	id, rel, f, note, cleanup := w.prereq(n, depth)
+	if id == "" || rel.Key == "" && rel.Prefix == "" && rel.Suffix == "" {
+		return id, note, cleanup
+	}
+	var row map[string]any
+	why := ""
+	if rel.Key != "" {
+		var err error
+		switch {
+		case f.get == nil:
+			why = "no read of the entry for its " + rel.Key
+		default:
+			if row, err = getEntry(w.c, f.get, id); err != nil {
+				why = "its " + rel.Key + " not read: " + err.Error()
+			}
+		}
+	}
+	if why == "" {
+		if key, ok := keyIn(rel, id, row); ok {
+			return key, note, cleanup
+		}
+		why = "it has no " + rel.Key
+	}
+	cleanup()
+	return "", note + "; " + why, nil
+}
+
+// prereq: prerequisite, with the relation and list the entry is of.
+func (w *writer) prereq(n *model.Node, depth int) (string, model.Relation, *family, string, func() []string) {
 	if n == nil {
-		return "", "", nil
+		return "", model.Relation{}, nil, "", nil
 	}
 	var why []string // without an entry: what each list answered
 	for _, rel := range n.Relations {
@@ -468,11 +506,11 @@ func (w *writer) prerequisite(n *model.Node, depth int) (string, string, func() 
 		}
 		id, note, cleanup := w.create(f, with, depth)
 		if id != "" {
-			return id, note, cleanup
+			return id, rel, f, note, cleanup
 		}
 		why = append(why, note)
 	}
-	return "", strings.Join(why, "; "), nil
+	return "", model.Relation{}, nil, strings.Join(why, "; "), nil
 }
 
 // notCreated: why add made no entry, for the note of whoever needed it.

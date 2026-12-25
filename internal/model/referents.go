@@ -9,8 +9,9 @@
 // address or its uuid. The forms of their code are reviewed like the
 // checks (validation.go): a form nobody reviewed keeps the description,
 // marked unreviewed until the contract test confirms it (Relation.Unreviewed,
-// ADR 0018). A class without a description, or whose options come from a
-// backend script, leaves the gap references-unknown.
+// ADR 0018). A class without a description leaves the gap
+// references-unknown; options from the backend (configd actions, device
+// hooks) are described in backend.go.
 
 package model
 
@@ -223,27 +224,35 @@ var referents = map[string]*referent{
 			return rels, nil
 		}},
 	// the model's own VLANs, not QinQ ones, by device; besides the devices
-	// the backend reports
+	// of the running system (configd interface list ifconfig) other than
+	// VLANs, loopback, enc, pflog, pfsync and point-to-point ones: of the
+	// devices entries create, no GIF, GRE, PPP or IPsec ones, and OpenVPN
+	// only in tap mode (measured on 26.7.11: wg, vxlan, tap, bridge, lagg
+	// offered)
 	`opnsense\interfaces\fieldtypes\vlaninterfacefield`: {methods: []string{"actionpostloadingevent"}, forms: forms("38e3f56c017c639e", "25.7-26.7.2", "c9fe0c097d58a981", "26.7.3-26.7 (bridges among the devices)"),
-		apply: func(settings) ([]Relation, error) {
-			return []Relation{{Items: "vlan", Key: "vlanif", Filters: []Filter{filter("vlanif", `/^(?!qinq)/`)}}},
-				errors.New("it also offers the devices the backend reports (configd interface list ifconfig), which may be a LAGG's device")
+		apply: func(s settings) ([]Relation, error) {
+			rels, err := s.t.configdRelations("interface list ifconfig", vlanParents)
+			return append([]Relation{{Items: "vlan", Key: "vlanif", Filters: []Filter{filter("vlanif", `/^(?!qinq)/`)}}}, rels...), err
 		}},
-	// options from a backend script: what they name is not in this code
+	// the devices an assignment can take (configd interface list assign-opts)
 	`opnsense\interfaces\fieldtypes\devicefield`: {methods: []string{"actionpostloadingevent"}, forms: forms("ca82ab848d1bd385", "26.7-26.7"),
-		apply: func(settings) ([]Relation, error) {
-			return nil, errors.New("its options are the devices the backend reports (configd interface list assign-opts), among them VLAN, LAGG, bridge and tunnel devices")
+		apply: func(s settings) ([]Relation, error) {
+			return s.t.configdRelations("interface list assign-opts", allDevices)
 		}},
+	// the devices of the running system (configd interface list ifconfig)
 	`opnsense\diagnostics\fieldtypes\interfacefield`: {methods: []string{"actionpostloadingevent"}, forms: forms("6a06759124b3cd83", "25.7-26.7"),
-		apply: func(settings) ([]Relation, error) {
-			return nil, errors.New("its options are the devices the backend reports (configd interface list ifconfig)")
+		apply: func(s settings) ([]Relation, error) {
+			return s.t.configdRelations("interface list ifconfig", allDevices)
 		}},
 	baseNS + "jsonkeyvaluestorefield": {methods: []string{"actionpostloadingevent"}, forms: forms("25ee48bcd9cd21ac", "25.7-25.7.3", "9b2a54edfc24f4b8", "25.7.4-25.7.6", "799a2ccde0106bc8", "25.7.7-26.7"),
 		apply: func(s settings) ([]Relation, error) {
-			if a, ok := s.xml("ConfigdPopulateAct"); ok {
-				return nil, fmt.Errorf("its options come from the backend (configd %s)", a)
+			if a, ok := s.xml("ConfigdPopulateAct"); ok && strings.TrimSpace(a) != "" {
+				return s.t.configdRelations(a, allDevices)
 			}
-			return nil, errors.New("its options come from a file or the backend")
+			if f, ok := s.xml("SourceFile"); ok && strings.TrimSpace(f) != "" {
+				return s.t.fileRelations(strings.TrimSpace(f))
+			}
+			return nil, errors.New("it names neither a configd action nor a source file")
 		}},
 	// fixed values or values of the system, no entries
 	`opnsense\auth\fieldtypes\privfield`:                {methods: []string{"actionpostloadingevent"}, forms: forms("60c5636ded537359", "25.7-26.7"), apply: nothing},                                      // ACL privileges
@@ -287,13 +296,9 @@ func (t *TypeIndex) relations(chain []string, n *Node) {
 			apply = a
 		}
 		rels, err := apply(settings{t, chain, n, c, &used})
-		if r.forms[f] == "" {
-			// a form nobody reviewed: the description is an assumption
-			// until the contract test confirms it
-			for i := range rels {
-				rels[i].Unreviewed = t.baseName(c) + " " + f
-			}
-		}
+		// a form nobody reviewed: the description is an assumption until
+		// the contract test confirms it
+		rels, err = t.reviewed(rels, err, r.forms[f] != "", t.baseName(c)+" "+f)
 		n.Relations = rels
 		if err != nil {
 			n.Gaps = append(n.Gaps, gap.New(gap.ReferencesUnknown, "%s: %v", t.baseName(c), err))

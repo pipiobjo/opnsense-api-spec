@@ -36,7 +36,7 @@ func usage() {
 commands:
   releases [-series S]     list release snapshots on the mirror, in version
                            order (the last line is the newest)
-  fetch  -release X        download, verify and unpack MVC sources
+  fetch  -release X        download, verify and unpack MVC and backend sources
   build  -release X        fetch + build IR, OpenAPI and coverage into -out
   matrix -series A,B       build every release of the series (with plugins),
                            diffs between consecutive releases, dist/index.json

@@ -698,6 +698,7 @@ func (t *TypeIndex) Forms() []string {
 		}
 		out = append(out, fmt.Sprintf("%s(options) %s %s", t.baseName(c), f, note))
 	}
+	out = append(out, t.backendForms()...)
 	if t.code[baseNS+"basefield"] != "" {
 		f := t.form(baseNS+"basefield", caseCode)
 		note := caseCode.forms[f]

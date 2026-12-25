@@ -293,7 +293,7 @@ func (w *writer) nameIn(f, to *family, named *model.Node, path string, sample ma
 			// without options, nothing tells whether the field can name it
 			continue
 		}
-		if k := w.keyOf(to, made, keys); k != "" && !inSample[k] && !inSample[made] {
+		if k := w.keyOf(to, named.Relations, made, keys); k != "" && !inSample[k] && !inSample[made] {
 			return made, k, nil, ""
 		}
 	}
@@ -305,7 +305,7 @@ func (w *writer) nameIn(f, to *family, named *model.Node, path string, sample ma
 		// another relation of the field made it
 		return "", "", cleanup, "the entry created is of another list"
 	}
-	if key = w.keyOf(to, id, offered()); key == "" {
+	if key = w.keyOf(to, named.Relations, id, offered()); key == "" {
 		return "", "", cleanup, "the entry created is not offered for " + path
 	}
 	return id, key, cleanup, ""
@@ -325,16 +325,25 @@ func (w *writer) templateOffers(f *family, path string) []string {
 }
 
 // keyOf: the key a field offers entry id of list to by, among keys: its uuid,
-// else a value of the entry (a certificate's refid, a category's or a
-// gateway's name); "" when it is not offered. A field that offers nothing
-// (its get shows no options) is given the uuid.
-func (w *writer) keyOf(to *family, id string, keys []string) string {
+// else the key its relation to that list names (a gateway's name, a
+// loopback's lo<deviceId>), else any value of the entry offered (a
+// certificate's refid); "" when it is not offered. A field that offers
+// nothing (its get shows no options) is given the uuid.
+func (w *writer) keyOf(to *family, rels []model.Relation, id string, keys []string) string {
 	if len(keys) == 0 || slices.Contains(keys, id) {
 		return id
 	}
 	e, err := getEntry(w.c, to.get, id)
 	if err != nil {
 		return ""
+	}
+	for _, rel := range rels {
+		if listKey(rel.Source, rel.Items) != listKey(to.add.Model, to.add.ModelPath) {
+			continue
+		}
+		if k, ok := keyIn(rel, id, e); ok && slices.Contains(keys, k) {
+			return k
+		}
 	}
 	for _, k := range slices.Sorted(maps.Keys(e)) {
 		if v := wireString(e[k]); v != "" && slices.Contains(keys, v) {

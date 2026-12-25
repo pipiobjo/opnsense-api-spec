@@ -4,7 +4,9 @@
 package verify
 
 import (
+	"encoding/json"
 	"maps"
+	"net/http"
 	"net/http/httptest"
 	"slices"
 	"testing"
@@ -12,6 +14,7 @@ import (
 	"github.com/pipiobjo/opnsense-api-spec/internal/controller"
 	"github.com/pipiobjo/opnsense-api-spec/internal/gap"
 	"github.com/pipiobjo/opnsense-api-spec/internal/ir"
+	"github.com/pipiobjo/opnsense-api-spec/internal/model"
 )
 
 // TestInUse: after the cycle, a host names a new zone and the zone is
@@ -304,5 +307,35 @@ func TestInUseReferringFirst(t *testing.T) {
 	}
 	if len(f.entries) > 0 || !maps.Equal(f.zones, map[string]string{"s1": "system1", "s2": "system2"}) {
 		t.Errorf("left hosts %v, zones %v", f.entries, f.zones)
+	}
+}
+
+// TestKeyOf: the key an entry is offered by is the one its relation names,
+// with the prefix (a loopback as lo<deviceId>), before any other value of
+// the entry that happens to be offered; without a relation to the list,
+// any offered value of it.
+func TestKeyOf(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"zone": map[string]any{"name": "x", "number": "7"}})
+	}))
+	defer srv.Close()
+	c, err := NewClient(srv.URL, "k", "s", []string{"127.0.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.HTTP = srv.Client()
+	w := &writer{c: c}
+	to := &family{add: &ir.Endpoint{Model: `Test\Zones`, ModelPath: "zones.zone"}, get: &ir.Endpoint{Path: "/api/x/zones/getZone", Wrapper: "zone"}}
+	byNumber := []model.Relation{{Source: "test.zones", Items: "zones.zone", Key: "number", Prefix: "zone"}}
+	other := []model.Relation{{Source: "test.other", Items: "others.other", Key: "number", Prefix: "zone"}}
+	keys := []string{"x", "zone7"}
+	if got := w.keyOf(to, byNumber, "u1", keys); got != "zone7" {
+		t.Errorf("by its relation: %q, want zone7", got)
+	}
+	if got := w.keyOf(to, other, "u1", keys); got != "x" {
+		t.Errorf("a relation to another list: %q, want any offered value (x)", got)
+	}
+	if got := w.keyOf(to, byNumber, "u1", []string{"u1"}); got != "u1" {
+		t.Errorf("offered by uuid: %q", got)
 	}
 }

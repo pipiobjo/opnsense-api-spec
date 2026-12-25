@@ -279,6 +279,9 @@ type TypeIndex struct {
 	methodCode  map[string]map[string]string
 	validates   map[string]bool // declares getValidators or isValidInput
 	callsParent map[string]bool // its getValidators (if any) calls parent::getValidators
+	// the backend (backend.go): configd actions defined, device hooks present
+	actions map[string]bool
+	hooks   []string
 }
 
 var (
@@ -362,6 +365,15 @@ func BuildTypeIndex(modelsDir string) (*TypeIndex, error) {
 	}
 	// the authentication servers AuthenticationServerField lists
 	if err := idx.readCode(filepath.Join(filepath.Dir(modelsDir), "library", "OPNsense", "Auth", "AuthenticationFactory.php")); err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	// the model code the backend relies on: gateways.list, the IPsec VTIs
+	for _, f := range []string{"Routing/Gateways.php", "Routing/GatewayGroups.php", "IPsec/Swanctl.php"} {
+		if err := idx.readCode(filepath.Join(modelsDir, "OPNsense", filepath.FromSlash(f))); err != nil && !os.IsNotExist(err) {
+			return nil, err
+		}
+	}
+	if err := idx.readBackend(filepath.Join(filepath.Dir(modelsDir), BackendDir)); err != nil {
 		return nil, err
 	}
 	// the firewall's Util, which some field classes check with
