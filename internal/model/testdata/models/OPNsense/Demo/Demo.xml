@@ -95,6 +95,9 @@
             </levels>
             <service type=".\BackendServiceField">
                 <Default>other</Default>
+                <filters>
+                    <enabled>/^1$/</enabled>
+                </filters>
                 <OptionValues>
                     <listed>Listed</listed>
                 </OptionValues>

@@ -35,6 +35,7 @@
 | [0031](0031-evidence-per-field.md) | Every setting is confirmed, or the data says why not | implemented |
 | [0032](0032-web-pages-as-a-source.md) | The web pages as a second source for what is missing | implemented |
 | [0033](0033-the-test-knows-only-the-data.md) | The contract test knows only what the data says | implemented |
+| [0034](0034-relations-from-field-classes.md) | Relations from the code of field classes, by reviewed forms, confirmed by the contract test | implemented |
 
 Format: context, decision, consequences, evidence. A superseded ADR stays
 and links to its successor.

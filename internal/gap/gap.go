@@ -51,6 +51,7 @@ const (
 	CustomSave          Code = "custom-save"           // own code between request and stored data (toLegacy/fromLegacy, serializeToConfig)
 	ValidationUnknown   Code = "validation-unknown"    // a class of the field's type checks the value in a way the data does not describe
 	ModelValidation     Code = "model-validation"      // the model's performValidation or <Constraints> check the field together with other fields or entries
+	ReferencesUnknown   Code = "references-unknown"    // the field type builds its options at run time; which entries they name is not derived
 )
 
 // Gap is one finding of the generator.

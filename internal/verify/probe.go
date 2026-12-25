@@ -60,7 +60,10 @@ const (
 	// ADR 0019): an offered key accepted, a key it does not offer rejected
 	ClaimOffered    Claim = "offered"
 	ClaimNotOffered Claim = "not-offered"
-	ClaimCase       Claim = "case" // accepted, read back in the case the firewall stores (limits.case)
+	// the keys a field offers are those of the entries its relations name
+	// (writer.relationEvidence)
+	ClaimRelation Claim = "relation"
+	ClaimCase     Claim = "case" // accepted, read back in the case the firewall stores (limits.case)
 	// accepted, read back as the field's class converts it on write
 	// (limits.write: trimmed, in lower case)
 	ClaimWrite Claim = "write"
@@ -615,6 +618,9 @@ type target struct {
 	with map[string][]with
 	// own: per relation field, the entries created for it (writer.relate)
 	own map[string][]string
+	// related: what the offered keys said about relations described from an
+	// unreviewed code form (writer.relationEvidence)
+	related []Probe
 }
 
 // ownFirst: the keys offered for a field, those created for it before others: a
@@ -728,6 +734,7 @@ func probeResult(set *ir.Endpoint, t target, root *model.Node, gaps ...[]gap.Gap
 	r.HTTP = 200
 	var explained []string
 	r.Probes, r.Findings, explained, r.Notes, r.Unprobed = probeRun(t, fields)
+	r.Probes = append(r.Probes, t.related...)
 	for i := range r.Probes {
 		p := &r.Probes[i]
 		p.Value = unmade(p.Value)

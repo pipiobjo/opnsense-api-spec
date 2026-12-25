@@ -783,6 +783,14 @@ func (d *Doc) field(n *model.Node) *Field {
 		f.Limits = nil
 		f.Gaps = addUnique(f.Gaps, string(gap.ValidationUnknown))
 	}
+	// so are relations described from such a form: until then which
+	// entries the field names is unknown
+	if i := slices.IndexFunc(f.Relations, func(r model.Relation) bool {
+		return r.Unreviewed != "" && !d.confirmed([]string{r.Unreviewed})
+	}); i >= 0 {
+		f.Relations = nil
+		f.Gaps = addUnique(f.Gaps, string(gap.ReferencesUnknown))
+	}
 	// an empty default and no default both leave the field empty
 	if f.Default != nil && *f.Default == "" {
 		f.Default = nil

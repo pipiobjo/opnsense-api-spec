@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
-	"strings"
 
 	"github.com/pipiobjo/opnsense-api-spec/internal/gap"
 	"github.com/pipiobjo/opnsense-api-spec/internal/ir"
@@ -75,68 +74,47 @@ func (w *writer) relate(t *target, root *model.Node) (cleanups []func() []string
 		if len(keys) == 0 {
 			notes = append(notes, fmt.Sprintf("%s: no entry it can name was created", f.path))
 		}
+		if keys, ok := offered(); ok {
+			t.related = append(t.related, w.relationEvidence(f.path, named, keys)...)
+		}
 	}
 	return cleanups, notes
 }
 
-// classSources: field classes that list entries of one model without the model
-// XML saying so (ModelRelationField names its source there).
-var classSources = map[string]map[string]model.Relation{
-	"CategoryField": {"": {Source: `OPNsense\Firewall\Category`, Items: "categories.category"}},
-	// the gateways of the interface the entry is: the first one added to a VM
-	"GatewayField": {
-		"inet":  {Source: `OPNsense\Routing\Gateways`, Items: "gateway_item", Filters: []model.Filter{{Field: "interface", Pattern: "^opt1$"}, {Field: "ipprotocol", Pattern: "^inet$"}, {Field: "gateway", Pattern: `^192\.0\.2\.1$`}, {Field: "fargw"}}},
-		"inet6": {Source: `OPNsense\Routing\Gateways`, Items: "gateway_item", Filters: []model.Filter{{Field: "interface", Pattern: "^opt1$"}, {Field: "ipprotocol", Pattern: "^inet6$"}}},
+// sourceValues: values that make an entry of a list (model.ClassKey) easier to
+// create than its own sample does, from those the relation's filters chose
+// (with): a VPN server that asks for no certificate needs no authority
+// first; a gateway on the first interface added to a VM (opt1), an IPv4 one
+// as a far gateway, outside any subnet of the interface.
+var sourceValues = map[string]func(with map[string]string) map[string]string{
+	model.ClassKey(`OPNsense\OpenVPN\OpenVPN`): func(map[string]string) map[string]string {
+		return map[string]string{"role": "server", "cert": "", "verify_client_cert": "none", "authmode": "Local Database"}
 	},
-	"OpenVPNServerField": {"": {Source: `OPNsense\OpenVPN\OpenVPN`, Items: "Instances.Instance"}},
-	"CertificateField": {
-		"cert": {Source: `OPNsense\Trust\Cert`, Items: "cert"},
-		"ca":   {Source: `OPNsense\Trust\Ca`, Items: "ca"},
-		"crl":  {Source: revocationLists},
-	},
-	"VirtualIPField": {
-		"carp": {Source: `OPNsense\Interfaces\Vip`, Items: "vip", Filters: []model.Filter{{Field: "mode", Pattern: "^carp$"}}},
+	model.ClassKey(`OPNsense\Routing\Gateways`): func(with map[string]string) map[string]string {
+		if with["ipprotocol"] == "inet" {
+			return map[string]string{"interface": "opt1", "gateway": "192.0.2.1", "fargw": "1"}
+		}
+		return map[string]string{"interface": "opt1"}
 	},
 }
 
-// sourceValues: values that make an entry of a list easier to create than its own
-// sample does: a VPN server that asks for no certificate needs no authority first.
-var sourceValues = map[string]map[string]string{
-	`OPNsense\OpenVPN\OpenVPN`: {"role": "server", "cert": "", "verify_client_cert": "none", "authmode": "Local Database"},
-}
-
-// revocationLists: no model, see writer.revocationList.
+// revocationLists: the configuration's revocation lists (model.Relation.Config),
+// which no model serves; see writer.revocationList.
 const revocationLists = "crl"
 
-// naming: the field with the relations its values come from, the model's or its
-// class's; nil when it names no entries.
+// naming: the field when it names entries of a list (model.Relation); nil when
+// it names none.
 func naming(n *model.Node) *model.Node {
 	if len(n.Relations) > 0 {
 		return n
 	}
-	kinds := classSources[strings.TrimPrefix(n.Type, ".\\")]
-	kind := ""
-	for k, v := range n.Props {
-		if strings.EqualFold(k, "Type") || strings.EqualFold(k, "Protocol") {
-			kind = strings.ToLower(strings.TrimSpace(v))
-		}
-	}
-	rel, ok := kinds[kind]
-	if !ok && n.Type == "CertificateField" {
-		rel, ok = kinds["cert"], true // its default
-	}
-	if !ok {
-		return nil
-	}
-	out := *n
-	out.Relations = []model.Relation{rel}
-	return &out
+	return nil
 }
 
 // nameable creates one entry field n can name and returns what deletes it; nil
 // when none was created.
 func (w *writer) nameable(n *model.Node) func() []string {
-	if n.Relations[0].Source == revocationLists {
+	if n.Relations[0].Config == revocationLists {
 		return w.revocationList()
 	}
 	if e := w.otherwise[listKey(n.Relations[0].Source, n.Relations[0].Items)]; e.set != nil {
@@ -311,4 +289,72 @@ func filterNeed(filters []model.Filter, entry *model.Node, own map[string]string
 		return nil
 	}
 	return &need{Values: vals}
+}
+
+// relationEvidence: what the keys a field offers say about the relations the
+// data describes from a code form nobody reviewed (model.Relation.Unreviewed,
+// ADR 0018). Each entry of such a list that passes the relation's filters
+// should be offered as Prefix + its Key (its id when "") + Suffix: one probe
+// per relation, agreed when all such entries are offered, refuting when one
+// is not. No probe where no entry can be told: the list has none, its rows
+// do not show the key or a filter's field, or a filter Go cannot match.
+func (w *writer) relationEvidence(field string, n *model.Node, offered []string) []Probe {
+	var out []Probe
+	for _, rel := range n.Relations {
+		f := w.byList[listKey(rel.Source, rel.Items)]
+		if rel.Unreviewed == "" || rel.Config != "" || f == nil || f.search == nil {
+			continue
+		}
+		rows, err := searchRows(w.c, f.search)
+		if err != nil {
+			continue
+		}
+		var missing, found []string
+		for _, id := range slices.Sorted(maps.Keys(rows)) {
+			key, ok := expectedKey(rel, id, rows[id])
+			if !ok {
+				continue
+			}
+			if slices.Contains(offered, key) {
+				found = append(found, key)
+			} else {
+				missing = append(missing, key)
+			}
+		}
+		p := Probe{Field: field, Claim: ClaimRelation, Accept: true, Forms: []string{rel.Unreviewed}, Offered: offered}
+		switch {
+		case len(missing) > 0:
+			p.Value, p.Outcome = missing[0], OutcomeRefutes
+		case len(found) > 0:
+			p.Value, p.Outcome = found[0], OutcomeAgreed
+		default:
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+// expectedKey: the key a field offers for entry id (its search row) of rel's
+// list; false when the row does not tell it or whether the filters let it
+// through.
+func expectedKey(rel model.Relation, id string, row map[string]any) (string, bool) {
+	for _, fl := range rel.Filters {
+		v, ok := row[fl.Field]
+		re, err := regexp.Compile(fl.Pattern)
+		if !ok || fl.Pattern == "" || err != nil {
+			return "", false
+		}
+		if !re.MatchString(wireString(v)) {
+			return "", false
+		}
+	}
+	key := id
+	if rel.Key != "" {
+		v, ok := row[rel.Key]
+		if key = wireString(v); !ok || key == "" {
+			return "", false
+		}
+	}
+	return rel.Prefix + key + rel.Suffix, true
 }

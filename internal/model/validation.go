@@ -687,6 +687,17 @@ func (t *TypeIndex) Forms() []string {
 		}
 		out = append(out, fmt.Sprintf("%s(setValue) %s %s", t.baseName(c), f, note))
 	}
+	for c, r := range referents {
+		if t.code[c] == "" {
+			continue
+		}
+		f := t.form(c, r.checker())
+		note := r.forms[f]
+		if note == "" {
+			note = "NOT REVIEWED"
+		}
+		out = append(out, fmt.Sprintf("%s(options) %s %s", t.baseName(c), f, note))
+	}
 	if t.code[baseNS+"basefield"] != "" {
 		f := t.form(baseNS+"basefield", caseCode)
 		note := caseCode.forms[f]

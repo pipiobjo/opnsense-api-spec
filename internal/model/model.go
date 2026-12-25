@@ -76,8 +76,7 @@ type Node struct {
 	// (validation.go); Checked: the settings these rules account for
 	Rules   *Limits  `json:"limits,omitempty"`
 	Checked []string `json:"checked,omitempty"`
-	// Relations: the entry lists a ModelRelationField refers to (its keys
-	// are UUIDs of entries there).
+	// Relations: the entry lists whose entries the field names (Relation)
 	Relations []Relation `json:"relations,omitempty"`
 	// Rows: the value is a list of objects, not the text the type says
 	Rows     *Rows   `json:"rows,omitempty"`
@@ -85,7 +84,10 @@ type Node struct {
 	// write: the conversion setValue applies (writeRule), moved into
 	// Rules by validation
 	write string
-	Gaps  []gap.Gap `json:"gaps,omitempty"`
+	// xmlFilters: the model's <filters> setting (field: PHP pattern), which
+	// classes like InterfaceField apply to the entries they offer
+	xmlFilters []Filter
+	Gaps       []gap.Gap `json:"gaps,omitempty"`
 }
 
 // List describes a field whose value is a list of elements: the
@@ -120,15 +122,29 @@ func (r *Rows) Members() []*Node {
 	return out
 }
 
-// Relation is one target of a ModelRelationField: model class (dotted, as
-// in the XML: "OPNsense.Bind.Domain") and the entry list path within it.
+// Relation is one list whose entries a field names: model class (dotted, as
+// in the XML: "OPNsense.Bind.Domain") and the entry list path within it,
+// from a ModelRelationField's XML or from the code of a class that builds
+// its options itself (referents.go). A value names an entry by Prefix +
+// the entry's Key + Suffix; Key "" is the entry's id (its uuid, or the
+// name a list keeps its entries under: an interface assignment's opt1).
+// Config instead of Source: a list of the configuration no model serves
+// (legacy schedules, revocation lists), by its path there.
 type Relation struct {
-	Source string `json:"source"`
-	Items  string `json:"items"`
+	Source string `json:"source,omitempty"`
+	Items  string `json:"items,omitempty"`
+	Config string `json:"config,omitempty"`
+	Key    string `json:"key,omitempty"`
+	Prefix string `json:"prefix,omitempty"`
+	Suffix string `json:"suffix,omitempty"`
 	// Filters: entries of the list are offered only when each filter
 	// matches (preg_match, any match counts) the value of its field, e.g.
 	// os-ndproxy's aliases: type /^[Ee]xternal.*/.
 	Filters []Filter `json:"filters,omitempty"`
+	// Unreviewed: the code form ("VirtualIPField 87662d...") the relation
+	// was described from when nobody reviewed it; a claim once the
+	// contract test confirmed it (ADR 0018)
+	Unreviewed string `json:"unreviewed,omitempty"`
 }
 
 // Filter is one filter of a relation: the field of the related entry, the
@@ -342,6 +358,10 @@ func BuildTypeIndex(modelsDir string) (*TypeIndex, error) {
 		code: map[string]string{}, methodCode: map[string]map[string]string{}, validates: map[string]bool{}, callsParent: map[string]bool{}}
 	// BaseModel: which value of a field its checks see (validation.go)
 	if err := idx.readCode(filepath.Join(modelsDir, "OPNsense", "Base", "BaseModel.php")); err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	// the authentication servers AuthenticationServerField lists
+	if err := idx.readCode(filepath.Join(filepath.Dir(modelsDir), "library", "OPNsense", "Auth", "AuthenticationFactory.php")); err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
 	// the firewall's Util, which some field classes check with
@@ -814,6 +834,7 @@ func Parse(r io.Reader, relFile string, types *TypeIndex) (*Model, error) {
 			m.Root.Children = append(m.Root.Children, convert(&items.Children[i], ns, types))
 		}
 	}
+	ownSource(m.Root, m.Class)
 	return m, nil
 }
 
@@ -923,6 +944,13 @@ func convert(x *xnode, ns string, types *TypeIndex) *Node {
 				}
 			}
 		default:
+			if strings.EqualFold(name, "filters") {
+				for k := range c.Children {
+					f := &c.Children[k]
+					n.xmlFilters = append(n.xmlFilters, filter(f.XMLName.Local, strings.TrimSpace(f.Text)))
+				}
+				slices.SortFunc(n.xmlFilters, func(a, b Filter) int { return strings.Compare(a.Field, b.Field) })
+			}
 			if len(c.Children) == 0 {
 				setProp(n, name, val)
 			} else {
@@ -957,6 +985,7 @@ func convert(x *xnode, ns string, types *TypeIndex) *Node {
 		if c, ok := types.runtimeOptions(chain); ok && n.Options != nil {
 			n.Gaps = append(n.Gaps, gap.New(gap.OptionsDynamic, "%s sets the options at run time; the listed ones may not be offered", c))
 		}
+		types.relations(chain, n)
 		types.validation(chain, n)
 	}
 	if base == "BaseListField" && n.Options == nil && n.Type == "OptionField" {

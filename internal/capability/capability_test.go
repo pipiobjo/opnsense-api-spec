@@ -816,3 +816,29 @@ func TestEmptySampleIsPublished(t *testing.T) {
 		t.Errorf("a result without a sample shows one: %s", b)
 	}
 }
+
+// ADR 0018: relations described from an unreviewed form are published only
+// when the contract test confirmed the form (verify.ClaimRelation); else
+// which entries the field names is unknown. A reviewed relation is published.
+func TestUnreviewedFormRelations(t *testing.T) {
+	const ok, bad, untested = "GatewayField 1", "GatewayField 2", "GatewayField 3"
+	probes := []verify.Probe{
+		{Field: "g", Value: "gw1", Claim: verify.ClaimRelation, Accept: true, Outcome: verify.OutcomeAgreed, Forms: []string{ok}},
+		{Field: "h", Value: "gw1", Claim: verify.ClaimRelation, Accept: true, Outcome: verify.OutcomeRefutes, Forms: []string{bad}},
+	}
+	d := &Doc{forms: verify.Forms(nil, []*verify.Result{{Path: "/api/x/set", Probes: probes}})}
+	field := func(form string) *model.Node {
+		return &model.Node{Name: "g", Kind: model.KindField, Type: "GatewayField", BaseType: "BaseListField",
+			Relations: []model.Relation{{Source: "OPNsense.Routing.Gateways", Items: "gateway_item", Key: "name", Unreviewed: form}}}
+	}
+	for _, form := range []string{ok, ""} {
+		if f := d.field(field(form)); len(f.Relations) != 1 || contains(f.Gaps, string(gap.ReferencesUnknown)) {
+			t.Errorf("%q: %+v", form, f)
+		}
+	}
+	for _, form := range []string{bad, untested} {
+		if f := d.field(field(form)); f.Relations != nil || !contains(f.Gaps, string(gap.ReferencesUnknown)) {
+			t.Errorf("%s: %+v", form, f)
+		}
+	}
+}

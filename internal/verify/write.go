@@ -447,6 +447,10 @@ func (w *writer) prerequisite(n *model.Node, depth int) (string, string, func() 
 	var why []string // without an entry: what each list answered
 	for _, rel := range n.Relations {
 		f := w.byList[listKey(rel.Source, rel.Items)]
+		if rel.Config != "" {
+			why = append(why, rel.Config+": a list of the configuration no model serves")
+			continue
+		}
 		if f == nil {
 			why = append(why, rel.Items+": no list the contract test can add to")
 			continue
@@ -456,11 +460,11 @@ func (w *writer) prerequisite(n *model.Node, depth int) (string, string, func() 
 			own = s.Values
 		}
 		with := filterNeed(rel.Filters, f.entry, own)
-		if vals := sourceValues[rel.Source]; vals != nil {
+		if vals := sourceValues[model.ClassKey(rel.Source)]; vals != nil {
 			if with == nil {
 				with = &need{Values: map[string]string{}}
 			}
-			maps.Copy(with.Values, vals)
+			maps.Copy(with.Values, vals(with.Values))
 		}
 		id, note, cleanup := w.create(f, with, depth)
 		if id != "" {

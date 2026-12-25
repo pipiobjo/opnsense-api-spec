@@ -133,6 +133,12 @@ func (f *authorities) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	do, id, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/api/trust/"), "/")
 	do2, id, _ := strings.Cut(id, "/")
 	switch do + " " + do2 {
+	case "ca search":
+		var rows []map[string]string
+		for id, ref := range f.ca {
+			rows = append(rows, map[string]string{"uuid": id, "refid": ref})
+		}
+		reply(map[string]any{"rows": rows})
 	case "ca get":
 		reply(map[string]any{"ca": map[string]string{"descr": "", "refid": f.ca[id]}})
 	case "ca add":
@@ -162,8 +168,8 @@ func (f *authorities) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// Claim: a field for certificates names no list in the model; authorities and
-// revocation lists are created for it all the same, found by the key the
+// Claim: authorities and revocation lists (a list of the configuration no
+// model serves) are created for a field that names them, found by the key the
 // field offers, and deleted again.
 func TestRelatedCertificates(t *testing.T) {
 	for _, c := range []struct {
@@ -183,13 +189,18 @@ func TestRelatedCertificates(t *testing.T) {
 		ca := &model.Model{Class: `OPNsense\Trust\Ca`, Root: &model.Node{Kind: model.KindContainer, Children: []*model.Node{
 			{Name: "ca", Kind: model.KindArray, Children: []*model.Node{text("descr"), text("refid")}}}}}
 		var eps []*ir.Endpoint
-		for do, k := range map[string]ir.Kind{"get": ir.KindItemGet, "add": ir.KindItemAdd, "del": ir.KindItemDel} {
+		for do, k := range map[string]ir.Kind{"get": ir.KindItemGet, "add": ir.KindItemAdd, "del": ir.KindItemDel, "search": ir.KindItemSearch} {
 			eps = append(eps, &ir.Endpoint{Path: "/api/trust/ca/" + do, Module: "trust", Controller: "ca", Package: "opnsense",
 				Kind: k, Source: ir.SourceBaseCall, Wrapper: "ca", Model: ca.Class, ModelPath: "ca"})
 		}
 		w := newWriter(cl, &ir.Release{Endpoints: eps}, map[string]*model.Model{ca.Class: ca}, map[string]bool{"opnsense": true})
+		// described from a form nobody reviewed: the keys offered are evidence
+		rel := model.Relation{Source: "OPNsense.Trust.Ca", Items: "ca", Key: "refid", Unreviewed: "CertificateField 1"}
+		if c.kind == "crl" {
+			rel = model.Relation{Config: revocationLists, Key: "refid"}
+		}
 		root := &model.Node{Kind: model.KindContainer, Children: []*model.Node{{Name: "cert", Kind: model.KindField, Type: "CertificateField",
-			BaseType: "BaseListField", Shape: model.ShapeSelect, Rules: &model.Limits{Offered: true}, Props: map[string]string{"type": c.kind}}}}
+			BaseType: "BaseListField", Shape: model.ShapeSelect, Rules: &model.Limits{Offered: true}, Props: map[string]string{"type": c.kind}, Relations: []model.Relation{rel}}}}
 		tg := target{read: func() (map[string]any, error) {
 			opts := map[string]any{}
 			for _, ref := range f.ca {
@@ -203,6 +214,9 @@ func TestRelatedCertificates(t *testing.T) {
 		if !slices.Equal(tg.own["cert"], c.want) || (len(notes) == 0) != (c.want != nil) {
 			t.Errorf("%s %s: created %v, notes %v", c.kind, c.fault, tg.own["cert"], notes)
 		}
+		if agreed := len(tg.related) == 1 && tg.related[0].Claim == ClaimRelation && tg.related[0].Outcome == OutcomeAgreed; agreed != (c.kind == "ca") {
+			t.Errorf("%s %s: relation evidence %+v", c.kind, c.fault, tg.related)
+		}
 		for _, cleanup := range cleanups {
 			if fs := cleanup(); len(fs) > 0 {
 				t.Errorf("%s: %v", c.kind, fs)
@@ -212,26 +226,6 @@ func TestRelatedCertificates(t *testing.T) {
 			t.Errorf("%s %s: left behind %v %v", c.kind, c.fault, f.ca, f.crl)
 		}
 		srv.Close()
-	}
-}
-
-// Claim: which entries a class lists follows from its Type, a certificate
-// where it has none; other classes name no entries.
-func TestNaming(t *testing.T) {
-	for _, c := range []struct {
-		typ, kind, want string
-	}{
-		{"CertificateField", "", `OPNsense\Trust\Cert`}, {"CertificateField", "CA", `OPNsense\Trust\Ca`}, {"CertificateField", "crl", revocationLists},
-		{"CertificateField", "other", `OPNsense\Trust\Cert`}, {"VirtualIPField", "carp", `OPNsense\Interfaces\Vip`}, {"VirtualIPField", "", ""}, {"InterfaceField", "", ""},
-	} {
-		n := &model.Node{Name: "f", Type: c.typ, Props: map[string]string{"Type": c.kind}}
-		got := ""
-		if r := naming(n); r != nil {
-			got = r.Relations[0].Source
-		}
-		if got != c.want || len(n.Relations) != 0 {
-			t.Errorf("%s %q: %q, want %q", c.typ, c.kind, got, c.want)
-		}
 	}
 }
 
