@@ -72,7 +72,7 @@ func TestClassify(t *testing.T) {
 			a := c.action
 			ctl := &controller.Controller{Class: own, Module: "demo", Name: "settings", ModelName: "demo",
 				ModelClass: m.Class, Actions: []*controller.Action{&a}}
-			eps := Build([]*model.Model{m}, []*controller.Controller{ctl})
+			eps := Build([]*model.Model{m}, []*controller.Controller{ctl}, nil)
 			if len(eps) != 1 {
 				t.Fatalf("endpoints: %d", len(eps))
 			}
@@ -129,7 +129,7 @@ func TestOwnActionWrapper(t *testing.T) {
 			a.DeclaredIn, a.Overrides = own, baseModelCtl
 			ctl := &controller.Controller{Class: own, Module: "freeradius", Name: "client", ModelName: "Client",
 				ModelClass: m.Class, Actions: []*controller.Action{&a}}
-			e := Build([]*model.Model{m}, []*controller.Controller{ctl})[0]
+			e := Build([]*model.Model{m}, []*controller.Controller{ctl}, nil)[0]
 			if e.Wrapper != c.want {
 				t.Errorf("wrapper %q, want %q", e.Wrapper, c.want)
 			}
@@ -153,7 +153,7 @@ func TestControllerSaveIsCustomSave(t *testing.T) {
 		set := controller.Action{Name: "set", DeclaredIn: baseModelCtl}
 		ctl := &controller.Controller{Class: `OPNsense\Demo\Api\ServicesController`, Module: "demo", Name: "services", ModelName: "demo",
 			ModelClass: m.Class, Hooks: hooks, Actions: []*controller.Action{&get, &set}}
-		for _, e := range Build([]*model.Model{m}, []*controller.Controller{ctl}) {
+		for _, e := range Build([]*model.Model{m}, []*controller.Controller{ctl}, nil) {
 			want := e.Kind == KindModelSet && hooks != nil
 			if got := gap.Has(e.Gaps, gap.CustomSave); got != want {
 				t.Errorf("hooks %v, %s: custom-save %v, want %v", hooks, e.Kind, got, want)
@@ -173,7 +173,8 @@ func TestSetBaseHookIsCustomLogic(t *testing.T) {
 				Calls: []controller.BaseCall{{Func: n + "Base", Key: "host", Path: "host", Direct: true}}})
 		}
 		eps := Build([]*model.Model{m}, []*controller.Controller{{Class: `OPNsense\Demo\Api\HostController`, Module: "demo", Name: "host",
-			ModelClass: m.Class, Hooks: []string{hook}, Actions: acts}})
+			ModelClass: m.Class, Hooks: []string{hook}, Actions: acts}}, nil)
+
 		for _, e := range eps {
 			if got := gap.Has(e.Gaps, gap.CustomLogic); got != (want && e.Action != "del") {
 				t.Errorf("%s %s: custom-logic %v", hook, e.Action, got)
@@ -196,7 +197,7 @@ func TestHookSetsAreComputed(t *testing.T) {
 	}
 	ctl := &controller.Controller{Class: own, Module: "demo", Name: "rule", ModelClass: m.Class,
 		HookSets: []string{"updated.time"}, Actions: []*controller.Action{act("addRule", "addBase"), act("setRule", "setBase"), act("getRule", "getBase")}}
-	for _, e := range Build([]*model.Model{m}, []*controller.Controller{ctl}) {
+	for _, e := range Build([]*model.Model{m}, []*controller.Controller{ctl}, nil) {
 		want := e.Kind == KindItemAdd || e.Kind == KindItemSet
 		if got := slices.Contains(e.Computed, "updated.time"); got != want {
 			t.Errorf("%s (%s): computed %v, want %v", e.Path, e.Kind, e.Computed, want)
@@ -216,7 +217,7 @@ func TestAddsAreNotFields(t *testing.T) {
 	ctl := &controller.Controller{Class: own, Module: "demo", Name: "rule", ModelClass: m.Class,
 		Actions: []*controller.Action{{Name: "getRule", DeclaredIn: own, Lines: 3, Adds: []string{"sequence", "uuid"},
 			Calls: []controller.BaseCall{{Func: "getBase", Key: "rule", Path: "rules.rule", Direct: true}}}}}
-	eps := Build([]*model.Model{m}, []*controller.Controller{ctl})
+	eps := Build([]*model.Model{m}, []*controller.Controller{ctl}, nil)
 	if len(eps) != 1 || !slices.Equal(eps[0].Adds, []string{"uuid"}) {
 		t.Fatalf("adds: %+v", eps)
 	}
@@ -259,7 +260,7 @@ func TestApplyFromServiceClass(t *testing.T) {
 			Actions: []*controller.Action{act("y", "reconfigure", "", "", ""), act("y", "status", "", "", "")}},
 	}
 	got := map[string]string{}
-	for _, e := range Build([]*model.Model{server, sensor}, ctls) {
+	for _, e := range Build([]*model.Model{server, sensor}, ctls, nil) {
 		if e.Kind == KindItemAdd {
 			got[e.Path] = e.Apply + " " + strings.Join(e.ApplyMore, " ")
 		}
@@ -292,7 +293,8 @@ func TestSetThatAdds(t *testing.T) {
 		Calls: []controller.BaseCall{{Func: "setBase", Key: "host", Path: "hosts.host", Legacy: true, Creates: true, Fills: []string{"key"}}}}
 	eps := Build([]*model.Model{m}, []*controller.Controller{{Class: ctl, Module: "demo", Name: "settings", ModelClass: m.Class, ModelName: "demo",
 		Hooks: []string{"save"}, SaveSets: []string{"general.enabled"},
-		Actions: []*controller.Action{set, {Name: "set", DeclaredIn: baseModelCtl}}}})
+		Actions: []*controller.Action{set, {Name: "set", DeclaredIn: baseModelCtl}}}}, nil)
+
 	for _, e := range eps {
 		if want := map[Kind][]string{KindModelSet: {"general.enabled"}}[e.Kind]; !slices.Equal(e.Computed, want) {
 			t.Errorf("%s computed %v, want %v", e.Path, e.Computed, want)

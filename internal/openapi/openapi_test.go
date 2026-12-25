@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/pipiobjo/opnsense-api-spec/internal/controller"
+	"github.com/pipiobjo/opnsense-api-spec/internal/gap"
 	"github.com/pipiobjo/opnsense-api-spec/internal/ir"
 	"github.com/pipiobjo/opnsense-api-spec/internal/model"
 	"github.com/pipiobjo/opnsense-api-spec/internal/verify"
@@ -25,7 +26,7 @@ func build(t *testing.T) (*ir.Release, M) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rel := &ir.Release{Version: "0.0.1", Models: ms, Endpoints: ir.Build(ms, cs)}
+	rel := &ir.Release{Version: "0.0.1", Models: ms, Endpoints: ir.Build(ms, cs, nil)}
 	doc, _ := Render(rel)
 	// round-trip through JSON to work on plain maps
 	b, err := json.Marshal(doc)
@@ -88,7 +89,7 @@ func TestClassification(t *testing.T) {
 			t.Errorf("%s: kind %s, want %s", path, e.Kind, want)
 		}
 	}
-	if e := endpoint(rel, "/api/demo/settings/delHost"); e.ModelPath != "hosts.host" || len(e.Gaps) != 1 {
+	if e := endpoint(rel, "/api/demo/settings/delHost"); e.ModelPath != "hosts.host" || !gap.Has(e.Gaps, gap.MultipleHelpers) {
 		t.Errorf("delHost must pick the primary path and report the extra call: %+v", e)
 	}
 	if e := endpoint(rel, "/api/demo/settings/get"); len(e.Gaps) != 1 || e.Source != ir.SourceBase {

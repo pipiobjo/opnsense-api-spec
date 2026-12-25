@@ -38,6 +38,7 @@ const (
 	IDNotReturned         Code = "id-not-returned"          // an add answers "saved" without the new entry's uuid
 	RowsLeft              Code = "rows-left"                // a set of a rows field leaves the replaced rows stored
 	EmptyNotShown         Code = "empty-not-shown"          // a read does not show an empty value or "0" as such
+	InUseUnknown          Code = "in-use-unknown"           // a delete's own code is not reviewed: what it does with the entries naming the deleted one is not stated
 )
 
 // Field-level codes.

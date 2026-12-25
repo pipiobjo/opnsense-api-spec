@@ -54,7 +54,7 @@ func ReadOwners(appDir string) (*Owners, error) {
 // release metadata (version, packages, catalog, ...); its Models,
 // Endpoints, Conflicts and Generator fields are filled in.
 func Release(appDir string, owners *Owners, meta ir.Release) (*ir.Release, error) {
-	models, _, err := model.LoadAll(appDir)
+	models, types, err := model.LoadAll(appDir)
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +74,7 @@ func Release(appDir string, owners *Owners, meta ir.Release) (*ir.Release, error
 	rel.Conflicts = append([]string(nil), owners.Conflicts...)
 	sort.Strings(rel.Conflicts)
 	rel.Generator.Name, rel.Generator.Version = ir.GeneratorName, ir.GeneratorVersion
-	rel.Endpoints = ir.Build(models, ctls)
+	rel.Endpoints = ir.Build(models, ctls, types)
 	views, err := pages.Load(appDir)
 	if err != nil {
 		return nil, err

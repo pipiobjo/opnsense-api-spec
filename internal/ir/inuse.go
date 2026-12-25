@@ -12,76 +12,219 @@ import (
 	"github.com/pipiobjo/opnsense-api-spec/internal/model"
 )
 
-// InUse: what a delete does when other entries refer to the entry. Referrers:
-// the lists whose referring entries the delete deletes or changes (Model is
-// always set): the action's own code handles them first
-// (controller.Referrer), or the field keeps its value in the deleted entries
-// themselves (storedReferrers). Refused: while anything else in the
-// configuration names the entry, the firewall refuses the deletion (HTTP 500
-// with an errorMessage naming what does); nothing is deleted. The check is
-// delBase's (the controller switches it on) or the delete action's own
-// (controller.Action.RefusesInUse). Kept: the delete does not look for
-// entries naming it; every one Referrers does not list keeps naming an entry
-// that is gone (OPNsense's delBase without its check). Neither Refused nor
-// Kept where the delete has the gap custom-logic: its own code runs around
-// delBase and may do either.
+// InUse: what a delete does with each field that names the deleted entry
+// (ADR 0036). Fields: every field of the release whose relation names the
+// entries of the deleted list, with its effect. Note: what the delete
+// refuses besides (a system user, a locked interface). A delete without
+// InUse has the gap in-use-unknown: its own code was not reviewed.
 type InUse struct {
-	Refused   bool                  `json:"refused,omitempty"`
-	Kept      bool                  `json:"kept,omitempty"`
-	Referrers []controller.Referrer `json:"referrers,omitempty"`
+	Fields []FieldEffect `json:"fields,omitempty"`
+	Note   string        `json:"note,omitempty"`
 }
 
-// inUse: a delete through delBase.
-func inUse(c *controller.Controller, a *controller.Action) *InUse {
-	u := &InUse{Refused: c.DelRefuses || a.RefusesInUse}
-	u.Kept = !u.Refused
+// FieldEffect: field Field of the entries of list Items of model class
+// Model (Items "": a field of the model's settings, Field its path) and
+// what the delete does to such an entry (model.Effect*): refused, deleted,
+// cleared, kept. OnlyValue: Effect holds while the deleted entry is the
+// field's only value; with others Otherwise. Apply: the delete's apply
+// endpoint does it, the delete itself keeps the reference until then.
+type FieldEffect struct {
+	Model     string `json:"model"`
+	Items     string `json:"items,omitempty"`
+	Field     string `json:"field"`
+	Effect    string `json:"effect"`
+	OnlyValue bool   `json:"only_value,omitempty"`
+	Otherwise string `json:"otherwise,omitempty"`
+	Apply     bool   `json:"apply,omitempty"`
+}
+
+// Effect: what the delete does to entries of list items of class whose
+// field names the deleted entry; ok is false when the data names no such
+// field.
+func (u *InUse) Effect(class, items, field string) (FieldEffect, bool) {
+	if u == nil {
+		return FieldEffect{}, false
+	}
+	i := slices.IndexFunc(u.Fields, func(f FieldEffect) bool {
+		return model.ClassKey(f.Model) == model.ClassKey(class) && f.Items == items && f.Field == field
+	})
+	if i < 0 {
+		return FieldEffect{}, false
+	}
+	return u.Fields[i], true
+}
+
+// deletion: what the code of a delete endpoint says, for completeInUse.
+type deletion struct {
+	check     *model.DeleteCheck
+	form      string
+	known     bool
+	refuses   bool // the class switches delBase's check on (controller.DelRefuses)
+	referrers []controller.Referrer
+}
+
+// deletionOf reads delete action a of controller c.
+func deletionOf(c *controller.Controller, a *controller.Action, types *model.TypeIndex) *deletion {
+	d := &deletion{refuses: c.DelRefuses}
+	if types != nil {
+		d.check, d.form, d.known = types.DeleteCheck(strings.ToLower(a.DeclaredIn), strings.ToLower(a.Name)+"action")
+	}
 	for _, r := range a.Referrers {
 		if r.Model == "" {
 			r.Model = c.ModelClass
 		}
-		u.Referrers = append(u.Referrers, r)
+		d.referrers = append(d.referrers, r)
 	}
-	return u
+	return d
 }
 
-// Handles: the delete deletes or changes the entries of the list items of
-// the model class whose field names the deleted entry; the effect, or ""
-// when it leaves them to Refused or Kept.
-func (u *InUse) Handles(class, items, field string) string {
-	if u == nil {
-		return ""
-	}
-	i := slices.IndexFunc(u.Referrers, func(r controller.Referrer) bool {
-		return model.ClassKey(r.Model) == model.ClassKey(class) && r.Items == items && r.Field == field
-	})
-	if i < 0 {
-		return ""
-	}
-	return u.Referrers[i].Effect
+// referring: a field with a relation to some list, as the rules see it.
+type referring struct {
+	class, items, field string
+	cfgList             string // where other code finds its entries (model.ConfigList)
+	key                 string
+	multiple, required  bool
+	// mvc: directly in an entry of a list of a model kept under its own
+	// node (which carries the model's version), where the only_mvc of
+	// checkAndThrowValueInUse finds it; a model kept on a legacy list
+	// (mount /nat/rule+) has no such node
+	mvc bool
 }
 
-// completeInUse: a delete whose own code may do more than delBase does not
-// say Kept (a refusal its code shows stays); and a field that names entries
-// of the list and keeps its value in them (model.Node.StoredIn: a WireGuard client's servers
-// are the servers' peers, a user's groups the groups' members) loses the
-// reference with the deleted entry: cleared.
-func completeInUse(eps []*Endpoint, models map[string]*model.Model) {
-	stored := storedReferrers(models)
-	for _, e := range eps {
-		if e.InUse == nil {
+// referrersTo: per list ("<class key>#<items>"), the fields of the models
+// that name its entries.
+func referrersTo(models map[string]*model.Model) map[string][]referring {
+	out := map[string][]referring{}
+	for _, m := range models {
+		if m.Root == nil {
 			continue
 		}
-		if gap.Has(e.Gaps, gap.CustomLogic) {
-			e.InUse.Kept = false
-		}
-		for _, r := range stored[model.ClassKey(e.Model)+"#"+e.ModelPath] {
-			if e.InUse.Handles(r.Model, r.Items, r.Field) == "" {
-				e.InUse.Referrers = append(e.InUse.Referrers, r)
+		ownNode := !strings.HasSuffix(m.Mount, "+") && !strings.HasPrefix(m.Mount, ":")
+		var walk func(n *model.Node, path, items string, direct bool)
+		walk = func(n *model.Node, path, items string, direct bool) {
+			for _, c := range n.Children {
+				p := c.Name
+				if path != "" {
+					p = path + "." + c.Name
+				}
+				switch c.Kind {
+				case model.KindArray:
+					walk(c, p, p, true)
+				case model.KindField:
+					field := p
+					if items != "" {
+						field = strings.TrimPrefix(p, items+".")
+					}
+					for _, rel := range c.Relations {
+						if rel.Source == "" {
+							continue
+						}
+						k := model.ClassKey(rel.Source) + "#" + rel.Items
+						out[k] = append(out[k], referring{class: m.Class, items: items, field: field,
+							cfgList: model.ConfigList(m, items), key: rel.Key, multiple: c.Multiple, required: c.Required,
+							mvc: direct && items != "" && ownNode})
+					}
+				default:
+					walk(c, p, items, false)
+				}
 			}
 		}
-		slices.SortFunc(e.InUse.Referrers, func(a, b controller.Referrer) int {
+		walk(m.Root, "", "", false)
+	}
+	return out
+}
+
+// applies: rule r is about field f.
+func applies(r model.Rule, f referring) bool {
+	if r.Key != f.key || r.MVC && !f.mvc {
+		return false
+	}
+	if !slices.Contains(r.Lists, "*") && !slices.Contains(r.Lists, f.cfgList) || f.cfgList != "" && slices.Contains(r.Except, f.cfgList) {
+		return false
+	}
+	switch {
+	case r.Leaf != "":
+		leaf := f.field
+		if i := strings.LastIndexByte(leaf, '.'); i >= 0 {
+			leaf = leaf[i+1:]
+		}
+		return leaf == r.Leaf
+	case len(r.Fields) > 0:
+		return slices.Contains(r.Fields, f.field)
+	}
+	return true
+}
+
+// effectOf: what rules do to field f; the first that applies counts.
+func effectOf(rules []model.Rule, f referring) FieldEffect {
+	fe := FieldEffect{Model: f.class, Items: f.items, Field: f.field, Effect: model.EffectKept}
+	for i, r := range rules {
+		if !applies(r, f) {
+			continue
+		}
+		fe.Effect, fe.Apply = r.Effect, r.Apply
+		switch {
+		case r.Exact && f.multiple:
+			// the whole text matches only while it is the field's only value
+			fe.OnlyValue, fe.Otherwise = true, effectOf(rules[i+1:], f).Effect
+		case r.RefusesEmpty && f.required:
+			fe.Effect, fe.OnlyValue, fe.Otherwise = model.EffectRefused, true, model.EffectCleared
+		case r.Else != "" && f.multiple:
+			fe.OnlyValue, fe.Otherwise = true, r.Else
+		}
+		return fe
+	}
+	return fe
+}
+
+// completeInUse states, for every delete, the effect on each field that
+// names its entries: the referring entries its own code handles
+// (controller.Referrer, read from the code) and fields that keep their value
+// in the deleted entries themselves (model.Node.StoredIn: a WireGuard
+// client's servers are the servers' peers) first, then the rules of its
+// code, then delBase's check where the class switches it on; any other
+// field keeps naming an entry that is gone. A delete whose code was not
+// reviewed says nothing (gap in-use-unknown).
+func completeInUse(eps []*Endpoint, models map[string]*model.Model) {
+	stored := storedReferrers(models)
+	refs := referrersTo(models)
+	for _, e := range eps {
+		d := e.del
+		if d == nil {
+			continue
+		}
+		if !d.known {
+			e.InUse = nil
+			e.Gaps = append(e.Gaps, gap.New(gap.InUseUnknown, "the delete's own code (form %s) is not reviewed; what it does with the entries naming the deleted one is not stated", d.form))
+			continue
+		}
+		u := &InUse{Note: d.check.Note}
+		rules := slices.Clone(d.check.Rules)
+		if d.check.Base && d.refuses {
+			rules = append(rules, model.BaseRule)
+		}
+		key := model.ClassKey(e.Model) + "#" + e.ModelPath
+		handled := map[string]string{}
+		if d.check.Referrers {
+			for _, r := range d.referrers {
+				handled[model.ClassKey(r.Model)+"#"+r.Items+"#"+r.Field] = r.Effect
+			}
+		}
+		for _, r := range stored[key] {
+			handled[model.ClassKey(r.Model)+"#"+r.Items+"#"+r.Field] = r.Effect
+		}
+		for _, f := range refs[key] {
+			fe := effectOf(rules, f)
+			if eff, ok := handled[model.ClassKey(f.class)+"#"+f.items+"#"+f.field]; ok {
+				fe = FieldEffect{Model: f.class, Items: f.items, Field: f.field, Effect: eff}
+			}
+			u.Fields = append(u.Fields, fe)
+		}
+		slices.SortFunc(u.Fields, func(a, b FieldEffect) int {
 			return strings.Compare(a.Model+"#"+a.Items+"#"+a.Field, b.Model+"#"+b.Items+"#"+b.Field)
 		})
+		u.Fields = slices.Compact(u.Fields)
+		e.InUse = u
 	}
 }
 

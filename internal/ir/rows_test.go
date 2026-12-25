@@ -34,7 +34,8 @@ func TestRowsOnModel(t *testing.T) {
 			return &controller.Action{Name: name, DeclaredIn: ctl, Lines: 3, Calls: []controller.BaseCall{{Func: fn, Key: "acl", Path: "acl", Rows: rows}}}
 		}
 		eps := Build([]*model.Model{m}, []*controller.Controller{{Class: ctl, Module: "demo", Name: "settings", ModelClass: m.Class,
-			Actions: []*controller.Action{act("getAcl", "getBase"), act("addAcl", "addBase"), act("setAcl", "setBase")}}})
+			Actions: []*controller.Action{act("getAcl", "getBase"), act("addAcl", "addBase"), act("setAcl", "setBase")}}}, nil)
+
 		data := m.Find("acl").Children[0]
 		if data.Shape != c.shape || (data.Rows != nil) != (c.shape == model.ShapeRows) || m.Find("acl").Children[1].Rows != nil {
 			t.Errorf("%v: shape %s, rows %v", c.members, data.Shape, data.Rows)

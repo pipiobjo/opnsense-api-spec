@@ -22,7 +22,7 @@ import (
 // v<GeneratorVersion> (tools/ci/publish.sh).
 const (
 	GeneratorName    = "opnsense-api-spec"
-	GeneratorVersion = "0.45.0"
+	GeneratorVersion = "0.46.0"
 )
 
 // Source says how an endpoint description was derived.
@@ -146,6 +146,7 @@ type Endpoint struct {
 	InUse      *InUse    `json:"in_use,omitempty"`
 	DeclaredIn string    `json:"declared_in"`
 	reads      []string  // what the action reads from the request itself (requests.go)
+	del        *deletion // a delete's code, for completeInUse (inuse.go)
 	Gaps       []gap.Gap `json:"gaps,omitempty"`
 }
 
@@ -200,7 +201,9 @@ var itemKinds = map[string]Kind{
 const thinLines = 4
 
 // Build classifies all endpoints of the given controllers against models.
-func Build(models []*model.Model, ctls []*controller.Controller) []*Endpoint {
+// types: the code index of the release, for what a delete does (nil: none
+// is described)
+func Build(models []*model.Model, ctls []*controller.Controller, types *model.TypeIndex) []*Endpoint {
 	byClass := map[string]*model.Model{}
 	for _, m := range models {
 		byClass[strings.ToLower(m.Class)] = m
@@ -283,6 +286,9 @@ func Build(models []*model.Model, ctls []*controller.Controller) []*Endpoint {
 			}
 			e.Gaps = append(e.Gaps, c.Gaps...)
 			classify(e, c, a, mdl, primary)
+			if e.Kind == KindItemDel && e.Model != "" && e.ModelPath != "" {
+				e.del = deletionOf(c, a, types)
+			}
 			if isMutation(e.Kind) && slices.Contains(c.Hooks, "save") {
 				// e.g. os-stunnel: save() sets general.enabled from the
 				// services, whatever the request said
@@ -648,9 +654,6 @@ func classify(e *Endpoint, c *controller.Controller, a *controller.Action, mdl *
 		e.Map, e.MapField = bc.Map, bc.MapField
 		e.IDField, e.Needs, e.Replaces = bc.IDField, bc.Needs, bc.Replaces
 		e.Takes, e.Returns, e.Once = bc.Takes, bc.Returns, bc.Once
-		if bc.Func == "delBase" && !bc.Legacy {
-			e.InUse = inUse(c, a)
-		}
 		markStored(mdl, bc)
 		if e.Map && e.MapField == "" {
 			markPlain(mdl, bc.Path)

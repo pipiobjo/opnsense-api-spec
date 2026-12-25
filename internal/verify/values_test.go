@@ -110,10 +110,13 @@ type fakeInstance struct {
 	zones      map[string]string // uuid -> name
 	// zoneDel: what deleting a zone a host names does: "" deletes the zone
 	// and leaves the host naming it; refused, deleted (the host too), cleared
-	// (the host no longer names it). inUse: what the data says of it
+	// (the host no longer names it), on-apply (the zones' reconfigure deletes
+	// the host; applied counts the applies). inUse: what the data says of it
 	zoneDel  string
 	inUse    *ir.InUse
 	zoneGaps []gap.Gap // the gaps the data gives the zone's delete
+	applied  int
+	dropped  []string // zones deleted, whose hosts the apply deletes
 	// byRefid: a host may name a zone, by its refid only, as a certificate
 	// field names a certificate (the field is optional then)
 	byRefid bool
@@ -346,8 +349,19 @@ func (f *fakeInstance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				e["zone"] = ""
 			}
 		}
+		if f.zoneDel == "on-apply" {
+			f.dropped = append(f.dropped, key)
+		}
 		delete(f.zones, id)
 		reply(map[string]any{"result": "deleted"})
+	case p == "/api/x/zones/reconfigure":
+		f.applied++
+		for hid, e := range f.entries {
+			if slices.Contains(f.dropped, e["zone"]) {
+				delete(f.entries, hid)
+			}
+		}
+		reply(map[string]any{"status": "ok"})
 	case p == configPath:
 		var b strings.Builder
 		b.WriteString("<?xml version=\"1.0\"?>\n<opnsense><x><hosts>")
@@ -494,6 +508,9 @@ func hostWriter(t *testing.T, srv *httptest.Server, f *fakeInstance) (*writer, *
 	zdel := zep("delZone", ir.KindItemDel)
 	zdel.InUse = f.inUse
 	zdel.Gaps = f.zoneGaps
+	if f.zoneDel == "on-apply" {
+		zdel.Apply = "/api/x/zones/reconfigure"
+	}
 	if f.byRefid {
 		entry.Children[5].Type = "CertificateField"
 	}
@@ -629,7 +646,7 @@ func TestEntryGet(t *testing.T) {
 
 func TestWriteCycleCreatesPrerequisite(t *testing.T) {
 	f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN"}, needZone: true,
-		inUse: &ir.InUse{Kept: true}}
+		inUse: zoneUse(model.EffectKept)}
 	r := hostCycle(t, f)
 	if r.Status != "ok" {
 		t.Fatalf("status %s, findings %v", r.Status, r.Findings)
@@ -650,7 +667,7 @@ func TestWriteCycleCreatesPrerequisite(t *testing.T) {
 // Before, the uuid was written and refused ("Option not in list").
 func TestWriteCyclePrerequisiteByKey(t *testing.T) {
 	f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN"}, needZone: true,
-		byRefid: true, zoneKey: "refid", inUse: &ir.InUse{Kept: true}}
+		byRefid: true, zoneKey: "refid", inUse: zoneUse(model.EffectKept)}
 	r := hostCycle(t, f)
 	if r.Status != "ok" || r.Sample["zone"] != "ref-z1" {
 		t.Errorf("status %s, sample %v, findings %v: the zone's refid must be written", r.Status, r.Sample, r.Findings)
@@ -687,7 +704,8 @@ func TestWriteCyclePrerequisiteFromTheCoreWhenItIsNotTested(t *testing.T) {
 	}
 	for _, e := range eps {
 		if e.Action == "delZone" {
-			e.InUse = &ir.InUse{Kept: true} // as delBase without its check
+			// as delBase without its check
+			e.InUse = &ir.InUse{Fields: []ir.FieldEffect{{Model: `Test\Host`, Items: "hosts.host", Field: "zone", Effect: model.EffectKept}}}
 		}
 	}
 	list := func(name, item string, children ...*model.Node) *model.Node {

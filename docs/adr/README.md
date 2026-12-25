@@ -37,6 +37,7 @@
 | [0033](0033-the-test-knows-only-the-data.md) | The contract test knows only what the data says | implemented |
 | [0034](0034-relations-from-field-classes.md) | Relations from the code of field classes, by reviewed forms, confirmed by the contract test | implemented |
 | [0035](0035-relations-from-the-backend.md) | Relations from the backend: configd actions and device hooks, by reviewed forms | implemented |
+| [0036](0036-effect-per-referring-field.md) | The effect of a delete on each referring field, from reviewed forms of the delete actions | implemented |
 
 Format: context, decision, consequences, evidence. A superseded ADR stays
 and links to its successor.

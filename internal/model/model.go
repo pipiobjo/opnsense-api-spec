@@ -443,7 +443,30 @@ func BuildTypeIndex(modelsDir string) (*TypeIndex, error) {
 		}
 		return nil
 	})
-	return idx, err
+	if err != nil {
+		return nil, err
+	}
+	// what a delete does (deletes.go): the controllers' code and the model
+	// classes it calls
+	for _, dir := range []string{filepath.Join(filepath.Dir(modelsDir), "controllers"), modelsDir} {
+		err = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+			if os.IsNotExist(err) && p == dir {
+				return filepath.SkipDir
+			}
+			if err != nil || d.IsDir() || !strings.HasSuffix(p, ".php") {
+				return err
+			}
+			switch filepath.Base(filepath.Dir(p)) {
+			case "FieldTypes", "Validators":
+				return nil
+			}
+			return idx.readCode(p)
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return idx, nil
 }
 
 const baseNS = `opnsense\base\fieldtypes\`

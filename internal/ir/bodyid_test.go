@@ -28,7 +28,7 @@ func TestBodyIDOnModel(t *testing.T) {
 	issue := controller.BaseCall{Func: "addBase", Path: "tpl", Legacy: true, Takes: []string{"name"}, Once: []string{"secret"}}
 	eps := WithAdds(Build([]*model.Model{m}, []*controller.Controller{
 		{Class: ctl, Module: "demo", Name: "x", ModelClass: m.Class, Actions: []*controller.Action{{Name: "save", DeclaredIn: ctl, Calls: []controller.BaseCall{save}}, {Name: "issue", Moved: true}}},
-		{Class: ctl, Module: "demo", Name: "y", ModelClass: m.Class, Actions: []*controller.Action{{Name: "add", At: "/api/demo/x/issue", DeclaredIn: ctl, Adds: []string{"host", "name"}, Calls: []controller.BaseCall{issue}}}}}))
+		{Class: ctl, Module: "demo", Name: "y", ModelClass: m.Class, Actions: []*controller.Action{{Name: "add", At: "/api/demo/x/issue", DeclaredIn: ctl, Adds: []string{"host", "name"}, Calls: []controller.BaseCall{issue}}}}}, nil))
 	got := map[string]*Endpoint{}
 	for _, e := range eps {
 		got[e.Controller+" "+string(e.Kind)] = e

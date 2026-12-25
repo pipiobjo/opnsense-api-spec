@@ -50,7 +50,7 @@ func TestNoActivation(t *testing.T) {
 		Actions: []*controller.Action{{Name: "reconfigure"}}}
 	set := &controller.Controller{Class: `OPNsense\Hwprobe\Api\GeneralController`, Module: "hwprobe", Name: "general", ModelClass: `OPNsense\Hwprobe\General`,
 		Actions: []*controller.Action{{Name: "addX", Calls: []controller.BaseCall{{Func: "addBase", Key: "x", Path: "x", Direct: true}}}}}
-	for _, e := range Build(nil, []*controller.Controller{ctl, set}) {
+	for _, e := range Build(nil, []*controller.Controller{ctl, set}, nil) {
 		if e.Apply != "" {
 			t.Errorf("%s is activated by %s", e.Path, e.Apply)
 		}

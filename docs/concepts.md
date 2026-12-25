@@ -204,6 +204,7 @@ typed, whatever their kind.
 | `id-not-returned` | an add (a hand-written one of an older controller) answers "saved" without the new entry's uuid; a consumer finds it by a search |
 | `rows-left` | a set that replaces a list of objects leaves the old objects stored; an entry they refer to can no longer be deleted (capabilities, Lists of objects) |
 | `empty-not-shown` | a read shows an empty value or `"0"` as `null`, or as a value from elsewhere; a consumer cannot tell what is stored (capabilities, Lists read as one object) |
+| `in-use-unknown` | a delete whose own code has no reviewed description (an unreviewed form): what it does with the entries whose fields name the deleted one is not stated, and it has no `in_use` (capabilities, What a delete does with references) |
 | `http-method-unknown` | HTTP method not derivable |
 | `override-calls-parent` | overrides a generic action and calls the parent; may return a subset or extra keys |
 | `override-not-derived` | overrides a generic action without the parent; untyped. The root key is the one its code shows, or none (then the operation is an action in the capability data) |

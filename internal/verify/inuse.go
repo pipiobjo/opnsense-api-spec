@@ -6,7 +6,9 @@
 // names is created, an entry of this list naming it is added, and the named
 // entry is deleted. The firewall refuses, deletes the referring entry with
 // it, removes the reference from it, or leaves it naming an entry that is
-// gone (what the entry stores tells, writer.stored); which, the data says.
+// gone (what the entry stores tells, writer.stored); which, the data says
+// per field. Where the delete's apply does it, the apply runs before the
+// entry is read.
 
 package verify
 
@@ -20,21 +22,15 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/pipiobjo/opnsense-api-spec/internal/controller"
 	"github.com/pipiobjo/opnsense-api-spec/internal/gap"
 	"github.com/pipiobjo/opnsense-api-spec/internal/model"
 )
 
-// What a delete did with an entry that refers to the deleted one.
-const (
-	inUseRefused = "refused"
-	inUseKept    = "kept" // deleted, and the referring entry still names it
-)
-
 // How one check of a delete compared with the data (Result.InUse, counted by
 // Summarize): as the data says; an outcome the data does not state (a
-// finding), or does not state where the delete carries the gap custom-logic
-// (its own code runs around the helper); not tested; otherwise than said.
+// finding), or does not state where the delete carries the gap
+// in-use-unknown (its own code is not reviewed); not tested; otherwise
+// than said.
 const (
 	InUseConfirmed  = "confirmed"
 	InUseUndeclared = "undeclared"
@@ -118,7 +114,15 @@ func (w *writer) inUse(f *family, sample map[string]any, pf probeField) (note st
 			return fmt.Sprintf("%s: not tested (%s; added first: %s)", what, why, first), append(findings, w.after(drop)...), InUseNotTested
 		}
 	}
+	stated, said := to.del.InUse.Effect(f.add.Model, f.add.ModelPath, pf.path)
 	dc, dv, draw, _ := w.c.do("POST", to.del.Path+"/"+id, map[string]any{})
+	if said && stated.Apply && to.del.Apply != "" && dc == 200 {
+		// the effect comes with the delete's apply (the interface
+		// assignment's reconfigure removes the rules on it)
+		if ac, _, araw, err := w.c.do("POST", to.del.Apply, map[string]any{}); err != nil || ac != 200 {
+			findings = append(findings, fmt.Sprintf("applying the deletion (%s): HTTP %d %s", to.del.Apply, ac, trunc(araw)))
+		}
+	}
 	aStays, bStays := w.exists(to, id), w.exists(f, ref)
 	var now map[string]any
 	if bStays {
@@ -149,24 +153,22 @@ func (w *writer) inUse(f *family, sample map[string]any, pf probeField) (note st
 	if unread != "" {
 		return fmt.Sprintf("%s: not tested (%s)", what, unread), findings, InUseNotTested
 	}
-	want := to.del.InUse.Handles(f.add.Model, f.add.ModelPath, pf.path)
-	switch u := to.del.InUse; {
-	case want != "" || u == nil:
-	case u.Refused:
-		want = inUseRefused
-	case u.Kept:
-		want = inUseKept
+	// the entry names only the deleted one: an effect that holds while it
+	// is the field's only value applies
+	want := ""
+	if said {
+		want = stated.Effect
 	}
 	if got == "" {
 		got = fmt.Sprintf("not deleted, HTTP %d %s", dc, trunc(draw))
 	}
 	// every outcome is one a consumer plans for: the data states each, or
-	// the delete's own code (custom-logic) is why it does not
+	// says that it does not know (the delete's own code is not reviewed)
 	switch {
 	case got == want:
 		return fmt.Sprintf("%s: %s, as the data says", what, got), findings, InUseConfirmed
-	case want == "" && gap.Has(to.del.Gaps, gap.CustomLogic):
-		return fmt.Sprintf("%s: %s; the data does not say, its gap %s does", what, got, gap.CustomLogic), findings, InUseExplained
+	case want == "" && gap.Has(to.del.Gaps, gap.InUseUnknown):
+		return fmt.Sprintf("%s: %s; the data does not say, its gap %s does", what, got, gap.InUseUnknown), findings, InUseExplained
 	case want == "":
 		return "", append(findings, fmt.Sprintf("%s: %s; the data does not say", what, got)), InUseUndeclared
 	}
@@ -179,16 +181,16 @@ func (w *writer) inUse(f *family, sample map[string]any, pf probeField) (note st
 func inUseOutcome(named, referring bool, code int, answer map[string]any, field, id string) string {
 	switch {
 	case named && code >= 500 && answer["errorMessage"] != nil:
-		return inUseRefused
+		return model.EffectRefused
 	case named:
 		return ""
 	case !referring:
-		return controller.ReferrerDeleted
+		return model.EffectDeleted
 	case slices.Contains(strings.Split(field, ","), id):
-		return inUseKept
+		return model.EffectKept
 	}
 	// field is what the entry stores (writer.stored), not what a get shows
-	return controller.ReferrerCleared
+	return model.EffectCleared
 }
 
 // configPath: the whole configuration the firewall keeps (config.xml).
@@ -328,22 +330,32 @@ func (w *writer) templateOffers(f *family, path string) []string {
 // else the key its relation to that list names (a gateway's name, a
 // loopback's lo<deviceId>), else any value of the entry offered (a
 // certificate's refid); "" when it is not offered. A field that offers
-// nothing (its get shows no options) is given the uuid.
+// nothing (its get shows no options: a rule's source names an alias in
+// free text) is given the key its relation names, else the uuid.
 func (w *writer) keyOf(to *family, rels []model.Relation, id string, keys []string) string {
-	if len(keys) == 0 || slices.Contains(keys, id) {
+	if slices.Contains(keys, id) {
+		return id
+	}
+	var named []model.Relation
+	for _, rel := range rels {
+		if listKey(rel.Source, rel.Items) == listKey(to.add.Model, to.add.ModelPath) {
+			named = append(named, rel)
+		}
+	}
+	if len(keys) == 0 && !slices.ContainsFunc(named, func(r model.Relation) bool { return r.Key != "" || r.Prefix != "" || r.Suffix != "" }) {
 		return id
 	}
 	e, err := getEntry(w.c, to.get, id)
 	if err != nil {
 		return ""
 	}
-	for _, rel := range rels {
-		if listKey(rel.Source, rel.Items) != listKey(to.add.Model, to.add.ModelPath) {
-			continue
-		}
-		if k, ok := keyIn(rel, id, e); ok && slices.Contains(keys, k) {
+	for _, rel := range named {
+		if k, ok := keyIn(rel, id, e); ok && (len(keys) == 0 || slices.Contains(keys, k)) {
 			return k
 		}
+	}
+	if len(keys) == 0 {
+		return id
 	}
 	for _, k := range slices.Sorted(maps.Keys(e)) {
 		if v := wireString(e[k]); v != "" && slices.Contains(keys, v) {

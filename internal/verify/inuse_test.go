@@ -11,7 +11,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/pipiobjo/opnsense-api-spec/internal/controller"
 	"github.com/pipiobjo/opnsense-api-spec/internal/gap"
 	"github.com/pipiobjo/opnsense-api-spec/internal/ir"
 	"github.com/pipiobjo/opnsense-api-spec/internal/model"
@@ -21,16 +20,14 @@ import (
 // deleted. What the instance does (refuses, deletes the host, or the host
 // no longer names it) is a note when the data says the same and a finding
 // when it says otherwise. A refusal or a deletion the data does not state
-// is a finding too, unless the delete carries the gap custom-logic; a
+// is a finding too, unless the delete carries the gap in-use-unknown; a
 // cleared reference it does not state is a note. Each check is counted by
 // how it compared. A zone named by its refid (as a certificate) is named
 // so. Nothing the check made is left.
 func TestInUse(t *testing.T) {
-	refused, kept := &ir.InUse{Refused: true}, &ir.InUse{Kept: true}
-	handles := func(effect string) *ir.InUse {
-		return &ir.InUse{Refused: true, Referrers: []controller.Referrer{{Items: "hosts.host", Field: "zone", Effect: effect}}}
-	}
-	custom := []gap.Gap{gap.New(gap.CustomLogic, "test")}
+	refused, kept := zoneUse(model.EffectRefused), zoneUse(model.EffectKept)
+	handles := zoneUse
+	custom := []gap.Gap{gap.New(gap.InUseUnknown, "test")}
 	for _, c := range []struct {
 		name, does string
 		says       *ir.InUse
@@ -40,18 +37,18 @@ func TestInUse(t *testing.T) {
 		outcome    string
 	}{
 		{"refused as said", "refused", refused, nil, false, "refused, as the data says", "", InUseConfirmed},
-		{"deleted as said", "deleted", handles(controller.ReferrerDeleted), nil, false, "deleted, as the data says", "", InUseConfirmed},
-		{"cleared as said", "cleared", handles(controller.ReferrerCleared), nil, false, "cleared, as the data says", "", InUseConfirmed},
+		{"deleted as said", "deleted", handles(model.EffectDeleted), nil, false, "deleted, as the data says", "", InUseConfirmed},
+		{"cleared as said", "cleared", handles(model.EffectCleared), nil, false, "cleared, as the data says", "", InUseConfirmed},
 		{"deleted, said refused", "deleted", refused, nil, false, "", "deleted, the data says refused", InUseMismatch},
-		{"refused, said deleted", "refused", handles(controller.ReferrerDeleted), nil, false, "", "refused, the data says deleted", InUseMismatch},
+		{"refused, said deleted", "refused", handles(model.EffectDeleted), nil, false, "", "refused, the data says deleted", InUseMismatch},
 		{"deleted, said nothing", "deleted", nil, nil, false, "", "deleted; the data does not say", InUseUndeclared},
 		{"refused, said nothing", "refused", nil, nil, false, "", "refused; the data does not say", InUseUndeclared},
-		{"refused, said nothing, custom-logic", "refused", nil, custom, false, "refused; the data does not say, its gap custom-logic does", "", InUseExplained},
+		{"refused, said nothing, in-use-unknown", "refused", nil, custom, false, "refused; the data does not say, its gap in-use-unknown does", "", InUseExplained},
 		{"cleared, said nothing", "cleared", nil, nil, false, "", "cleared; the data does not say", InUseUndeclared},
 		{"kept as said", "", kept, nil, false, "kept, as the data says", "", InUseConfirmed},
 		{"kept, said refused", "", refused, nil, false, "", "kept, the data says refused", InUseMismatch},
 		{"cleared, said kept", "cleared", kept, nil, false, "", "cleared, the data says kept", InUseMismatch},
-		{"kept, said nothing, custom-logic", "", nil, custom, false, "kept; the data does not say, its gap custom-logic does", "", InUseExplained},
+		{"kept, said nothing, in-use-unknown", "", nil, custom, false, "kept; the data does not say, its gap in-use-unknown does", "", InUseExplained},
 		{"refused by refid as said", "refused", refused, nil, true, "refused, as the data says", "", InUseConfirmed},
 	} {
 		f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN"},
@@ -105,7 +102,7 @@ func TestInUseReadsStored(t *testing.T) {
 		{"left behind, nowhere to read", "", true, true, "not tested (what the entry of hosts.host holds now is neither in the configuration nor in a search row)", InUseNotTested},
 	} {
 		f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN"},
-			needZone: true, zoneDel: c.does, configByName: c.configByName, searchNoZone: c.searchNoZone, inUse: &ir.InUse{Kept: true}}
+			needZone: true, zoneDel: c.does, configByName: c.configByName, searchNoZone: c.searchNoZone, inUse: zoneUse(model.EffectKept)}
 		r := hostCycle(t, f)
 		said := r.Notes
 		if c.outcome == InUseMismatch {
@@ -166,7 +163,7 @@ func TestInUseWithOtherValues(t *testing.T) {
 	} {
 		samples[id] = c.sample
 		f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN", "opt1": "OPT1"},
-			byRefid: true, zoneOnOpt1: true, ruleUnsaid: c.ruleUnsaid, zoneDel: "refused", inUse: &ir.InUse{Refused: true}}
+			byRefid: true, zoneOnOpt1: true, ruleUnsaid: c.ruleUnsaid, zoneDel: "refused", inUse: zoneUse(model.EffectRefused)}
 		r := hostCycle(t, f)
 		delete(samples, id)
 		if !maps.Equal(r.InUse, map[string]int{c.outcome: 1}) {
@@ -227,7 +224,7 @@ func TestInUseNamesAnEntryMadeBefore(t *testing.T) {
 // names the zone made before it.
 func TestInUseNextWhenRefused(t *testing.T) {
 	f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN"},
-		needZone: true, refuseZone: "z2", zoneDel: "refused", inUse: &ir.InUse{Refused: true}}
+		needZone: true, refuseZone: "z2", zoneDel: "refused", inUse: zoneUse(model.EffectRefused)}
 	srv := httptest.NewTLSServer(f)
 	defer srv.Close()
 	w, hosts := hostWriter(t, srv, f)
@@ -280,12 +277,12 @@ func TestInUseOutcome(t *testing.T) {
 		answer           map[string]any
 		field, want      string
 	}{
-		{true, true, 500, msg, "z1", inUseRefused},
+		{true, true, 500, msg, "z1", model.EffectRefused},
 		{true, true, 500, nil, "z1", ""},
 		{true, true, 200, map[string]any{"result": "failed"}, "z1", ""},
-		{false, false, 200, nil, "", controller.ReferrerDeleted},
-		{false, true, 200, nil, "a,z1", inUseKept},
-		{false, true, 200, nil, "a", controller.ReferrerCleared},
+		{false, false, 200, nil, "", model.EffectDeleted},
+		{false, true, 200, nil, "a,z1", model.EffectKept},
+		{false, true, 200, nil, "a", model.EffectCleared},
 	} {
 		if got := inUseOutcome(c.named, c.referring, c.code, c.answer, c.field, "z1"); got != c.want {
 			t.Errorf("%+v: %q", c, got)
@@ -300,7 +297,7 @@ func TestInUseOutcome(t *testing.T) {
 // The zones the instance came with stay.
 func TestInUseReferringFirst(t *testing.T) {
 	f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{"s1": "system1", "s2": "system2"}, options: map[string]string{"lan": "LAN"},
-		byRefid: true, sharedNames: true, zoneDel: "refused", inUse: &ir.InUse{Refused: true}}
+		byRefid: true, sharedNames: true, zoneDel: "refused", inUse: zoneUse(model.EffectRefused)}
 	r := hostCycle(t, f)
 	if !maps.Equal(r.InUse, map[string]int{InUseConfirmed: 1}) || len(r.Findings) > 0 {
 		t.Errorf("notes %q, findings %q, counted %v", r.Notes, r.Findings, r.InUse)
@@ -335,7 +332,51 @@ func TestKeyOf(t *testing.T) {
 	if got := w.keyOf(to, other, "u1", keys); got != "x" {
 		t.Errorf("a relation to another list: %q, want any offered value (x)", got)
 	}
+	// a field without options (a rule's source names an alias in free text)
+	// gets the key its relation names; without a key, the uuid
+	if got := w.keyOf(to, []model.Relation{{Source: "test.zones", Items: "zones.zone", Key: "name"}}, "u1", nil); got != "x" {
+		t.Errorf("free text by name: %q, want x", got)
+	}
+	if got := w.keyOf(to, []model.Relation{{Source: "test.zones", Items: "zones.zone"}}, "u1", nil); got != "u1" {
+		t.Errorf("free text by uuid: %q, want u1", got)
+	}
 	if got := w.keyOf(to, byNumber, "u1", []string{"u1"}); got != "u1" {
 		t.Errorf("offered by uuid: %q", got)
+	}
+}
+
+// zoneUse: the data says the delete of a zone has effect on the hosts that
+// name it in their field zone.
+func zoneUse(effect string) *ir.InUse {
+	return &ir.InUse{Fields: []ir.FieldEffect{{Items: "hosts.host", Field: "zone", Effect: effect}}}
+}
+
+// TestInUseApplies: where the data says the delete's apply does it (the
+// interface assignment's reconfigure deletes the rules on it), the check
+// applies the deletion before it reads the referring entry: the effect is
+// confirmed. Data that does not say so is not applied, and what the delete
+// alone did (the reference kept) is a mismatch.
+func TestInUseApplies(t *testing.T) {
+	onApply := &ir.InUse{Fields: []ir.FieldEffect{{Items: "hosts.host", Field: "zone", Effect: model.EffectDeleted, Apply: true}}}
+	for _, c := range []struct {
+		name    string
+		says    *ir.InUse
+		note    string
+		find    string
+		applied int
+	}{
+		{"applied", onApply, "deleted, as the data says", "", 1},
+		{"not said", zoneUse(model.EffectDeleted), "", "kept, the data says deleted", 0},
+	} {
+		f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN"},
+			needZone: true, zoneDel: "on-apply", inUse: c.says}
+		r := hostCycle(t, f)
+		const what = "deleting an entry of zones.zone that zone names: "
+		if c.note != "" && !slices.Contains(r.Notes, what+c.note) || c.find != "" && !slices.Contains(r.Findings, what+c.find) {
+			t.Errorf("%s: notes %q, findings %q", c.name, r.Notes, r.Findings)
+		}
+		if f.applied != c.applied {
+			t.Errorf("%s: applied %d times, want %d", c.name, f.applied, c.applied)
+		}
 	}
 }

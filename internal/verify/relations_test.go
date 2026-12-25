@@ -198,7 +198,9 @@ func relatedRun(t *testing.T, fault string) (cycle, probe *Result, f *relatedIns
 			ep := &ir.Endpoint{Path: "/api/x/settings/" + a.do + l.name, Module: "x", Controller: "settings", Package: "p",
 				Kind: a.kind, Source: ir.SourceBaseCall, Wrapper: l.wrap, Model: "M", ModelPath: l.path}
 			if l.name == "Zone" && a.do == "del" {
-				ep.InUse = &ir.InUse{Refused: true} // the instance refuses a zone an item names
+				// the instance refuses a zone an item names
+				ep.InUse = &ir.InUse{Fields: []ir.FieldEffect{{Model: "M", Items: "items", Field: "many", Effect: model.EffectRefused},
+					{Model: "M", Items: "items", Field: "one", Effect: model.EffectRefused}}}
 			}
 			eps = append(eps, ep)
 		}

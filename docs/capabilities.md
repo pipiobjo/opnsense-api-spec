@@ -450,57 +450,69 @@ are read from the PHP classes; they say that a value may be stored
 differently from the request, not how. A consumer that reads back after
 writing should expect differences there and report them as such.
 
-A `del` through `delBase` has `in_use`: what the delete does with the
-entries that refer to the deleted one. Each such entry is refused for,
-deleted with it, cleared, or left naming an entry that is gone.
-`refused`: while anything else in the configuration names the entry,
-the firewall deletes nothing and answers HTTP 500 with an
-`errorMessage` that names what does (the `errorTitle` differs: "Item
-<list> {<name>} in use by:", "CA in use"). The check is either the
-base class's `delBase`, where the controller switches it on with
-`$internalModelUseSafeDelete = true`, or `checkAndThrowValueInUse`
-called by the delete action before `delBase` (Trust certificates and,
-from 26.7, authorities, by the refid their fields name them by). Both
-are read from the code of each release, and both search the whole
-configuration for that key, so an entry the data does not describe as
-a reference makes the delete refuse too. Checks by another key are not
-`refused`: the firewall alias's delete looks for its name, so a rule or
-another alias that names it makes the delete refuse, while a relation
-field that names it by its uuid (dnsmasq, ndpproxy, nginx) does not;
-such deletes have the gap `custom-logic`.
-`referrers`: lists whose referring entries the delete's own code handles
-before that check, each with the model, the list, the field that names
-the deleted entry and the `effect`: `deleted` (the referring entries are
-deleted with it: Unbound deletes a host's aliases, IPsec a connection's
-locals, remotes and children) or `cleared` (the deleted entry is removed
-from their field: WireGuard removes a client from the servers' peers).
-A field whose value is kept in the deleted entries themselves (a
-WireGuard client's `servers` are the servers' `peers`) is a referrer
-with `cleared` as well: the reference goes with the deleted entry.
-`kept`: the delete does not look for entries naming the deleted one;
-every referring entry `referrers` does not list keeps naming an entry
-that is gone (OPNsense's `delBase` without its check: monit's tests and
-services, OpenVPN's static keys). Such an entry reads
-back as if the field were empty, because a get shows only the values a
-field offers, while the configuration still holds the reference; a
-later change of the entry can be refused for it until the field names
-something that exists (measured for an OpenVPN instance and an
-interface assignment). Neither `refused` nor `kept`:
-the delete has the gap `custom-logic`, its own code runs around
-`delBase` and may refuse or leave references in cases the data does not
-name (a VLAN used by a QinQ interface, a user the system needs). Data
-built by a generator before 0.41.0 has no `in_use` at all, data before
-0.43.0 no `kept` (a delete without `refused` left references then as
-well); the data says which generator built it. A consumer
-that replaces an entry other entries refer to creates the new one
-first, moves the references, and deletes the old one; it says before a
-deletion which entries it deletes or changes with it, and which it
-leaves naming an entry that is gone. The contract test deletes an entry
-another one names, reads what the referring entry stores (in the
-configuration, not through a get) and compares the outcome with
-`in_use`: an outcome the data does not state fails the test, unless the
-delete has the gap `custom-logic`; the checks are counted in the report
-(confirmed, undeclared, explained, not tested, mismatch).
+A `del` has `in_use`: what the delete does with each field that names
+the deleted entry. `in_use.fields` lists every field of the release
+whose relation names entries of the deleted list (`model`, `items`: the
+list of the referring entries, absent for a field of a model's settings,
+`field`: its path below the entry) with its `effect`:
+
+- `refused`: while the field names the entry, the firewall deletes
+  nothing and answers HTTP 500 with an `errorMessage` naming what does.
+- `deleted`: the referring entry is deleted with it (Unbound deletes a
+  host's aliases, IPsec a connection's locals, remotes and children).
+- `cleared`: the deleted entry is removed from the field (WireGuard
+  removes a client from the servers' peers; a field whose value is kept
+  in the deleted entries themselves goes with them).
+- `kept`: the field keeps naming an entry that is gone. Such an entry
+  reads back as if the field were empty, because a get shows only the
+  values a field offers, while the configuration still holds the
+  reference; a later change of the entry can be refused for it until the
+  field names something that exists (measured for an OpenVPN instance,
+  a gateway and an interface assignment), and an entry created later
+  under the same key (an interface assignment `opt1`) is named by it.
+
+`only_value`: the effect holds while the deleted entry is the field's
+only value; with others, `otherwise` does. A certificate's delete looks
+for its refid as the whole text of an element, so an IPsec local naming
+only that certificate refuses it, one naming two keeps the reference.
+`apply`: the delete's apply endpoint does it, not the delete; until then
+the reference stays. The interface assignment's `reconfigure` deletes the
+firewall rules on the deleted interface alone and removes it from the
+rules on several. `note`: what the delete refuses besides, not by a
+field (a system user, a locked interface assignment).
+
+Where these come from: the base class's `delBase` refuses only where the
+controller switches its check on (`$internalModelUseSafeDelete = true`),
+and that check looks for the uuid as text in fields directly in an entry
+of a model kept under its own node; a field that names the entry by
+another key (a name, a refid), lies deeper in the entry, belongs to a
+model's settings or to a model kept on a legacy list (port forwards,
+users, certificates, gateway groups) is not found and keeps the
+reference. A delete action with code of its own checks elsewhere: the
+gateway's delete looks for its name in the assignments' IPv4 gateway,
+the gateway groups and static routes (not the IPv6 gateway, not a rule's
+gateway), the firewall alias's for its name in the fields of rules its
+code lists, a virtual IP's for its address in port forwards and legacy
+outbound NAT rules. Each such action is a code unit whose forms are
+reviewed for every release, as the field classes are; the description of
+a reviewed form says which lists and fields each check looks at and how
+it compares, and lists the code names itself (the alias's sources) are
+read from the code. A delete whose code has a form nobody reviewed has
+no `in_use` and the gap `in-use-unknown`. Data built by a generator
+before 0.41.0 has no `in_use` at all; before 0.46.0 it had `refused`,
+`kept` and `referrers` for the whole delete instead of an effect per
+field; the data says which generator built it.
+
+A consumer that replaces an entry other entries refer to creates the
+new one first, moves the references, and deletes the old one; it says
+before a deletion which entries it deletes or changes with it, and which
+it leaves naming an entry that is gone. The contract test deletes an
+entry another one names, applies the deletion where the data says the
+apply does it, reads what the referring entry stores (in the
+configuration, not through a get) and compares the outcome with the
+field's effect: an outcome the data does not state fails the test,
+unless the delete has the gap `in-use-unknown`; the checks are counted
+in the report (confirmed, undeclared, explained, not tested, mismatch).
 
 Endpoints that are not resource operations (service actions such as
 `reconfigure`, custom actions, a second endpoint of the same kind) are in
@@ -821,7 +833,7 @@ rather than guess:
 | operation names in `api[].operations` | `get`, `set`, `search`, `add`, `del`, `toggle` | open | does not use the operation |
 | operation and action `source` | `base`, `base-call`, `signature-only` | open | treats it as `signature-only`, the least derived |
 | field `read_shape` | `string`, `select`, `rows`, `unknown` | open | treats it as `unknown` |
-| delete `in_use.referrers[].effect` | `deleted`, `cleared` | open | does not know what the delete does with those entries: treats the delete as one that may delete or change them |
+| delete `in_use.fields[].effect`, `otherwise` | `refused`, `deleted`, `cleared`, `kept` | open | does not know what the delete does with those entries: treats the delete as one that may refuse, delete or change them |
 | `limits.format.kind` | `network`, `hostname`, `mac`, `ip-port`, `url`, `port` | open | does not check the value itself; the firewall checks it, as for the gap `validation-unknown` |
 | `limits.format.family` | `ipv4`, `ipv6` | closed | (does not occur) |
 | `limits.format.netmask` | `forbidden`, `allowed`, `required` | closed | (does not occur) |

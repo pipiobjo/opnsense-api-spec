@@ -57,7 +57,7 @@ func TestTakenWhenSent(t *testing.T) {
 func TestBrokenModelActions(t *testing.T) {
 	ctl := &controller.Controller{Class: `OPNsense\Demo\Api\SettingsController`, Module: "demo", Name: "settings", ModelClass: `OPNsense\Demo\Relay`, ModelBroken: true,
 		Actions: []*controller.Action{{Name: "get", DeclaredIn: baseModelCtl}, {Name: "set", DeclaredIn: baseModelCtl}, {Name: "getRelay", DeclaredIn: `OPNsense\Demo\Api\SettingsController`}}}
-	eps := Build(nil, []*controller.Controller{ctl})
+	eps := Build(nil, []*controller.Controller{ctl}, nil)
 	if len(eps) != 1 || eps[0].Path != "/api/demo/settings/getRelay" {
 		t.Errorf("%d endpoints", len(eps))
 	}

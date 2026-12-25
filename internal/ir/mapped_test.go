@@ -29,7 +29,8 @@ func TestMappedOnModel(t *testing.T) {
 		}
 		eps := Build([]*model.Model{m}, []*controller.Controller{{Class: ctl, Module: "demo", Name: "export", ModelClass: m.Class,
 			Actions: []*controller.Action{{Name: "providers", DeclaredIn: ctl, Adds: []string{"id", "name"}, Calls: []controller.BaseCall{read}},
-				{Name: "store", DeclaredIn: ctl, Calls: []controller.BaseCall{write}}}}})
+				{Name: "store", DeclaredIn: ctl, Calls: []controller.BaseCall{write}}}}}, nil)
+
 		if want := map[bool]model.Shape{true: model.ShapeSelect, false: model.ShapeString}[values]; host.Shape != want {
 			t.Errorf("values=%v: shape %s, want %s", values, host.Shape, want)
 		}

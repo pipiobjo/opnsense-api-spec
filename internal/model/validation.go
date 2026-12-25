@@ -85,6 +85,9 @@ type checker struct {
 	// ignore: code left out of the form because apply reads it itself
 	// (PortField's list of service names)
 	ignore *regexp.Regexp
+	// ignoreIn: the same for one unit of methods or deps ("class::method"),
+	// the list literals a delete's description reads (deletes.go)
+	ignoreIn map[string]*regexp.Regexp
 }
 
 const (
@@ -638,6 +641,9 @@ func (t *TypeIndex) form(c string, ck *checker) string {
 	}
 	h := sha256.New()
 	unit := func(name, code string) {
+		if re := ck.ignoreIn[name]; re != nil {
+			code = re.ReplaceAllString(code, "")
+		}
 		fmt.Fprintf(h, "%s\n%s\n", name, normalize(code))
 	}
 	if ck.methods == nil {
@@ -699,6 +705,7 @@ func (t *TypeIndex) Forms() []string {
 		out = append(out, fmt.Sprintf("%s(options) %s %s", t.baseName(c), f, note))
 	}
 	out = append(out, t.backendForms()...)
+	out = append(out, t.deleteForms()...)
 	if t.code[baseNS+"basefield"] != "" {
 		f := t.form(baseNS+"basefield", caseCode)
 		note := caseCode.forms[f]
