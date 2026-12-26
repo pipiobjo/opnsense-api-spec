@@ -176,9 +176,6 @@ type writer struct {
 	// make for it never names them (an interface assignment made for a
 	// bridge's members does not take that bridge as its device)
 	busy map[string][]string // by listKey
-	// deleted: per list, the entries deleted and when: a list kept by a
-	// configd action's cache still offers them that long (writer.usable)
-	deleted map[string][]deletedEntry
 }
 
 // modelGaps: the gaps of the model class (nil if unknown).
@@ -280,6 +277,11 @@ func (w *writer) add(f *family, extra *need, depth int) *added {
 			body[name], res.tried[name], res.chosen[name] = v, 0, true
 			res.runtime = append(res.runtime, name)
 		}
+	}
+	if why := w.keepConnection(f, tmpl, body, depth, res, fresh); why != "" {
+		r.Status, r.Findings = StatusSkipped, []string{why}
+		res.err = r
+		return res
 	}
 	path := f.add.Path
 	if len(f.add.Takes) > 0 {
@@ -449,7 +451,7 @@ func firstRequired(entry *model.Node, add *ir.Endpoint, tmpl map[string]any) (na
 		if _, forced := add.Forced[ch.Name]; forced {
 			continue
 		}
-		if cands := candidates(ch, tmpl[ch.Name]); len(cands) > 0 {
+		if cands := withoutConnection(ch, candidates(ch, tmpl[ch.Name])); len(cands) > 0 {
 			return ch.Name, cands[0]
 		}
 	}
@@ -1086,7 +1088,7 @@ var freshPoll = 3 * time.Second
 
 // usable: cands without the keys field n would name an entry a cycle works
 // on by (writer.busy: an entry must not depend on itself), or an entry
-// deleted less than its relation's cache ago (writer.deleted: the list may
+// deleted less than its relation's cache ago (Client.deleted: the list may
 // still offer it, but it is gone; a new interface assignment would take a
 // bridge that no longer exists).
 func (w *writer) usable(f *family, n *model.Node, cands []string) []string {
@@ -1100,13 +1102,16 @@ func (w *writer) usable(f *family, n *model.Node, cands []string) []string {
 		// would cut the test off (testvm forwards the API to the LAN)
 		skip = append(skip, connection, w.connectionDevice())
 	}
+	if namesAssignments(n) {
+		skip = append(skip, connection) // withoutConnection
+	}
 	for _, r := range n.Relations {
 		fam := w.byList[listKey(r.Source, r.Items)]
 		if fam == nil || fam.get == nil {
 			continue
 		}
 		lk := listKey(fam.add.Model, fam.add.ModelPath)
-		for _, d := range w.deleted[lk] {
+		for _, d := range w.c.deleted[lk] {
 			if time.Since(d.at) < time.Duration(r.Cache+2)*time.Second {
 				if k, ok := keyIn(r, d.id, d.row); ok {
 					skip = append(skip, k)
@@ -1163,11 +1168,11 @@ type deletedEntry struct {
 
 // forget records entry id of f (row: as it was) as deleted now.
 func (w *writer) forget(f *family, id string, row map[string]any) {
-	if w.deleted == nil {
-		w.deleted = map[string][]deletedEntry{}
+	if w.c.deleted == nil {
+		w.c.deleted = map[string][]deletedEntry{}
 	}
 	lk := listKey(f.add.Model, f.add.ModelPath)
-	w.deleted[lk] = append(w.deleted[lk], deletedEntry{id, row, time.Now()})
+	w.c.deleted[lk] = append(w.c.deleted[lk], deletedEntry{id, row, time.Now()})
 }
 
 // connection: the interface assignment the test reaches the firewall
@@ -1204,4 +1209,73 @@ func (w *writer) connectionDevice() string {
 		return ""
 	}
 	return wireString(row["if"])
+}
+
+// namesAssignments: field n names interface assignments.
+func namesAssignments(n *model.Node) bool {
+	return n != nil && slices.ContainsFunc(n.Relations, func(r model.Relation) bool { return listKey(r.Source, r.Items) == assignments })
+}
+
+// withoutConnection: vals without the connection when n names interface
+// assignments. An entry naming the interface the test reaches the firewall
+// through can cut the test off once applied: a captive portal zone
+// redirects every HTTPS connection to the firewall to its portal.
+func withoutConnection(n *model.Node, vals []string) []string {
+	if !namesAssignments(n) {
+		return vals
+	}
+	return slices.DeleteFunc(slices.Clone(vals), func(v string) bool { return v == connection })
+}
+
+// keepConnection: the fields of an entry about to be added that name the
+// connection, in the body or by their default when the body leaves them
+// out (a captive portal zone's interfaces default to "lan"), name another
+// interface: one offered, else one made for it. Returns why the entry
+// cannot be added without the connection ("" when it can).
+func (w *writer) keepConnection(f *family, tmpl, body map[string]any, depth int, res *added, fresh map[string]time.Time) string {
+	if f.entry == nil {
+		return ""
+	}
+	for _, ch := range f.entry.Children {
+		if ch.Kind != model.KindField || !namesAssignments(ch) {
+			continue
+		}
+		sep := ","
+		if ch.List != nil && ch.List.Separator != "" {
+			sep = ch.List.Separator
+		}
+		cur, given := body[ch.Name]
+		v := wireString(cur)
+		if !given && ch.Default != nil {
+			v = *ch.Default
+		}
+		if !slices.Contains(strings.Split(v, sep), connection) {
+			continue
+		}
+		if rest := withoutConnection(ch, strings.Split(v, sep)); slices.ContainsFunc(rest, func(s string) bool { return s != "" }) {
+			assign(body, ch.Name, strings.Join(rest, sep))
+			res.chosen[ch.Name] = true
+			continue
+		}
+		if cands := withoutConnection(ch, w.usable(f, ch, candidates(ch, lookup(tmpl, ch.Name)))); len(cands) > 0 {
+			assign(body, ch.Name, cands[0])
+			res.chosen[ch.Name] = true
+			continue
+		}
+		if depth >= maxDepth {
+			return ch.Name + " would name " + connection + ", the interface the test reaches the firewall through, and nothing else is offered"
+		}
+		id, note, cleanup := w.prerequisiteValue(ch, depth+1)
+		if id == "" {
+			return ch.Name + " would name " + connection + ", the interface the test reaches the firewall through; none other made: " + note
+		}
+		assign(body, ch.Name, id)
+		res.chosen[ch.Name] = true
+		res.notes = append(res.notes, note)
+		res.cleanups = append([]func() []string{cleanup}, res.cleanups...)
+		if c := relationCache(ch); c > 0 {
+			fresh[ch.Name] = time.Now().Add(c)
+		}
+	}
+	return ""
 }

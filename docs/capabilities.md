@@ -468,7 +468,7 @@ list of the referring entries, absent for a field of a model's settings,
   values a field offers, while the configuration still holds the
   reference; a later change of the entry can be refused for it until the
   field names something that exists (measured for an OpenVPN instance,
-  a gateway and an interface assignment), and an entry created later
+  a gateway and an interface assignment); that includes the unlock a delete needs, so an interface assignment naming a deleted IPv6 gateway can be deleted only after that field is changed, and an entry created later
   under the same key (an interface assignment `opt1`) is named by it.
 
 `only_value`: the effect holds while the deleted entry is the field's

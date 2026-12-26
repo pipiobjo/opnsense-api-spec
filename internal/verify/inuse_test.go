@@ -476,7 +476,7 @@ func TestUsable(t *testing.T) {
 	if got := w.usable(nil, cached, cands); !slices.Equal(got, []string{"vtnet2", "bridge0"}) {
 		t.Errorf("deleted within the cache: %v", got)
 	}
-	w.deleted[listKey(`Test\Zones`, "zones.zone")][0].at = time.Now().Add(-time.Hour)
+	w.c.deleted[listKey(`Test\Zones`, "zones.zone")][0].at = time.Now().Add(-time.Hour)
 	if got := w.usable(nil, cached, cands); !slices.Equal(got, cands) {
 		t.Errorf("deleted long ago: %v", got)
 	}
@@ -485,7 +485,7 @@ func TestUsable(t *testing.T) {
 	assign := &family{add: &ir.Endpoint{Model: `OPNsense\Interfaces\NetworkInterface`, ModelPath: "interface"}, get: &ir.Endpoint{Path: "/api/x/zones/getZone", Wrapper: "zone"},
 		entry: &model.Node{Children: []*model.Node{{Name: "if", Kind: model.KindField, Relations: []model.Relation{{Source: "test.zones", Items: "zones.zone"}}}}}}
 	w.byList[assignments] = assign
-	w.deleted = nil
+	w.c.deleted = nil
 	all := []string{"lan", "vtnet0", "opt1"}
 	if got := w.usable(zones, n, all); !slices.Equal(got, []string{"opt1"}) {
 		t.Errorf("a device: %v", got)
@@ -566,5 +566,135 @@ func TestNewEntryUnderAKeyUsedBefore(t *testing.T) {
 	}
 	if fs := cleanup(); len(fs) > 0 || len(f.zones) != 0 {
 		t.Errorf("findings %v, zones left %v", fs, f.zones)
+	}
+}
+
+// TestKeepConnection: an entry the test adds never names the interface it
+// reaches the firewall through, neither in the body nor by a default the
+// body leaves to the firewall (a captive portal zone on "lan" redirected
+// every HTTPS connection and cut the contract test off, 26.7.11p3): another
+// offered interface, else one made for it, else the entry is not added.
+func TestKeepConnection(t *testing.T) {
+	lan := "lan"
+	ifs := &model.Node{Name: "interfaces", Kind: model.KindField, Default: &lan, List: &model.List{Separator: ","},
+		Relations: []model.Relation{{Source: "OPNsense.Interfaces.NetworkInterface", Items: "interface"}}}
+	other := &model.Node{Name: "mode", Kind: model.KindField, Default: &lan}
+	f := &family{add: &ir.Endpoint{Path: "/api/x/zones/addZone"}, entry: &model.Node{Children: []*model.Node{ifs, other}}}
+	w := &writer{byList: map[string]*family{}}
+	offered := func(keys ...string) map[string]any {
+		o := map[string]any{}
+		for _, k := range keys {
+			o[k] = map[string]any{"value": k, "selected": 0}
+		}
+		return map[string]any{"interfaces": o}
+	}
+	run := func(tmpl, body map[string]any, depth int) (string, *added) {
+		res := &added{chosen: map[string]bool{}}
+		return w.keepConnection(f, tmpl, body, depth, res, map[string]time.Time{}), res
+	}
+
+	body := map[string]any{}
+	if why, res := run(offered("lan", "opt2"), body, 0); why != "" || body["interfaces"] != "opt2" || !res.chosen["interfaces"] {
+		t.Errorf("default lan, opt2 offered: %q %v", why, body)
+	}
+	if _, ok := body["mode"]; ok {
+		t.Errorf("a field naming no interface assignment was touched: %v", body)
+	}
+	body = map[string]any{"interfaces": "lan,opt3"}
+	if why, _ := run(offered("lan", "opt2", "opt3"), body, 0); why != "" || body["interfaces"] != "opt3" {
+		t.Errorf("lan among others: %q %v", why, body)
+	}
+	body = map[string]any{"interfaces": "opt2"}
+	if why, res := run(offered("lan", "opt2"), body, 0); why != "" || body["interfaces"] != "opt2" || res.chosen["interfaces"] {
+		t.Errorf("not the connection: %q %v", why, body)
+	}
+	// only the connection offered: an assignment is made for it; here the
+	// list cannot be added to, so the entry is not added at all
+	body = map[string]any{}
+	if why, _ := run(offered("lan"), body, 0); !strings.Contains(why, "none other made") || body["interfaces"] != nil {
+		t.Errorf("nothing else offered, nothing made: %q %v", why, body)
+	}
+	if why, _ := run(offered("lan"), map[string]any{}, maxDepth); !strings.Contains(why, "nothing else is offered") {
+		t.Errorf("at the depth limit: %q", why)
+	}
+	// the same rule where the test picks values: retries and probes
+	if got := withoutConnection(ifs, []string{"lan", "opt1"}); !slices.Equal(got, []string{"opt1"}) {
+		t.Errorf("withoutConnection: %v", got)
+	}
+	if got := withoutConnection(other, []string{"lan", "opt1"}); !slices.Equal(got, []string{"lan", "opt1"}) {
+		t.Errorf("withoutConnection, no assignments named: %v", got)
+	}
+	if got := w.usable(nil, ifs, []string{"lan", "opt1"}); !slices.Equal(got, []string{"opt1"}) {
+		t.Errorf("usable: %v", got)
+	}
+}
+
+// TestInUseAppliesAStagedReferrer: a referring entry of a model kept
+// elsewhere until applied (an interface assignment) is applied before the
+// named entry is deleted, as a consumer does: the gateway's delete finds an
+// assignment's gateway only then (measured on 26.7.11p3). Not applied, the
+// delete would leave it and the data's refusal would be a mismatch.
+func TestInUseAppliesAStagedReferrer(t *testing.T) {
+	f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN"},
+		needZone: true, hostStaged: true, zoneDel: "refused", inUse: zoneUse(model.EffectRefused)}
+	r := hostCycle(t, f)
+	const what = "deleting an entry of zones.zone that zone names: "
+	if !slices.Contains(r.Notes, what+"refused, as the data says") || len(r.Findings) > 0 {
+		t.Errorf("notes %q, findings %q", r.Notes, r.Findings)
+	}
+}
+
+// TestStagedDeletionApplied: an entry of a model kept elsewhere until
+// applied is applied after its delete: a deleted interface assignment stays
+// in the configuration, offered by other fields and keeping its device,
+// until its reconfigure (measured on 26.7.11p3).
+func TestStagedDeletionApplied(t *testing.T) {
+	f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN"}, hostStaged: true}
+	if r := hostCycle(t, f); r.Status != "ok" || f.delPending {
+		t.Errorf("status %s, a deletion not applied: %v, findings %v", r.Status, f.delPending, r.Findings)
+	}
+}
+
+// TestCycleKeepsOffTheConnection: a whole write cycle on a list whose
+// interface field defaults to the connection never stores the connection,
+// in the add, the update or a probe.
+func TestCycleKeepsOffTheConnection(t *testing.T) {
+	f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN", "opt2": "OPT2", "opt3": "OPT3"}, ifaceAssign: true}
+	r := hostCycle(t, f)
+	if r.Status != StatusOK || len(f.ifacesStored) == 0 || slices.Contains(f.ifacesStored, connection) {
+		t.Errorf("status %s, stored %v, findings %v, notes %v", r.Status, f.ifacesStored, r.Findings, r.Notes)
+	}
+}
+
+// TestKeptReferenceRemovedBeforeCleanup: an entry left naming the deleted
+// one (kept) in a model that checks all its fields on every write refuses
+// the unlock its delete needs (an interface assignment naming a deleted
+// IPv6 gateway, 26.7.11p3); the check removes the reference first, so
+// nothing is left behind.
+func TestKeptReferenceRemovedBeforeCleanup(t *testing.T) {
+	f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{"lan": "LAN"},
+		needZone: true, lockable: true, checksAll: true, requires: map[string][]ir.Condition{"del": {{Field: "lock", Value: "0"}}},
+		inUse: zoneUse(model.EffectKept)}
+	r := hostCycle(t, f)
+	const what = "deleting an entry of zones.zone that zone names: "
+	if !slices.Contains(r.Notes, what+"kept, as the data says") || len(r.Findings) > 0 || len(f.entries) > 0 {
+		t.Errorf("notes %q, findings %q, left %v", r.Notes, r.Findings, f.entries)
+	}
+}
+
+// TestDeletedSeenByEveryWriter: an entry one writer deleted (the activation
+// check's WireGuard instance) is not taken by another writer of the same
+// run within its relation's cache, while the list still offers it (an
+// interface assignment on wg0 that no longer exists can never be unlocked
+// again, 26.7.11p3).
+func TestDeletedSeenByEveryWriter(t *testing.T) {
+	c := &Client{}
+	servers := &family{add: &ir.Endpoint{Model: `Test\Servers`, ModelPath: "servers.server"}, get: &ir.Endpoint{Path: "/api/x/s/get", Wrapper: "server"}}
+	lists := map[string]*family{listKey("test.servers", "servers.server"): servers}
+	activation, cycles := &writer{c: c, byList: lists}, &writer{c: c, byList: lists}
+	activation.forget(servers, "u1", map[string]any{"interface": "wg0"})
+	dev := &model.Node{Relations: []model.Relation{{Source: "test.servers", Items: "servers.server", Key: "interface", Cache: 60}}}
+	if got := cycles.usable(nil, dev, []string{"wg0", "vtnet2"}); !slices.Equal(got, []string{"vtnet2"}) {
+		t.Errorf("another writer: %v", got)
 	}
 }

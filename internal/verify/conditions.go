@@ -207,6 +207,17 @@ func (w *writer) remove(f *family, id string, body map[string]any, try bool) (d 
 		}
 	}
 	del()
+	if d.gone && w.staged(f) && f.del.Apply != "" {
+		// kept elsewhere until applied: a deleted interface assignment stays
+		// in the configuration, offered by other fields (a bridge's members)
+		// and holding its device, until its reconfigure. That applies every
+		// pending change and reloads the filter, which is safe because nothing
+		// the test writes names the interface it reaches the firewall through
+		// (withoutConnection)
+		if ac, _, araw, err := w.c.do("POST", f.del.Apply, map[string]any{}); err != nil || ac != 200 {
+			d.findings = append(d.findings, fmt.Sprintf("applying the deletion (%s): HTTP %d %s", f.del.Apply, ac, trunc(araw)))
+		}
+	}
 	if d.gone {
 		w.forget(f, id, body)
 	}
@@ -248,4 +259,11 @@ func because(fs []string) string {
 		return ""
 	}
 	return " (" + strings.Join(fs, "; ") + ")"
+}
+
+// staged: the entries of f are kept elsewhere until applied (a model in
+// memory whose own code writes the configuration: interface assignments).
+func (w *writer) staged(f *family) bool {
+	m := w.models[f.add.Model]
+	return m != nil && strings.HasPrefix(m.Mount, ":")
 }

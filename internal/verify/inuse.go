@@ -128,6 +128,14 @@ func (w *writer) inUse(f *family, sample map[string]any, pf probeField) (note st
 	stated, said := to.del.InUse.Effect(f.add.Model, f.add.ModelPath, pf.path)
 	// what the delete needs first (an interface assignment unlocked) is met,
 	// so a refusal is the reference's, not the lock's
+	if w.staged(f) && f.add.Apply != "" {
+		// the referring entry is kept in memory until applied (an interface
+		// assignment naming a gateway), and the delete looks at what is
+		// applied (delGateway reads interfaces.*.gateway of config.xml)
+		if ac, _, araw, err := w.c.do("POST", f.add.Apply, map[string]any{}); err != nil || ac != 200 {
+			findings = append(findings, fmt.Sprintf("applying the entry of %s added for this check (%s): HTTP %d %s", f.add.ModelPath, f.add.Apply, ac, trunc(araw)))
+		}
+	}
 	held, _ := getEntry(w.c, to.get, id)
 	d := w.remove(to, id, held, false)
 	findings = append(findings, d.findings...)
@@ -155,6 +163,28 @@ func (w *writer) inUse(f *family, sample map[string]any, pf probeField) (note st
 	}
 	got := inUseOutcome(aStays, bStays, dc, asMap(dv), field, key)
 	if bStays {
+		if got == model.EffectKept && f.set != nil {
+			// the entry still names the deleted one; a model that checks
+			// all its fields on every write (an interface assignment naming
+			// a deleted IPv6 gateway) refuses any change, the unlock its
+			// delete needs too, until the reference is gone
+			// delete until the reference is gone: empty, else (a field
+			// required at run time) another entry it offers
+			t := entryTarget(w.c, f.get, f.set, ref, f.entry)
+			var last answer
+			for _, v := range append([]string{""}, withoutConnection(node(f.entry, pf.path), optionKeys(lookup(now, pf.path)))...) {
+				if v == key {
+					continue
+				}
+				if last = t.write(map[string]string{pf.path: v}); last.saved {
+					break
+				}
+			}
+			if !last.saved {
+				findings = append(findings, fmt.Sprintf("removing the reference left in %s before deleting the entry: %s", pf.path, trunc(last.raw)))
+			}
+			now, _ = getEntry(w.c, f.get, ref)
+		}
 		if d := w.remove(f, ref, now, false); d.err != nil || d.code != 200 || !d.gone {
 			findings = append(findings, fmt.Sprintf("deleting the entry of %s added for this check: HTTP %d %s%s", f.add.ModelPath, d.code, trunc(d.raw), because(d.findings)))
 		}

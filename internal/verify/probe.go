@@ -792,7 +792,7 @@ func probeRun(t target, fields []probeField) (done []Probe, findings, explained,
 	queue := map[string][]Probe{}
 	var order []string
 	for _, f := range fields {
-		ps, up := probes(f.path, f.node, t.ownFirst(f.path, optionKeys(lookup(orig, f.path))))
+		ps, up := probes(f.path, f.node, t.ownFirst(f.path, withoutConnection(f.node, optionKeys(lookup(orig, f.path)))))
 		if f.node.Rows != nil {
 			ps, up = rowProbes(f.path, f.node, wireString(lookup(orig, f.path)))
 		}

@@ -123,6 +123,15 @@ type fakeInstance struct {
 	// zoneReuse: a new zone gets the lowest key free, one a deleted zone had
 	// (as OPNsense names interface assignments)
 	zoneReuse bool
+	// ifaceAssign: iface names interface assignments and defaults to "lan"
+	// (a captive portal zone's interfaces); ifacesStored: every iface an
+	// add or set stored
+	// checksAll: a set checks every field of the entry, not only those it
+	// changes (an interface assignment: a deleted gateway it still names
+	// refuses any change)
+	checksAll    bool
+	ifaceAssign  bool
+	ifacesStored []string
 	// hostStaged: hosts are kept elsewhere until applied (a model in memory,
 	// as interface assignments): a zone a host names refuses its delete only
 	// once the host is applied (/api/x/settings/reconfigure)
@@ -468,6 +477,9 @@ func (f *fakeInstance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(map[string]any{"host": f.template()})
 	case p == "/api/x/settings/addHost":
 		e := body()
+		if f.ifaceAssign && e["iface"] == "" {
+			e["iface"] = "lan"
+		}
 		if f.zoneOnce && slices.ContainsFunc(slices.Collect(maps.Values(f.entries)), func(o map[string]string) bool { return o["zone"] == e["zone"] }) {
 			reply(map[string]any{"result": "failed", "validations": map[string]any{"host.zone": "Zone already used."}})
 			return
@@ -481,6 +493,7 @@ func (f *fakeInstance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		f.entries["u1"] = e
 		f.added = maps.Clone(e)
+		f.ifacesStored = append(f.ifacesStored, e["iface"])
 		if f.noID {
 			reply(map[string]any{"result": "saved"})
 			return
@@ -502,7 +515,10 @@ func (f *fakeInstance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		e := f.entries[strings.TrimPrefix(p, "/api/x/settings/setHost/")]
 		in := body()
 		f.setSent = append(f.setSent, in)
-		if merged := maps.Clone(e); f.zoneOnOpt1 || f.refuseZone != "" || f.zone2 {
+		if v, ok := in["iface"]; ok {
+			f.ifacesStored = append(f.ifacesStored, v)
+		}
+		if merged := maps.Clone(e); f.zoneOnOpt1 || f.refuseZone != "" || f.zone2 || f.checksAll {
 			// the rules over several fields hold for a change too
 			maps.Copy(merged, in)
 			v := f.validate(merged)
@@ -562,7 +578,7 @@ func hostWriter(t *testing.T, srv *httptest.Server, f *fakeInstance) (*writer, *
 		{Name: "enabled", Kind: model.KindField, Type: "BooleanField", BaseType: "BooleanField"},
 		{Name: "hostname", Kind: model.KindField, Type: "HostnameField", BaseType: "BaseSetField", Props: map[string]string{"IpAllowed": "N"}},
 		{Name: "server", Kind: model.KindField, Type: "NetworkField", BaseType: "BaseSetField", Required: true},
-		{Name: "iface", Kind: model.KindField, Type: "InterfaceField", BaseType: "BaseListField", Shape: model.ShapeSelect},
+		ifaceNode(f),
 		{Name: "description", Kind: model.KindField, Type: "DescriptionField", BaseType: "DescriptionField"},
 		{Name: "zone", Kind: model.KindField, Type: "ModelRelationField", BaseType: "BaseListField", Shape: model.ShapeSelect,
 			Relations: []model.Relation{{Source: "test.zones", Items: "zones.zone", Key: f.zoneKey, Cache: map[bool]int{true: 1}[f.zoneSlow > 0]}}}, // case as in real models
@@ -1254,4 +1270,16 @@ func (f *fakeInstance) changed(id string) bool {
 // offered: the template offers zone id (zoneSlow).
 func (f *fakeInstance) offered(id string) bool {
 	return f.zoneSlow == 0 || time.Since(f.zoneMade[id]) >= f.zoneSlow
+}
+
+// ifaceNode: the hosts' field iface; with ifaceAssign it names interface
+// assignments and defaults to "lan".
+func ifaceNode(f *fakeInstance) *model.Node {
+	n := &model.Node{Name: "iface", Kind: model.KindField, Type: "InterfaceField", BaseType: "BaseListField", Shape: model.ShapeSelect}
+	if f.ifaceAssign {
+		lan := "lan"
+		n.Default = &lan
+		n.Relations = []model.Relation{{Source: "OPNsense.Interfaces.NetworkInterface", Items: "interface"}}
+	}
+	return n
 }

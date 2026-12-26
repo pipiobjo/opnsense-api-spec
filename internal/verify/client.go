@@ -45,6 +45,12 @@ type Client struct {
 	// (noted).
 	retryPause time.Duration
 	retried    []string
+	// deleted: per list, the entries the run deleted and when: a list kept
+	// by a configd action's cache still offers them that long
+	// (writer.usable). Kept here, not per writer: the activation checks and
+	// the write cycles have writers of their own, and an entry one of them
+	// deleted (a WireGuard instance) is offered to the other for a minute
+	deleted map[string][]deletedEntry
 }
 
 // RequestTimeout is the time limit of one request on an instance with

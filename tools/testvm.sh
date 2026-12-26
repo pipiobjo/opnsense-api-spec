@@ -32,6 +32,9 @@
 #   tools/testvm.sh contract-coverage
 #                                  coverage report of the last contract test,
 #                                  with the floor (tools/ci/coverage.sh)
+#   tools/testvm.sh console "pfctl -sr"
+#                                  run a command as root on the serial console
+#                                  (no network: works when the API is cut off)
 #   tools/testvm.sh lockfile       the lock file of this slot (callers hold it
 #                                  with flock from start to down; a VM started
 #                                  under flock keeps the lock until down, as
@@ -72,6 +75,12 @@
 # as an explicit fallback and reports which one was used.
 # TESTVM_DROP_RAW=1 deletes the downloaded and unpacked image after the
 # qcow2 base is built (disk space on CI runners).
+#
+# Serial console: a UNIX socket ($XDG_RUNTIME_DIR or /tmp, per port), its
+# output also in $VM/console.log; `console CMD` runs a command as root over
+# it. When the API stops answering while the VM runs (seen: a captive portal
+# zone on the LAN redirected HTTPS to its portal), look there: pfctl -sr and
+# -sn, ifconfig, /var/log/configd/latest.log.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -98,6 +107,9 @@ slot_config() {
 slot_config
 PROXY_IP="10.99.0.200"   # address of the package proxy as seen from the VM (WAN side)
 URL="https://127.0.0.1:$PORT"
+# serial console socket: outside .cache, a UNIX socket path must stay under
+# 108 bytes; the port keeps slots apart
+SOCK="${XDG_RUNTIME_DIR:-/tmp}/opnsense-testvm-$PORT.sock"
 MIRROR="https://pkg.opnsense.org/releases"
 CHANGELOG="https://raw.githubusercontent.com/opnsense/changelog/master/community"
 ACCEL="${TESTVM_ACCEL:-kvm}"
@@ -212,7 +224,8 @@ up() {
     -device virtio-net-pci,netdev=wan \
     -netdev user,id=opt1,net=10.99.1.0/24,restrict=on -device virtio-net-pci,netdev=opt1 \
     -netdev user,id=opt2,net=10.99.2.0/24,restrict=on -device virtio-net-pci,netdev=opt2 \
-    -display none -serial "file:$VM/console.log" -monitor none \
+    -display none -monitor none \
+    -chardev "socket,id=ser0,path=$SOCK,server=on,wait=off,logfile=$VM/console.log" -serial chardev:ser0 \
     -daemonize -pidfile "$VM/qemu.pid"
   echo "booting (console: $VM/console.log) ..."
   for _ in $(seq 1 "$(waits 120)"); do
@@ -268,7 +281,25 @@ down() {
     kill "$(cat "$VM/proxy.pid")"; echo "proxy stopped"
   fi
   rm -f "$VM/qemu.pid" "$VM/proxy.pid" "$VM/proxy.release" "$VM/release" "$VM/run.qcow2" "$VM/apikey.json" "$VM/cookies.txt" \
-    "$VM/plugins-installed.txt" "$VM/plugins-failed.txt" "$VM/state.env"
+    "$VM/plugins-installed.txt" "$VM/plugins-failed.txt" "$VM/state.env" "$SOCK"
+}
+
+# console CMD: run a shell command as root on the VM's serial console and
+# print its output. It does not use the network, so it still works when the
+# API is cut off (the firewall dropped the LAN, the web server hangs): the
+# way to look at pf rules, interfaces and processes at that moment. Logs in
+# with the factory credentials of the throwaway image, takes the menu's
+# shell (8), logs out again. TESTVM_CONSOLE_WAIT: seconds the command gets
+# (default 8).
+console() {
+  local cmd="$1" w="${TESTVM_CONSOLE_WAIT:-8}" out
+  [ -S "$SOCK" ] || die "no console socket (VM booted before the socket existed?): $SOCK"
+  need socat
+  out=$( { sleep 1; printf '\r'; sleep 2; printf 'root\r'; sleep 2; printf 'opnsense\r'; sleep "$((4 * SLOW))"
+           printf '8\r'; sleep "$((3 * SLOW))"
+           printf 'echo __BEGIN__; %s; echo; echo __END__\r' "$cmd"; sleep "$w"
+           printf 'exit\r'; sleep 2; printf '0\r'; sleep 1; } | socat -t 2 - "UNIX-CONNECT:$SOCK" )
+  sed -n '/^__BEGIN__/,/^__END__/p' <<<"$(tr -d '\r' <<<"$out")" | sed '1d;$d'
 }
 
 api() { # api METHOD PATH [JSON]
@@ -631,6 +662,7 @@ case "${1:-}" in
   verify)  s="${2:?series}"; shift 2; verify "$s" "$@" ;;
   contract-coverage) contract_coverage ;;
   lockfile) echo "$LOCK" ;;
+  console) running || die "no VM running"; console "${2:?shell command}" ;;
   ir)      ensure_ir "${2:?release}"; echo "$ROOT/dist/$2/opnsense-$2.ir.json" ;;
   *) sed -n '4,47p' "$0"; exit 2 ;;
 esac

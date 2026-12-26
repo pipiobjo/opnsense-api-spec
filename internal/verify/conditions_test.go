@@ -105,4 +105,12 @@ func TestFirstRequired(t *testing.T) {
 	if name, _ := firstRequired(entry, &ir.Endpoint{Computed: []string{"made"}}, nil); name != "" {
 		t.Errorf("%q takes no value", name)
 	}
+	// a required interface field (a DHCP relay's) never gets the
+	// connection, the first interface offered (withoutConnection)
+	ifs := field("interface", "InterfaceField")
+	ifs.Relations = []model.Relation{{Source: "OPNsense.Interfaces.NetworkInterface", Items: "interface"}}
+	offered := map[string]any{"interface": map[string]any{"lan": map[string]any{"value": "LAN", "selected": 0}, "opt2": map[string]any{"value": "OPT2", "selected": 0}}}
+	if name, v := firstRequired(&model.Node{Children: []*model.Node{ifs}}, &ir.Endpoint{}, offered); name != "interface" || v != "opt2" {
+		t.Errorf("interface: %q = %q", name, v)
+	}
 }

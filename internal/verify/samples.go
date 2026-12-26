@@ -157,7 +157,7 @@ func (w *writer) applySample(f *family, tmpl, body map[string]any, extra *need, 
 	for _, name := range slices.Sorted(maps.Keys(vals)) {
 		v := vals[name]
 		if v == offeredValue {
-			opts := optionKeys(lookup(tmpl, name))
+			opts := withoutConnection(node(f.entry, name), optionKeys(lookup(tmpl, name)))
 			if len(opts) == 0 {
 				res.notes = append(res.notes, "sample: nothing offered for "+name)
 				continue

@@ -101,6 +101,26 @@ func TestSamples(t *testing.T) {
 		if path != "" {
 			root = m.Find(path)
 		}
+		// the rule of withoutConnection holds for the samples as well
+		lans := map[string]string{}
+		for k, v := range s.Values {
+			lans[k] = v
+		}
+		for _, w := range s.With {
+			for k, v := range w.Values {
+				lans[k] = v
+			}
+		}
+		for k, v := range lans {
+			// siproxd: settings, so no assignment can be made for it, and
+			// siproxd only listens there (no filter rule, no redirect)
+			if id+" "+k == "siproxd/general if_inbound" {
+				continue
+			}
+			if slices.Contains(strings.Split(v, ","), connection) && namesAssignments(node(root, k)) {
+				t.Errorf("%s %s: names %s, the interface the test reaches the firewall through", id, k, connection)
+			}
+		}
 		for _, f := range s.unknownFields(root) {
 			if !(id == "kea/dhcpv4#subnets.subnet4" && slices.Contains(newerFields, f)) {
 				t.Errorf("%s: the model has no field %s", id, f)
