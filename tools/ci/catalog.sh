@@ -41,7 +41,7 @@ set -euo pipefail
 shopt -s inherit_errexit # a failure inside $(...) ends the script too
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-OUT="$ROOT/.cache/ci/catalog"
+OUT="${CATALOG_OUT:-$ROOT/.cache/ci/catalog}" # tools/chain-check.sh builds elsewhere
 LEGACY=catalog # the newest state's assets, replaced in place
 REPO="${GITHUB_REPOSITORY:-pipiobjo/opnsense-api-spec}"
 # shellcheck source=tools/ci/gh-lib.sh
@@ -51,7 +51,7 @@ REPO="${GITHUB_REPOSITORY:-pipiobjo/opnsense-api-spec}"
 DIST="${DIST:-$ROOT/dist}"
 
 build() {
-  local work="$ROOT/.cache/ci/catalog.work"
+  local work="$OUT.work"
   rm -rf "$OUT" "$work" "$work.2"
   mkdir -p "$OUT"
   (cd "$ROOT" && go build -o "$work.bin" ./cmd/opnsense-api-spec)
