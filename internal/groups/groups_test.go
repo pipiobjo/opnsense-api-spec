@@ -198,7 +198,8 @@ func TestDependencies(t *testing.T) {
 			{Name: "a", Relations: []model.Relation{{Source: "OPNsense.haproxy.HAPROXY", Items: "x"}}},
 			{Name: "b", Children: []*model.Node{{Name: "c", Relations: []model.Relation{
 				{Source: "OPNsense.Firewall.Alias", Items: "aliases.alias"},
-				{Source: "OPNsense.Gone.Model", Items: "y"}}}}},
+				{Source: "OPNsense.Gone.Model", Items: "y"},
+				{Config: "cert.crl", Key: "refid"}}}}}, // a configuration list: no model, no note
 		}}},
 	}, Endpoints: []*ir.Endpoint{
 		// os-web-proxy-sso's service controller extends os-squid's (seen

@@ -300,8 +300,12 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["source", "items"],
+            "anyOf": [{"required": ["source", "items"]}, {"required": ["config"]}],
             "properties": {"source": {"type": "string"}, "items": {"type": "string"},
+              "config": {"type": "string", "description": "instead of source and items: the path of a list in the configuration that no model serves (legacy schedules, revocation lists, authentication servers)"},
+              "key": {"type": "string", "description": "the field of the entry a value names it by; absent: its id"},
+              "prefix": {"type": "string"}, "suffix": {"type": "string"},
+              "unreviewed": {"type": "string", "description": "the code form the relation was described from although nobody reviewed it; published once the contract test confirmed it"},
               "false_passes": {"type": "boolean", "description": "a value PHP reads as false (\"\", \"0\", a missing field) passes every filter (a relation field of the model); without it a missing field reads as \"0\" and is matched"},
               "filters": {"type": "array", "items": {"type": "object", "required": ["field", "php"],
                 "properties": {"field": {"type": "string"}, "php": {"type": "string"}, "pattern": {"type": "string"}, "unless": {"type": "string", "description": "a leading negative lookahead of php in Go regexp syntax: a value matching it fails the filter, pattern is then the rest"}}}},

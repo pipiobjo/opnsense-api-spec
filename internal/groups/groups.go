@@ -218,6 +218,9 @@ func Dependencies(rel *ir.Release, catalog []pkgrepo.Package, plugins []string) 
 				return
 			}
 			for _, r := range n.Relations {
+				if r.Source == "" {
+					continue // a list of the configuration no model serves (r.Config): no package
+				}
 				to, ok := owner[model.ClassKey(r.Source)]
 				if !ok {
 					notes = append(notes, fmt.Sprintf("%s: model %s refers to %s, a model the IR does not have (dependency unknown)", m.Package, m.Class, r.Source))

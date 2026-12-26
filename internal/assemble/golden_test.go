@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pipiobjo/opnsense-api-spec/internal/capability"
 	"github.com/pipiobjo/opnsense-api-spec/internal/fragment"
 	"github.com/pipiobjo/opnsense-api-spec/internal/gap"
 	"github.com/pipiobjo/opnsense-api-spec/internal/ir"
@@ -326,5 +327,44 @@ func TestWriteSideOnRealSources(t *testing.T) {
 	}
 	if tested == 0 {
 		missing(t, "no golden release sources in .cache/src")
+	}
+}
+
+// TestGoldenDataValidates: the capability data built from a real release
+// (26.7.7, every package) passes the format's JSON Schema, as catalog.sh
+// build requires. The schema once lacked relations to configuration lists
+// (config instead of source and items, from generator 0.44.0): only a
+// build from real data showed it.
+func TestGoldenDataValidates(t *testing.T) {
+	const rel = "26.7.7"
+	dir, ok := sources(t)[rel]
+	if !ok {
+		missing(t, "sources for "+rel+" not extracted")
+	}
+	r := load(t, dir)
+	frags := fragment.Split(r)
+	dist := t.TempDir()
+	write := func(p string, v any) {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dist, p)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dist, p), encode(t, v), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range frags {
+		write(filepath.Join("fragments", f.Package, f.Hash()+".ir.json"), f)
+	}
+	c := fragment.Compose(r, frags, fragment.Final)
+	write(filepath.Join(rel, "compositions", c.ID()+".json"), c)
+	cat, docs, err := capability.Build(dist)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := capability.Validate(cat, docs); err != nil {
+		t.Fatal(err)
+	}
+	if len(docs["opnsense"].Resources) < 100 {
+		t.Errorf("only %d core resources: the build read too little", len(docs["opnsense"].Resources))
 	}
 }
