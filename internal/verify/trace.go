@@ -145,6 +145,12 @@ func redactValue(name string, v any) any {
 	switch x := v.(type) {
 	case map[string]any:
 		for k, e := range x {
+			if k == "validations" {
+				// messages keyed by the field they are about
+				// ("vip.password": "You must specify a CARP
+				// password ..."): what a diagnosis needs, no secret
+				continue
+			}
 			x[k] = redactValue(k, e)
 		}
 		return x

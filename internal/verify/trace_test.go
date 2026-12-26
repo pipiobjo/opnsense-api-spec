@@ -26,7 +26,7 @@ func traceServer(t *testing.T, key, secret string) *Client {
 		case r.Method == http.MethodGet:
 			_, _ = io.WriteString(w, `{"rows":[{"uuid":"a","descr":"list content"}]}`)
 		default:
-			_, _ = io.WriteString(w, `{"result":"failed","validations":{"vip.mode":"The current interface type does not support this mode."}}`)
+			_, _ = io.WriteString(w, `{"result":"failed","validations":{"vip.mode":"The current interface type does not support this mode.","vip.password":"You must specify a CARP password that is shared between the two VHID members."}}`)
 		}
 	}))
 	t.Cleanup(srv.Close)
@@ -89,7 +89,7 @@ func TestTraceRecordsRequestsWithoutSecrets(t *testing.T) {
 		}
 	}
 	for _, s := range []string{`\"keyType\":\"rsa\"`, `\"rekey_time\":\"3600\"`, `\"private\":\"opt1,opt2\"`, `\"ddns_domain_key_name\":\"ct\"`,
-		`\"interface\":\"lo0\"`, "does not support this mode", "/api/auth/user/addApiKey/contracttest1"} {
+		`\"interface\":\"lo0\"`, "does not support this mode", "You must specify a CARP password", "/api/auth/user/addApiKey/contracttest1"} {
 		if !strings.Contains(out, s) {
 			t.Errorf("log lacks %s:\n%s", s, out)
 		}
