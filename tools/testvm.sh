@@ -23,6 +23,7 @@
 #                                  the action .github/actions/testvm
 #   tools/testvm.sh contract dist/26.7.5/opnsense-26.7.5.ir.json [--no-core|--core-only] [--out FILE]
 #                                  contract tests against the running VM
+#                                  (request log: FILE.trace.jsonl or $VM/trace.jsonl)
 #                                  (--no-core: only the installed plugins,
 #                                  not the core; --core-only: only the core,
 #                                  the plugins stay installed; --out: the report's path,
@@ -609,15 +610,18 @@ verify() {
 # contract IRFILE [--no-core] [--out FILE]: contract tests against the
 # running VM (after start); --no-core leaves the core's endpoints to another
 # VM (tools/parallel.sh tests the core on exactly one), --out writes the
-# report (and its OpenAPI document) elsewhere than next to the IR
+# report (and its OpenAPI document) elsewhere than next to the IR.
+# Always writes the request log (verify -trace): next to the --out report
+# as FILE.trace.jsonl, else $VM/trace.jsonl. A few MB; the only record of
+# what the test sent when a check fails or cannot be tested.
 contract() {
-  local irf="$1" core=1 plugins=1 out=()
+  local irf="$1" core=1 plugins=1 out=() trace="$VM/trace.jsonl"
   shift
   while [ $# -gt 0 ]; do
     case "$1" in
       --no-core) core=0 ;;
       --core-only) plugins=0 ;;
-      --out) out=(-out "${2:?--out needs a file}"); shift ;;
+      --out) out=(-out "${2:?--out needs a file}"); trace="${2%.verified.json}.trace.jsonl"; shift ;;
       *) die "unknown option $1" ;;
     esac
     shift
@@ -638,7 +642,7 @@ contract() {
   rm -rf "$VM/cover"; mkdir -p "$VM/cover"
   local rc=0
   (cd "$ROOT" && GOCOVERDIR="$VM/cover" go run -cover -coverpkg=./cmd/opnsense-api-spec,./internal/verify ./cmd/opnsense-api-spec verify -write -packages "$pk" -not-installable "$failed" \
-    -ir "$irf" "${out[@]}" -url "$URL" -keyfile "$VM/apikey.json") || rc=$?
+    -ir "$irf" "${out[@]}" -trace "$trace" -url "$URL" -keyfile "$VM/apikey.json") || rc=$?
   go tool covdata textfmt -i="$VM/cover" -o "$VM/contract.out" || true
   return "$rc"
 }

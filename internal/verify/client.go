@@ -51,6 +51,8 @@ type Client struct {
 	// the write cycles have writers of their own, and an entry one of them
 	// deleted (a WireGuard instance) is offered to the other for a minute
 	deleted map[string][]deletedEntry
+	// trace: the request log (Trace), nil without one
+	trace *tracer
 }
 
 // RequestTimeout is the time limit of one request on an instance with
@@ -191,19 +193,28 @@ func (c *Client) noted(r *Result) *Result {
 
 func (c *Client) doOnce(hc *http.Client, method, path string, body any) (int, any, []byte, error) {
 	var rd io.Reader
+	var sent []byte
 	if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
 			return 0, nil, nil, err
 		}
-		rd = bytes.NewReader(b)
+		rd, sent = bytes.NewReader(b), b
 	}
+	start := time.Now()
+	code, v, raw, err := c.send(hc, method, path, rd, body != nil)
+	c.trace.record(start, method, path, sent, code, raw, err)
+	return code, v, raw, err
+}
+
+// send: one request, the answer decoded.
+func (c *Client) send(hc *http.Client, method, path string, rd io.Reader, hasBody bool) (int, any, []byte, error) {
 	req, err := http.NewRequest(method, c.BaseURL+path, rd)
 	if err != nil {
 		return 0, nil, nil, err
 	}
 	req.SetBasicAuth(c.Key, c.Secret)
-	if body != nil {
+	if hasBody {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	resp, err := hc.Do(req)

@@ -45,12 +45,15 @@ commands:
                            serve the package snapshot of release X to an
                            isolated test VM (default listen 127.0.0.1:18080)
   verify -ir F -url U -keyfile K [-write] [-packages a,b|installed]
-         [-not-installable a,b] [-out FILE]
+         [-not-installable a,b] [-out FILE] [-trace FILE]
                            contract tests against a THROWAWAY test instance
                            (only https://127.0.0.1:<port> or localhost);
                            writes *.verified.json and re-renders the OpenAPI
                            (next to the IR, or -out FILE.verified.json and
                            FILE.openapi.json)
+                           -trace FILE: every request and its answer, one
+                           JSON line each (writes with both bodies, reads with
+                           status and size; secrets blacked out)
   merge-verified -ir F [-out FILE] PART...
                            merge the reports of one release's contract test
                            split over several VMs (tools/parallel.sh) into one
@@ -122,6 +125,7 @@ type opts struct {
 	base, arch, cache, release, out string
 	series, from, to                string
 	irFile, url, keyfile, packages  string
+	trace                           string
 	plugins, latest, force, write   bool
 }
 
@@ -146,6 +150,7 @@ func main() {
 	fs.StringVar(&o.irFile, "ir", "", "")
 	fs.StringVar(&o.url, "url", "", "")
 	fs.StringVar(&o.keyfile, "keyfile", "", "")
+	fs.StringVar(&o.trace, "trace", "", "")
 	fs.StringVar(&o.packages, "packages", "opnsense", "")
 	fs.BoolVar(&o.write, "write", false, "")
 	offline := fs.Bool("offline", false, "")
@@ -388,6 +393,21 @@ func cmdVerify(o opts, accepted, notInstallable *string) error {
 	c, err := vmClient(o)
 	if err != nil {
 		return err
+	}
+	if o.trace != "" {
+		// written line by line, unbuffered: when the instance stops
+		// answering, the log up to that request is what explains it
+		tf, err := os.Create(o.trace)
+		if err != nil {
+			return err
+		}
+		defer tf.Close()
+		c.Trace(tf)
+		defer func() {
+			if err := c.TraceErr(); err != nil {
+				fmt.Fprintf(os.Stderr, "warning: request log %s incomplete: %v\n", o.trace, err)
+			}
+		}()
 	}
 	// validate responses against the document generated clients use
 	plain, _ := openapi.Render(rel)

@@ -139,7 +139,7 @@ Start a session in this repository with the issue link. Typical causes:
 
 | Cause | Fix |
 |---|---|
-| Contract test finding | generator bug: fix it; correct upstream behaviour: an entry in `verify/accepted.json` with reason and evidence from two runs |
+| Contract test finding | read the check in the report, then the requests that led to it in `trace.jsonl` of the run's `verified-<release>-<part>` artifact; generator bug: fix it; correct upstream behaviour: an entry in `verify/accepted.json` with reason and evidence from two runs |
 | Plugin not installable on the test VM (job step "Every plugin installed"; the release was published as a pre-release with the plugin untested) | read `install-<plugin>.log` in the run's `verified-<release>-<part>` artifacts: a package fault upstream clears with its next version; a fault of the test VM (proxy, dependency) is fixed in `tools/testvm.sh` |
 | Contract test coverage below its floor in `promote.yml` | code that the VM no longer reaches: cover it with a unit test, or lower the floor with the measurements in the commit message (never on the publishing path, which only reports it) |
 | New series with a different layout (image name, key, ABI) | adjust `tools/testvm.sh` or the key chain |

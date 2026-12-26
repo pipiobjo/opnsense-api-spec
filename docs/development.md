@@ -61,6 +61,16 @@ Run `verify` for each tested series (the two newest, today 26.1 and 26.7;
 ideally with KVM. `failures` prints nothing when nothing failed; that is
 the same rule the pipeline uses.
 
+Why a check failed or was not tested is in the report; what the test sent
+to get there is in the request log every contract test writes
+(`.cache/vm/trace.jsonl`, or `X.trace.jsonl` next to a report written
+with `--out X.verified.json`; `verify -trace FILE`). One JSON line per request:
+a write with its body and the answer (validation messages included), a
+read with status and size. Secret fields and keys used as ids are
+blacked out with length and a short fingerprint. Example: the values a
+search tried for an add that was refused,
+`jq -r 'select(.path|endswith("vip_settings/addItem")) | .request + " => " + .response' .cache/vm/trace.jsonl`.
+
 All tested series at once, on several fresh VMs ([ADR 0016](adr/0016-parallel-local-runs.md)):
 
 ```sh
