@@ -86,6 +86,7 @@ func writeCycles(c *Client, rel *ir.Release, models map[string]*model.Model, pac
 	}
 	out = append(out, w.mappedCycles(rel, packages)...)
 	out = append(out, w.bodyIDCycles(rel, packages)...)
+	out = append(out, w.stagedChecks(fams, keys)...)
 	return append(out, w.probes...)
 }
 

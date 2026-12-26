@@ -139,8 +139,14 @@ type Relation struct {
 	Suffix string `json:"suffix,omitempty"`
 	// Filters: entries of the list are offered only when each filter
 	// matches (preg_match, any match counts) the value of its field, e.g.
-	// os-ndproxy's aliases: type /^[Ee]xternal.*/.
+	// os-ndproxy's aliases: type /^[Ee]xternal.*/ (Admits).
 	Filters []Filter `json:"filters,omitempty"`
+	// FalsePasses: a value PHP reads as false ("", "0", a missing field)
+	// passes every filter: a ModelRelationField skips such a filter
+	// (`!preg_match(...) && $fieldData != null`). Without it a missing
+	// field reads as "0" and is matched (InterfaceField; the other classes
+	// that build their options treat "" and "0" alike)
+	FalsePasses bool `json:"false_passes,omitempty"`
 	// Unreviewed: the code form ("VirtualIPField 87662d...") the relation
 	// was described from when nobody reviewed it; a claim once the
 	// contract test confirmed it (ADR 0018)
@@ -155,11 +161,13 @@ type Relation struct {
 
 // Filter is one filter of a relation: the field of the related entry, the
 // pattern as the model writes it (PHP), and the same in Go regexp syntax
-// for MatchString, empty when Go cannot express it (GoSearch).
+// (NewFilter): Pattern, empty when Go cannot express it; Unless, a leading
+// negative lookahead the value must not match. Match tries a value.
 type Filter struct {
 	Field   string `json:"field"`
 	PHP     string `json:"php"`
 	Pattern string `json:"pattern,omitempty"`
+	Unless  string `json:"unless,omitempty"`
 }
 
 // ClassKey is a model class in one spelling, to compare a relation's
@@ -195,6 +203,9 @@ type Model struct {
 	Version     string `json:"version,omitempty"`
 	Description string `json:"description,omitempty"`
 	Root        *Node  `json:"root"`
+	// Staged: the model holds back writes until the apply endpoint runs
+	// (staged.go); nil for most models
+	Staged *Staged `json:"staged,omitempty"`
 	// Gaps of the whole model: custom-save when its class overrides
 	// serializeToConfig (bind domains, os-frr general settings, ...)
 	Gaps []gap.Gap `json:"gaps,omitempty"`
@@ -973,13 +984,12 @@ func convert(x *xnode, ns string, types *TypeIndex) *Node {
 				t := &c.Children[j]
 				src, items := t.child("source"), t.child("items")
 				if src != nil && items != nil {
-					rel := Relation{Source: strings.TrimSpace(src.Text), Items: strings.TrimSpace(items.Text)}
+					rel := Relation{Source: strings.TrimSpace(src.Text), Items: strings.TrimSpace(items.Text), FalsePasses: true}
 					if fs := t.child("filters"); fs != nil {
 						for k := range fs.Children {
 							f := &fs.Children[k]
 							php := strings.TrimSpace(f.Text)
-							goPat, _ := GoSearch(php)
-							rel.Filters = append(rel.Filters, Filter{Field: f.XMLName.Local, PHP: php, Pattern: goPat})
+							rel.Filters = append(rel.Filters, NewFilter(f.XMLName.Local, php))
 						}
 						slices.SortFunc(rel.Filters, func(a, b Filter) int { return strings.Compare(a.Field, b.Field) })
 					}
@@ -990,7 +1000,7 @@ func convert(x *xnode, ns string, types *TypeIndex) *Node {
 			if strings.EqualFold(name, "filters") {
 				for k := range c.Children {
 					f := &c.Children[k]
-					n.xmlFilters = append(n.xmlFilters, filter(f.XMLName.Local, strings.TrimSpace(f.Text)))
+					n.xmlFilters = append(n.xmlFilters, NewFilter(f.XMLName.Local, strings.TrimSpace(f.Text)))
 				}
 				slices.SortFunc(n.xmlFilters, func(a, b Filter) int { return strings.Compare(a.Field, b.Field) })
 			}
@@ -1173,6 +1183,7 @@ func LoadAll(appDir string) ([]*Model, *TypeIndex, error) {
 	})
 	for _, m := range out {
 		reviewVolatile(m, types)
+		m.Staged = types.stagedFor(m)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Class < out[j].Class })
 	return out, types, err

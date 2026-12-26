@@ -5,6 +5,7 @@ package openapi
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -433,5 +434,31 @@ func TestOwnBodySchema(t *testing.T) {
 	}
 	if p := dig(t, op, "responses", "200", "content", "application/json", "schema", "properties").(map[string]any); len(p) != 3 || dig(t, p, "secret", "format") != "password" {
 		t.Errorf("issued answer %v", p)
+	}
+}
+
+// TestStagedExtension: writes to a list whose writes wait for the apply
+// carry x-opnsense-staged with the fields stored at once (unknown for an
+// unreviewed form); its reads, other lists and other models do not.
+func TestStagedExtension(t *testing.T) {
+	const cls = `OPNsense\Interfaces\NetworkInterface`
+	r := &renderer{models: map[string]*model.Model{
+		cls:     {Class: cls, Staged: &model.Staged{Items: "interface", AddStores: []string{"descr", "if"}, SetStores: []string{"descr", "lock"}}},
+		"Other": {Class: "Other", Staged: &model.Staged{Items: "x", Unreviewed: "Other::serializeToConfig 1"}},
+	}}
+	for _, c := range []struct {
+		e    *ir.Endpoint
+		want M
+	}{
+		{&ir.Endpoint{Kind: ir.KindItemAdd, Model: cls, ModelPath: "interface"}, M{"add_stores": []string{"descr", "if"}, "set_stores": []string{"descr", "lock"}}},
+		{&ir.Endpoint{Kind: ir.KindItemDel, Model: cls, ModelPath: "interface"}, M{"add_stores": []string{"descr", "if"}, "set_stores": []string{"descr", "lock"}}},
+		{&ir.Endpoint{Kind: ir.KindItemGet, Model: cls, ModelPath: "interface"}, nil},
+		{&ir.Endpoint{Kind: ir.KindItemAdd, Model: cls, ModelPath: "other"}, nil},
+		{&ir.Endpoint{Kind: ir.KindItemSet, Model: "Other", ModelPath: "x"}, M{"add_stores": []string{}, "set_stores": []string{}, "unknown": true}},
+		{&ir.Endpoint{Kind: ir.KindItemAdd, Model: "Unknown", ModelPath: "x"}, nil},
+	} {
+		if got := r.staged(c.e); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s %s: %v, want %v", c.e.Kind, c.e.ModelPath, got, c.want)
+		}
 	}
 }

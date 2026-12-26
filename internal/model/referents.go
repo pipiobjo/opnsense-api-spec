@@ -54,12 +54,6 @@ const (
 // not: the value differs from v (a comparison $x != 'v' as a filter).
 func not(v string) string { return "/^(?!" + regexp.QuoteMeta(v) + "$)/" }
 
-// filter builds a Filter from a PHP pattern.
-func filter(field, php string) Filter {
-	p, _ := GoSearch(php)
-	return Filter{Field: field, PHP: php, Pattern: p}
-}
-
 // names nothing: the options are fixed values, values of the system or of
 // a backend that are no entries of a list
 func nothing(settings) ([]Relation, error) { return nil, nil }
@@ -79,7 +73,7 @@ var referents = map[string]*referent{
 			case "S":
 				err = errors.New("AllowDynamic S offers a dynamic assignment only with an address, a rule over two fields")
 			default:
-				rel.Filters = append(rel.Filters, filter("internal_dynamic", notEmpty))
+				rel.Filters = append(rel.Filters, NewFilter("internal_dynamic", notEmpty))
 			}
 			if s.flag("AddParentDevices", "internalAddParentDevices", false) {
 				err = errors.Join(err, errors.New("AddParentDevices also offers the parent devices of LAGGs and VLANs, which may be a LAGG's or VLAN's device"))
@@ -89,27 +83,27 @@ var referents = map[string]*referent{
 	// assignments that are not interface groups
 	`opnsense\firewall\fieldtypes\interfacefield`: {methods: []string{"actionpostloadingevent"}, forms: forms("3822f46b6983d30e", "25.7-26.1.8", "8147cc19cc9441b4", "26.1.9-26.7 (sorted)"),
 		apply: func(settings) ([]Relation, error) {
-			return []Relation{{Source: interfaces, Items: "interface", Filters: []Filter{filter("type", not("group"))}}}, nil
+			return []Relation{{Source: interfaces, Items: "interface", Filters: []Filter{NewFilter("type", not("group"))}}}, nil
 		}},
 	`opnsense\interfaces\fieldtypes\vipinterfacefield`: {methods: []string{"actionpostloadingevent"}, forms: forms("8d36958a8b60a53c", "25.7-26.7"),
 		apply: func(settings) ([]Relation, error) {
-			return []Relation{{Source: interfaces, Items: "interface", Filters: []Filter{filter("if", not("enc0")), filter("type", not("group"))}}}, nil
+			return []Relation{{Source: interfaces, Items: "interface", Filters: []Filter{NewFilter("if", not("enc0")), NewFilter("type", not("group"))}}}, nil
 		}},
 	`opnsense\interfaces\fieldtypes\bridgememberfield`: {methods: []string{"actionpostloadingevent"}, forms: forms("23f3b1a77f473b1a", "25.7-26.7.9 (str_starts_with with its arguments swapped, see alt)", "b3afb8a62643b635", "26.7.10-26.7"),
 		apply: func(settings) ([]Relation, error) {
-			return []Relation{{Source: interfaces, Items: "interface", Filters: []Filter{filter("if", `/^(?!gre|lo)/`), filter("virtual", notEmpty)}}}, nil
+			return []Relation{{Source: interfaces, Items: "interface", Filters: []Filter{NewFilter("if", `/^(?!gre|lo)/`), NewFilter("virtual", notEmpty)}}}, nil
 		},
 		// str_starts_with('gre', $node->if): only a device that "gre" or
 		// "lo" starts with is left out, GRE and loopback devices are offered
 		alt: map[string]func(settings) ([]Relation, error){"23f3b1a77f473b1a": func(settings) ([]Relation, error) {
-			return []Relation{{Source: interfaces, Items: "interface", Filters: []Filter{filter("if", `/^(?!(g|gr|gre|l|lo)$)/`), filter("virtual", notEmpty)}}}, nil
+			return []Relation{{Source: interfaces, Items: "interface", Filters: []Filter{NewFilter("if", `/^(?!(g|gr|gre|l|lo)$)/`), NewFilter("virtual", notEmpty)}}}, nil
 		}}},
 	// assignments that are not virtual, and the legacy OpenVPN servers and
 	// clients as ovpns<vpnid> / ovpnc<vpnid>
 	`opnsense\unbound\fieldtypes\unboundinterfacefield`: {methods: []string{"actionpostloadingevent"}, forms: forms("03b16ae641a14696", "25.7-26.1.7", "cbcc44c30b441b65", "26.1.8-26.7 (no openvpn section)"),
 		apply: func(settings) ([]Relation, error) {
 			return []Relation{
-				{Source: interfaces, Items: "interface", Filters: []Filter{filter("virtual", notEmpty)}},
+				{Source: interfaces, Items: "interface", Filters: []Filter{NewFilter("virtual", notEmpty)}},
 				{Config: "openvpn.openvpn-client", Key: "vpnid", Prefix: "ovpnc"},
 				{Config: "openvpn.openvpn-server", Key: "vpnid", Prefix: "ovpns"},
 			}, nil
@@ -122,7 +116,7 @@ var referents = map[string]*referent{
 				proto, _ = s.t.prop(s.chain, "protocol")
 			}
 			return []Relation{{Source: "OPNsense.Routing.Gateways", Items: "gateway_item", Key: "name",
-				Filters: []Filter{filter("ipprotocol", "/^"+regexp.QuoteMeta(proto)+"$/")}}}, nil
+				Filters: []Filter{NewFilter("ipprotocol", "/^"+regexp.QuoteMeta(proto)+"$/")}}}, nil
 		}},
 	`opnsense\firewall\fieldtypes\categoryfield`: {methods: []string{"actionpostloadingevent"}, forms: forms("0f839f688996ac9f", "26.1-26.7"),
 		apply: func(settings) ([]Relation, error) {
@@ -157,7 +151,7 @@ var referents = map[string]*referent{
 			v, _ := s.xml("Type")
 			switch strings.ToLower(strings.TrimSpace(v)) {
 			case "ca":
-				return []Relation{{Source: "OPNsense.Trust.Ca", Items: "ca", Key: "refid", Filters: []Filter{filter("x509_extensions", not("ocsp"))}}}, nil
+				return []Relation{{Source: "OPNsense.Trust.Ca", Items: "ca", Key: "refid", Filters: []Filter{NewFilter("x509_extensions", not("ocsp"))}}}, nil
 			case "crl":
 				return []Relation{{Config: "crl", Key: "refid"}}, nil
 			}
@@ -176,7 +170,7 @@ var referents = map[string]*referent{
 				for _, m := range strings.Split(t, ",") {
 					alts = append(alts, regexp.QuoteMeta(m))
 				}
-				rel.Filters = []Filter{filter("mode", "/^("+strings.Join(alts, "|")+")$/")}
+				rel.Filters = []Filter{NewFilter("mode", "/^("+strings.Join(alts, "|")+")$/")}
 			}
 			return []Relation{rel}, nil
 		}},
@@ -187,7 +181,7 @@ var referents = map[string]*referent{
 	baseNS + "networkaliasfield": {methods: []string{"actionpostloadingevent"}, forms: forms("1ed0686f4bfa58e8", "25.7-25.7.10 (strpos port: only the type port contains it)", "cd2a111920c72f4d", "25.7.11-26.1.4", "2bddbe4f51d69abb", "26.1.5-26.7 (setStaticOptions)"),
 		apply: func(settings) ([]Relation, error) {
 			return []Relation{
-				{Source: aliases, Items: "aliases.alias", Key: "name", Filters: []Filter{filter("type", not("port"))}},
+				{Source: aliases, Items: "aliases.alias", Key: "name", Filters: []Filter{NewFilter("type", not("port"))}},
 				{Source: interfaces, Items: "interface"},
 				{Source: interfaces, Items: "interface", Suffix: "ip"},
 			}, nil
@@ -199,12 +193,12 @@ var referents = map[string]*referent{
 			if !s.flag("EnableAlias", "enableAlias", false) {
 				return nil, nil
 			}
-			return []Relation{{Source: aliases, Items: "aliases.alias", Key: "name", Filters: []Filter{filter("type", "/^port$/")}}}, nil
+			return []Relation{{Source: aliases, Items: "aliases.alias", Key: "name", Filters: []Filter{NewFilter("type", "/^port$/")}}}, nil
 		}},
 	// legacy servers by vpnid, and the model's own server instances
 	`opnsense\openvpn\fieldtypes\openvpnserverfield`: {methods: []string{"actionpostloadingevent"}, forms: forms("17441f7e626c7da3", "25.7-26.7"),
 		apply: func(settings) ([]Relation, error) {
-			return []Relation{{Items: "Instances.Instance", Filters: []Filter{filter("role", "/^server$/")}}, {Config: "openvpn.openvpn-server", Key: "vpnid"}}, nil
+			return []Relation{{Items: "Instances.Instance", Filters: []Filter{NewFilter("role", "/^server$/")}}, {Config: "openvpn.openvpn-server", Key: "vpnid"}}, nil
 		}},
 	// the model's own pools, and radius
 	`opnsense\ipsec\fieldtypes\poolsfield`: {methods: []string{"actionpostloadingevent"}, forms: forms("c474158f06cb3389", "25.7-26.7"),
@@ -232,7 +226,7 @@ var referents = map[string]*referent{
 	`opnsense\interfaces\fieldtypes\vlaninterfacefield`: {methods: []string{"actionpostloadingevent"}, forms: forms("38e3f56c017c639e", "25.7-26.7.2", "c9fe0c097d58a981", "26.7.3-26.7 (bridges among the devices)"),
 		apply: func(s settings) ([]Relation, error) {
 			rels, err := s.t.configdRelations("interface list ifconfig", vlanParents)
-			return append([]Relation{{Items: "vlan", Key: "vlanif", Filters: []Filter{filter("vlanif", `/^(?!qinq)/`)}}}, rels...), err
+			return append([]Relation{{Items: "vlan", Key: "vlanif", Filters: []Filter{NewFilter("vlanif", `/^(?!qinq)/`)}}}, rels...), err
 		}},
 	// the devices an assignment can take (configd interface list assign-opts)
 	`opnsense\interfaces\fieldtypes\devicefield`: {methods: []string{"actionpostloadingevent"}, forms: forms("ca82ab848d1bd385", "26.7-26.7"),

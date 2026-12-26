@@ -842,3 +842,41 @@ func TestUnreviewedFormRelations(t *testing.T) {
 		}
 	}
 }
+
+// A list whose writes wait for the apply says so on its entries resource,
+// with the fields stored at once; an unreviewed form says unknown; the
+// settings of the same model and other lists do not.
+func TestStagedInData(t *testing.T) {
+	for _, c := range []struct {
+		staged *model.Staged
+		want   *Staged
+	}{
+		{&model.Staged{Items: "networks.network", AddStores: []string{"area"}, SetStores: []string{"enabled"}}, &Staged{AddStores: []string{"area"}, SetStores: []string{"enabled"}}},
+		{&model.Staged{Items: "networks.network", Unreviewed: "Demo::serializeToConfig 1"}, &Staged{AddStores: []string{}, SetStores: []string{}, Unknown: true}},
+		{&model.Staged{Items: "other.list", AddStores: []string{"area"}}, nil},
+		{nil, nil},
+	} {
+		d := newDist(t)
+		f := demoFragment("TextField", "x")
+		f.Models[0].Staged = c.staged
+		d.compose("26.1.1", "26.1.1", fw1, map[string]*fragment.Fragment{"opnsense": coreFragment(), "os-demo": f}, map[string]string{"opnsense": "26.1.1", "os-demo": "1.0"})
+		cat, docs, err := Build(d.dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := Validate(cat, docs); err != nil {
+			t.Fatal(err)
+		}
+		res := docs["os-demo"].Resources
+		list, settings := res["demo/settings#networks.network"], res["demo/settings"]
+		if list == nil || settings == nil {
+			t.Fatalf("resources %v", keys(res))
+		}
+		if got := list.API[0].Staged; !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%+v: staged %s, want %+v", c.staged, js(got), c.want)
+		}
+		if settings.API[0].Staged != nil {
+			t.Errorf("%+v: the settings say staged: %s", c.staged, js(settings.API))
+		}
+	}
+}

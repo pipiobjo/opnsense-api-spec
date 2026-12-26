@@ -706,6 +706,7 @@ func (t *TypeIndex) Forms() []string {
 	}
 	out = append(out, t.backendForms()...)
 	out = append(out, t.deleteForms()...)
+	out = append(out, t.stagedForms()...)
 	if t.code[baseNS+"basefield"] != "" {
 		f := t.form(baseNS+"basefield", caseCode)
 		note := caseCode.forms[f]

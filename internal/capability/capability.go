@@ -166,9 +166,26 @@ type API struct {
 	// set changes no configuration, whatever it answers; some start a run or
 	// create a job with the values (diagnostics, os-iperf)
 	NotStored bool `json:"not_stored,omitempty"`
+	// Staged: writes to the entries wait for the apply endpoint before
+	// OPNsense uses them (model.Staged)
+	Staged *Staged `json:"staged,omitempty"`
 	// Gaps of the stored data as a whole: custom-save when the model saves
 	// through its own code, or the entries are converted on the way
 	Gaps []string `json:"gaps,omitempty"`
+}
+
+// Staged: writes to the entries of a resource wait for its apply endpoint
+// before OPNsense uses them, except the fields AddStores (stored by an add)
+// and SetStores (by a set). Until the apply, other resources see a new
+// entry with only the fields AddStores: a field whose options are filtered
+// on another field of it (Relation.Filters) does not offer it yet; a
+// changed entry keeps its stored values but for SetStores. Unknown: which
+// fields are stored at once is not reviewed for these releases; both
+// lists are empty.
+type Staged struct {
+	AddStores []string `json:"add_stores"`
+	SetStores []string `json:"set_stores"`
+	Unknown   bool     `json:"unknown,omitempty"`
 }
 
 // Operation is one endpoint of a resource.
@@ -642,6 +659,9 @@ func (d *Doc) add(hash string, f *fragment.Fragment) {
 				root = m.Find(first.ModelPath)
 			}
 			a.NotStored = m.FormOnly()
+			if s := m.Staged; s != nil && r.kind == "entries" && s.Items == first.ModelPath {
+				a.Staged = &Staged{AddStores: nonNilStrings(s.AddStores), SetStores: nonNilStrings(s.SetStores), Unknown: s.Unreviewed != ""}
+			}
 			a.Gaps = gapCodes(m.Gaps)
 			for _, op := range ops {
 				// a controller whose save() runs own code stores through it
@@ -1319,4 +1339,12 @@ func DataIDOf(dir string) (string, error) {
 		return "", err
 	}
 	return dataID(files), nil
+}
+
+// nonNilStrings: s, or an empty list where JSON must show one.
+func nonNilStrings(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
 }

@@ -639,7 +639,7 @@ func hostWriter(t *testing.T, srv *httptest.Server, f *fakeInstance) (*writer, *
 	w := &writer{c: c, byList: map[string]*family{listKey(`Test\Zones`, "zones.zone"): zones},
 		settings: map[string]settingsPair{"x/service": {&ir.Endpoint{Path: "/api/x/service/get", Wrapper: "general"}, &ir.Endpoint{Path: "/api/x/service/set", Wrapper: "general"}}}}
 	if f.hostStaged {
-		w.models = map[string]*model.Model{"": {Mount: ":memory:"}} // the hosts' model (its endpoints name none)
+		w.models = map[string]*model.Model{"": {Mount: ":memory:", Staged: &model.Staged{}}} // the hosts' model (its endpoints name none)
 	}
 	return w, f2
 }

@@ -260,7 +260,10 @@ has and how far each was tested is in its release notes
 
 Further extensions: `x-opnsense-relation` (on relation fields: the model and entry list whose UUIDs are valid values), `x-opnsense-package` (which package provides an
 operation, with alternatives), `x-opnsense-apply` (the call that activates
-changes), `x-opnsense-name-collision` (field names differing only in case
+changes), `x-opnsense-staged` (on writes to a list whose writes wait for that
+call, the interface assignments: the fields an add and a set store at once,
+`add_stores` and `set_stores`; other operations see a new entry with only those
+until the call), `x-opnsense-name-collision` (field names differing only in case
 or `_`), `x-opnsense-verified` and `x-opnsense-runtime-required` (from
 contract tests, section 8).
 

@@ -95,7 +95,7 @@ func TestCompleteInUse(t *testing.T) {
 	models := map[string]*model.Model{
 		`opnsense\routing\gateways`: {Class: `OPNsense\Routing\Gateways`, Mount: "//OPNsense/Gateways",
 			Root: &model.Node{Children: []*model.Node{list("", "gateway_item")}}},
-		`opnsense\interfaces\networkinterface`: {Class: `OPNsense\Interfaces\NetworkInterface`, Mount: ":memory:",
+		`opnsense\interfaces\networkinterface`: {Class: `OPNsense\Interfaces\NetworkInterface`, Mount: ":memory:", Staged: &model.Staged{Items: "interface", Config: "interfaces"},
 			Root: &model.Node{Children: []*model.Node{list("", "interface", field("gateway", gwRel), field("gatewayv6", gwRel))}}},
 		`opnsense\routes\route`: {Class: `OPNsense\Routes\Route`, Mount: "//staticroutes",
 			Root: &model.Node{Children: []*model.Node{list("", "route", field("gateway", gwRel))}}},

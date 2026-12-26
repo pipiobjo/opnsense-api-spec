@@ -53,7 +53,7 @@ type Result struct {
 	// Lacks (write-cycle only, skipped): what the test VM does not have, so no
 	// value could be accepted
 	Lacks string `json:"lacks,omitempty"`
-	// Steps (write-cycle only): the steps that completed: add, read-back,
+	// Steps (write-cycle and staged): the steps that completed: add, read-back,
 	// set, read-back-set, del. A missing "set" means the update was not
 	// tested (no set endpoint, or the changed value was rejected).
 	Steps []string `json:"steps,omitempty"`

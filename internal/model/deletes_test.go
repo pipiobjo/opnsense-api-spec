@@ -85,17 +85,19 @@ func TestDeleteCheck(t *testing.T) {
 func TestConfigList(t *testing.T) {
 	for _, c := range []struct {
 		class, mount, items, want string
+		staged                    *Staged
 	}{
-		{`OPNsense\Firewall\Filter`, "//OPNsense/Firewall/Filter", "rules.rule", "OPNsense.Firewall.Filter.rules.rule"},
-		{`OPNsense\Firewall\DNat`, "/nat/rule+", "rule", "nat.rule"},
-		{`OPNsense\Auth\User`, "/system/user+", "user", "system.user"},
-		{`OPNsense\Trust\Cert`, "/cert+", "cert", "cert"},
-		{`OPNsense\Firewall\Group`, "/ifgroups", "ifgroupentry", "ifgroups.ifgroupentry"},
-		{`OPNsense\Interfaces\NetworkInterface`, ":memory:", "interface", "interfaces"},
-		{`OPNsense\Auth\ApiKey`, ":memory:", "keys.key", ""},
-		{`OPNsense\Firewall\Filter`, "//OPNsense/Firewall/Filter", "", ""},
+		{`OPNsense\Firewall\Filter`, "//OPNsense/Firewall/Filter", "rules.rule", "OPNsense.Firewall.Filter.rules.rule", nil},
+		{`OPNsense\Firewall\DNat`, "/nat/rule+", "rule", "nat.rule", nil},
+		{`OPNsense\Auth\User`, "/system/user+", "user", "system.user", nil},
+		{`OPNsense\Trust\Cert`, "/cert+", "cert", "cert", nil},
+		{`OPNsense\Firewall\Group`, "/ifgroups", "ifgroupentry", "ifgroups.ifgroupentry", nil},
+		{`OPNsense\Interfaces\NetworkInterface`, ":memory:", "interface", "interfaces", &Staged{Items: "interface", Config: "interfaces"}},
+		{`OPNsense\Interfaces\NetworkInterface`, ":memory:", "other", "", &Staged{Items: "interface", Config: "interfaces"}},
+		{`OPNsense\Auth\ApiKey`, ":memory:", "keys.key", "", nil},
+		{`OPNsense\Firewall\Filter`, "//OPNsense/Firewall/Filter", "", "", nil},
 	} {
-		if got := ConfigList(&Model{Class: c.class, Mount: c.mount}, c.items); got != c.want {
+		if got := ConfigList(&Model{Class: c.class, Mount: c.mount, Staged: c.staged}, c.items); got != c.want {
 			t.Errorf("%s %s: %q, want %q", c.mount, c.items, got, c.want)
 		}
 	}

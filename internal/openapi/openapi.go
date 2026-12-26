@@ -235,6 +235,9 @@ func (r *renderer) operation(e *ir.Endpoint, v variant, method string) M {
 	if e.Apply != "" {
 		op["x-opnsense-apply"] = e.Apply
 	}
+	if s := r.staged(e); s != nil {
+		op["x-opnsense-staged"] = s
+	}
 	if e.Package != "" {
 		pkg := M{"name": e.Package}
 		for _, p := range r.rel.Packages {
@@ -1038,4 +1041,24 @@ func issuedResult(e *ir.Endpoint) M {
 		props[k] = M{"type": "string", "format": "password", "description": "shown in this answer only"}
 	}
 	return M{"type": "object", "properties": props, "required": []string{e.Answer.Key}}
+}
+
+// staged: x-opnsense-staged of a write to the entries of a list whose
+// writes wait for the apply endpoint (model.Staged): the fields stored at
+// once, by an add and by a set; unknown when not reviewed.
+func (r *renderer) staged(e *ir.Endpoint) M {
+	switch e.Kind {
+	case ir.KindItemAdd, ir.KindItemSet, ir.KindItemDel, ir.KindItemToggle:
+	default:
+		return nil
+	}
+	m := r.models[e.Model]
+	if m == nil || m.Staged == nil || m.Staged.Items != e.ModelPath {
+		return nil
+	}
+	s := M{"add_stores": nonNil(m.Staged.AddStores), "set_stores": nonNil(m.Staged.SetStores)}
+	if m.Staged.Unreviewed != "" {
+		s["unknown"] = true
+	}
+	return s
 }

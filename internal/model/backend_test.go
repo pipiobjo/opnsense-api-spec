@@ -151,7 +151,7 @@ func TestDevices(t *testing.T) {
 		t.Errorf("reviewed: %+v %v", got, err)
 	}
 	noTunnels := func(kind string, r *Relation) bool {
-		r.Filters = append(r.Filters, filter("mode", "/^tap$/"))
+		r.Filters = append(r.Filters, NewFilter("mode", "/^tap$/"))
 		return kind != "tunnel"
 	}
 	if got, err := idx.devices(noTunnels); err != nil || len(got) != 1 || got[0].Items != "bridges.bridge" || len(got[0].Filters) != 1 {
@@ -174,7 +174,7 @@ func TestVlanParents(t *testing.T) {
 	}
 	inst, legacy := Relation{Items: "Instances.Instance"}, Relation{Config: "openvpn.openvpn-server"}
 	if !vlanParents("openvpn", &inst) || !vlanParents("openvpn", &legacy) ||
-		!reflect.DeepEqual(inst.Filters, []Filter{filter("dev_type", "/^tap$/")}) || !reflect.DeepEqual(legacy.Filters, []Filter{filter("dev_mode", "/^tap$/")}) {
+		!reflect.DeepEqual(inst.Filters, []Filter{NewFilter("dev_type", "/^tap$/")}) || !reflect.DeepEqual(legacy.Filters, []Filter{NewFilter("dev_mode", "/^tap$/")}) {
 		t.Errorf("OpenVPN in tap mode: %+v %+v", inst.Filters, legacy.Filters)
 	}
 }
@@ -187,7 +187,7 @@ func TestGatewayNames(t *testing.T) {
 	apply := gatewayNames(groups)
 	gw := Relation{Source: gateways, Items: "gateway_item", Key: "name"}
 	enabled := gw
-	enabled.Filters = []Filter{filter("disabled", notEmpty)}
+	enabled.Filters = []Filter{NewFilter("disabled", notEmpty)}
 	for params, want := range map[string][]Relation{"": {gw}, "-l": {enabled}, "-g": {gw, groups}, "-gl": {enabled, groups}} {
 		if got, err := apply(nil, strings.Fields(params), allDevices); err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("%q: %+v %v", params, got, err)

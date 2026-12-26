@@ -420,7 +420,7 @@ var hookRefs = map[string]*hookRef{
 	// wireless settings, which no filter expresses (left out)
 	// the legacy device lists by device name; PPP links have no model
 	"core_devices": {forms: forms("b218994fd7b62e99", "25.7-25.7.7 (implied clones of assignments with wireless settings, see alt)", "24505b540ab91a00", "25.7.8-26.1.2", "037115dae8feff0d", "26.1.3-26.7.2", "7e50226607610bee", "26.7.3", "da6bd5c5acd07a29", "26.7.4-26.7.6 (implied clones by _wlan)", "8a043d35e6dbfca3", "26.7.7-26.7 (type labels)"), apply: func() []device {
-		return append(legacyDevices(), device{"wlan", Relation{Source: interfaces, Items: "interface", Key: "if", Filters: []Filter{filter("if", "/_wlan/")}}})
+		return append(legacyDevices(), device{"wlan", Relation{Source: interfaces, Items: "interface", Key: "if", Filters: []Filter{NewFilter("if", "/_wlan/")}}})
 	},
 		alt: map[string]func() []device{
 			"b218994fd7b62e99": legacyDevices, "24505b540ab91a00": legacyDevices, "037115dae8feff0d": legacyDevices, "7e50226607610bee": legacyDevices,
@@ -429,8 +429,8 @@ var hookRefs = map[string]*hookRef{
 	// ipsec<reqid>
 	"ipsec_devices": {deps: []string{`opnsense\ipsec\swanctl::getvtidevices`}, forms: forms("3e6de4e6bffa672c", "25.7-26.7.6", "c6aafd505e1fe70a", "26.7.7-26.7"), apply: func() []device {
 		return []device{
-			{"ipsec", Relation{Config: "ipsec.phase2", Key: "reqid", Prefix: "ipsec", Filters: []Filter{filter("mode", "/^route-based$/"), filter("disabled", notEmpty)}}},
-			{"ipsec", Relation{Source: "OPNsense.IPsec.Swanctl", Items: "VTIs.VTI", Key: "reqid", Prefix: "ipsec", Filters: []Filter{filter("origin", not("legacy")), filter("enabled", "/^1$/")}}},
+			{"ipsec", Relation{Config: "ipsec.phase2", Key: "reqid", Prefix: "ipsec", Filters: []Filter{NewFilter("mode", "/^route-based$/"), NewFilter("disabled", notEmpty)}}},
+			{"ipsec", Relation{Source: "OPNsense.IPsec.Swanctl", Items: "VTIs.VTI", Key: "reqid", Prefix: "ipsec", Filters: []Filter{NewFilter("origin", not("legacy")), NewFilter("enabled", "/^1$/")}}},
 		}
 	}},
 	"loopback_devices": {forms: forms("16993b7c06e479c7", "25.7-26.7.6", "d681b0530ce6f6ea", "26.7.7-26.7"), apply: func() []device {
@@ -442,8 +442,8 @@ var hookRefs = map[string]*hookRef{
 		return []device{
 			{"openvpn", Relation{Config: "openvpn.openvpn-server", Key: "vpnid", Prefix: "ovpns"}},
 			{"openvpn", Relation{Config: "openvpn.openvpn-client", Key: "vpnid", Prefix: "ovpnc"}},
-			{"openvpn", Relation{Source: "OPNsense.OpenVPN.OpenVPN", Items: "Instances.Instance", Key: "vpnid", Prefix: "ovpns", Filters: []Filter{filter("role", "/^server$/")}}},
-			{"openvpn", Relation{Source: "OPNsense.OpenVPN.OpenVPN", Items: "Instances.Instance", Key: "vpnid", Prefix: "ovpnc", Filters: []Filter{filter("role", "/^client$/")}}},
+			{"openvpn", Relation{Source: "OPNsense.OpenVPN.OpenVPN", Items: "Instances.Instance", Key: "vpnid", Prefix: "ovpns", Filters: []Filter{NewFilter("role", "/^server$/")}}},
+			{"openvpn", Relation{Source: "OPNsense.OpenVPN.OpenVPN", Items: "Instances.Instance", Key: "vpnid", Prefix: "ovpnc", Filters: []Filter{NewFilter("role", "/^client$/")}}},
 		}
 	}},
 	"tap_devices": {forms: forms("59863dffac2d22fd", "26.7.9-26.7"), apply: func() []device {
@@ -454,7 +454,7 @@ var hookRefs = map[string]*hookRef{
 	}},
 	// the enabled instances by device (wg<instance>)
 	"wireguard_devices": {forms: forms("a7cbee154a5b9307", "25.7-26.7.6", "27d54fd8aab61c62", "26.7.7-26.7"), apply: func() []device {
-		return []device{{"wireguard", Relation{Source: "OPNsense.Wireguard.Server", Items: "servers.server", Key: "interface", Filters: []Filter{filter("enabled", filled)}}}}
+		return []device{{"wireguard", Relation{Source: "OPNsense.Wireguard.Server", Items: "servers.server", Key: "interface", Filters: []Filter{NewFilter("enabled", filled)}}}}
 	}},
 	// devices of running services by pattern, none by name
 	"netbird_devices":     {forms: forms("9a21b80e2bf5308b", "26.1.8-26.7"), apply: func() []device { return nil }},
@@ -475,7 +475,7 @@ func vlanParents(kind string, r *Relation) bool {
 		if r.Config != "" {
 			field = "dev_mode" // legacy: tun, tap
 		}
-		r.Filters = append(r.Filters, filter(field, "/^tap$/"))
+		r.Filters = append(r.Filters, NewFilter(field, "/^tap$/"))
 	}
 	return true
 }
@@ -541,7 +541,7 @@ func gatewayNames(groups Relation) backendApply {
 			for _, o := range strings.TrimPrefix(p, "-") {
 				switch o {
 				case 'l':
-					gw.Filters = []Filter{filter("disabled", notEmpty)}
+					gw.Filters = []Filter{NewFilter("disabled", notEmpty)}
 				case 'g':
 					withGroups = true
 				default:

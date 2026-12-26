@@ -391,13 +391,6 @@ func orNotReviewed(note string) string {
 	return note
 }
 
-// memoryLists: lists of a model that is not mounted (":memory:") and the
-// configuration path its own code keeps them at: the interface assignments
-// (NetworkInterface::serializeToConfig) under interfaces.<name>.
-var memoryLists = map[string]string{
-	`opnsense\interfaces\networkinterface#interface`: "interfaces",
-}
-
 // ConfigList: the configuration path of list items of model m as the code
 // of other classes names it ("nat.rule", "OPNsense.Firewall.Filter.rules.rule");
 // "" where the model is not kept in the configuration.
@@ -405,8 +398,8 @@ func ConfigList(m *Model, items string) string {
 	if items == "" {
 		return ""
 	}
-	if p, ok := memoryLists[strings.ToLower(m.Class)+"#"+items]; ok {
-		return p
+	if s := m.Staged; s != nil && s.Items == items {
+		return s.Config // kept by the model's own code (staged.go)
 	}
 	mount := strings.TrimLeft(m.Mount, "/")
 	if mount == "" || strings.HasPrefix(m.Mount, ":") {

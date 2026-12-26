@@ -49,7 +49,7 @@ func TestRelationsFromClass(t *testing.T) {
 	r.forms = forms(form, "test")
 	referents[cls] = r
 	defer delete(referents, cls)
-	want := []Relation{{Source: "OPNsense.Demo.Demo", Items: "hosts.host", Key: "hostname", Filters: []Filter{filter("enabled", "/^1$/")}}}
+	want := []Relation{{Source: "OPNsense.Demo.Demo", Items: "hosts.host", Key: "hostname", Filters: []Filter{NewFilter("enabled", "/^1$/")}}}
 	if n := service(); !reflect.DeepEqual(n.Relations, want) || gap.Has(n.Gaps, gap.ReferencesUnknown) {
 		t.Errorf("reviewed: %+v %+v, want %+v", n.Relations, n.Gaps, want)
 	}
@@ -102,24 +102,24 @@ func TestLiveRelations(t *testing.T) {
 		want        []Relation
 	}{
 		// a gateway by name, of the field's protocol
-		{`OPNsense\Interfaces\NetworkInterface`, "interface.gateway", rel(Relation{Source: "OPNsense.Routing.Gateways", Items: "gateway_item", Key: "name", Filters: []Filter{filter("ipprotocol", "/^inet$/")}})},
-		{`OPNsense\Interfaces\NetworkInterface`, "interface.gatewayv6", rel(Relation{Source: "OPNsense.Routing.Gateways", Items: "gateway_item", Key: "name", Filters: []Filter{filter("ipprotocol", "/^inet6$/")}})},
+		{`OPNsense\Interfaces\NetworkInterface`, "interface.gateway", rel(Relation{Source: "OPNsense.Routing.Gateways", Items: "gateway_item", Key: "name", Filters: []Filter{NewFilter("ipprotocol", "/^inet$/")}})},
+		{`OPNsense\Interfaces\NetworkInterface`, "interface.gatewayv6", rel(Relation{Source: "OPNsense.Routing.Gateways", Items: "gateway_item", Key: "name", Filters: []Filter{NewFilter("ipprotocol", "/^inet6$/")}})},
 		// a CARP address by its uuid (Key mvc)
-		{`OPNsense\OpenVPN\OpenVPN`, "Instances.Instance.carp_depend_on", rel(Relation{Source: "OPNsense.Interfaces.Vip", Items: "vip", Filters: []Filter{filter("mode", "/^(carp)$/")}})},
+		{`OPNsense\OpenVPN\OpenVPN`, "Instances.Instance.carp_depend_on", rel(Relation{Source: "OPNsense.Interfaces.Vip", Items: "vip", Filters: []Filter{NewFilter("mode", "/^(carp)$/")}})},
 		// an authority by refid; a revocation list, which no model serves
-		{`OPNsense\OpenVPN\OpenVPN`, "Instances.Instance.ca", rel(Relation{Source: "OPNsense.Trust.Ca", Items: "ca", Key: "refid", Filters: []Filter{filter("x509_extensions", not("ocsp"))}})},
+		{`OPNsense\OpenVPN\OpenVPN`, "Instances.Instance.ca", rel(Relation{Source: "OPNsense.Trust.Ca", Items: "ca", Key: "refid", Filters: []Filter{NewFilter("x509_extensions", not("ocsp"))}})},
 		{`OPNsense\OpenVPN\OpenVPN`, "Instances.Instance.crl", rel(Relation{Config: "crl", Key: "refid"})},
 		// the model's own server instances and the legacy servers
-		{`OPNsense\OpenVPN\OpenVPN`, "Overwrites.Overwrite.servers", rel(Relation{Source: "OPNsense.OpenVPN.OpenVPN", Items: "Instances.Instance", Filters: []Filter{filter("role", "/^server$/")}}, Relation{Config: "openvpn.openvpn-server", Key: "vpnid"})},
+		{`OPNsense\OpenVPN\OpenVPN`, "Overwrites.Overwrite.servers", rel(Relation{Source: "OPNsense.OpenVPN.OpenVPN", Items: "Instances.Instance", Filters: []Filter{NewFilter("role", "/^server$/")}}, Relation{Config: "openvpn.openvpn-server", Key: "vpnid"})},
 		// an alias by name, an assignment's network by name and its address by name + "ip"
-		{`OPNsense\Firewall\Filter`, "rules.rule.source_net", rel(Relation{Source: aliases, Items: "aliases.alias", Key: "name", Filters: []Filter{filter("type", not("port"))}},
+		{`OPNsense\Firewall\Filter`, "rules.rule.source_net", rel(Relation{Source: aliases, Items: "aliases.alias", Key: "name", Filters: []Filter{NewFilter("type", not("port"))}},
 			Relation{Source: interfaces, Items: "interface"}, Relation{Source: interfaces, Items: "interface", Suffix: "ip"})},
 		// port aliases where EnableAlias is Y
-		{`OPNsense\Firewall\Filter`, "rules.rule.destination_port", rel(Relation{Source: aliases, Items: "aliases.alias", Key: "name", Filters: []Filter{filter("type", "/^port$/")}})},
+		{`OPNsense\Firewall\Filter`, "rules.rule.destination_port", rel(Relation{Source: aliases, Items: "aliases.alias", Key: "name", Filters: []Filter{NewFilter("type", "/^port$/")}})},
 		// assignments that are no group (the firewall's own class)
-		{`OPNsense\Firewall\Group`, "ifgroupentry.members", rel(Relation{Source: interfaces, Items: "interface", Filters: []Filter{filter("type", not("group"))}})},
+		{`OPNsense\Firewall\Group`, "ifgroupentry.members", rel(Relation{Source: interfaces, Items: "interface", Filters: []Filter{NewFilter("type", not("group"))}})},
 		// the model's <Filters>, dynamic ones too (AllowDynamic Y)
-		{`OPNsense\Firewall\Filter`, "rules.rule.interface", rel(Relation{Source: interfaces, Items: "interface", Filters: []Filter{filter("if", "/^(?!lo0$).*/")}})},
+		{`OPNsense\Firewall\Filter`, "rules.rule.interface", rel(Relation{Source: interfaces, Items: "interface", Filters: []Filter{NewFilter("if", "/^(?!lo0$).*/")}})},
 		// groups and users by name, prefixed
 		{`Deciso\Proxy\ACL`, "policies.policy.applies_on", rel(Relation{Source: authGroups, Items: "group", Key: "name", Prefix: "g:"}, Relation{Source: authUsers, Items: "user", Key: "name", Prefix: "u:"})},
 		// the model's own pools
@@ -130,7 +130,7 @@ func TestLiveRelations(t *testing.T) {
 		// with -g also the groups; with -l not the disabled ones
 		{`OPNsense\Routes\Route`, "route.gateway", rel(Relation{Source: gateways, Items: "gateway_item", Key: "name", Cache: 20})},
 		{`OPNsense\Firewall\Filter`, "rules.rule.gateway", rel(Relation{Source: gateways, Items: "gateway_item", Key: "name", Cache: 20}, Relation{Source: gatewayGroups, Items: "gateway_group", Key: "name", Cache: 20})},
-		{`OPNsense\Routing\GatewayGroups`, "gateway_group.item", rel(Relation{Source: gateways, Items: "gateway_item", Key: "name", Filters: []Filter{filter("disabled", notEmpty)}, Cache: 20})},
+		{`OPNsense\Routing\GatewayGroups`, "gateway_group.item", rel(Relation{Source: gateways, Items: "gateway_item", Key: "name", Filters: []Filter{NewFilter("disabled", notEmpty)}, Cache: 20})},
 		// values of the system: no relation, no gap
 		{`OPNsense\Auth\User`, "user.shell", nil},
 		{`OPNsense\Kea\KeaDhcpv4`, "options.option.code", nil},
@@ -144,7 +144,7 @@ func TestLiveRelations(t *testing.T) {
 	}
 	// an assignment by name with the model's filters, not a dynamic one
 	if n := find(`OPNsense\DHCRelay\DHCRelay`, "relays.interface"); len(n.Relations) != 1 || n.Relations[0].Source != interfaces ||
-		n.Relations[0].Filters[len(n.Relations[0].Filters)-1] != filter("internal_dynamic", notEmpty) || gap.Has(n.Gaps, gap.ReferencesUnknown) {
+		n.Relations[0].Filters[len(n.Relations[0].Filters)-1] != NewFilter("internal_dynamic", notEmpty) || gap.Has(n.Gaps, gap.ReferencesUnknown) {
 		t.Errorf("DHCRelay interface: %+v %v", n.Relations, n.Gaps)
 	}
 	// a port without EnableAlias names no alias
@@ -165,7 +165,7 @@ func TestLiveRelations(t *testing.T) {
 		!has(n.Relations, Relation{Source: "OPNsense.Interfaces.Loopback", Items: "loopback", Key: "deviceId", Prefix: "lo", Cache: 60}) || gap.Has(n.Gaps, gap.ReferencesUnknown) {
 		t.Errorf("device of an assignment: %+v %v", n.Relations, n.Gaps)
 	}
-	tapClient := Relation{Source: "OPNsense.OpenVPN.OpenVPN", Items: "Instances.Instance", Key: "vpnid", Prefix: "ovpnc", Filters: []Filter{filter("role", "/^client$/"), filter("dev_type", "/^tap$/")}}
+	tapClient := Relation{Source: "OPNsense.OpenVPN.OpenVPN", Items: "Instances.Instance", Key: "vpnid", Prefix: "ovpnc", Filters: []Filter{NewFilter("role", "/^client$/"), NewFilter("dev_type", "/^tap$/")}}
 	if n := find(`OPNsense\Interfaces\Vlan`, "vlan.if"); !has(n.Relations, lagg) || has(n.Relations, gif) || !has(n.Relations, tapClient) || gap.Has(n.Gaps, gap.ReferencesUnknown) {
 		t.Errorf("parent of a VLAN: %+v %v", n.Relations, n.Gaps)
 	}

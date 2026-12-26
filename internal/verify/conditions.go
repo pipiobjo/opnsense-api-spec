@@ -261,9 +261,9 @@ func because(fs []string) string {
 	return " (" + strings.Join(fs, "; ") + ")"
 }
 
-// staged: the entries of f are kept elsewhere until applied (a model in
-// memory whose own code writes the configuration: interface assignments).
+// staged: writes to the entries of f wait for the apply endpoint
+// (model.Staged: interface assignments).
 func (w *writer) staged(f *family) bool {
 	m := w.models[f.add.Model]
-	return m != nil && strings.HasPrefix(m.Mount, ":")
+	return m != nil && m.Staged != nil
 }

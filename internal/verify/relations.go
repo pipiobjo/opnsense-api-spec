@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
-	"regexp"
 	"slices"
 	"sync/atomic"
 
@@ -296,8 +295,10 @@ func filterNeed(filters []model.Filter, entry *model.Node, own map[string]string
 			vals[f.Field] = "1"
 			continue
 		}
-		re, err := regexp.Compile(f.Pattern)
-		if f.Pattern == "" || err != nil || own[f.Field] != "" && re.MatchString(own[f.Field]) {
+		if _, ok := f.Match(""); !ok {
+			continue // Go cannot express the pattern
+		}
+		if match, _ := f.Match(own[f.Field]); own[f.Field] != "" && match {
 			continue
 		}
 		var tries []string
@@ -312,7 +313,7 @@ func filterNeed(filters []model.Filter, entry *model.Node, own map[string]string
 			}
 			tries = filterRules(tries, n.Limits())
 		}
-		if i := slices.IndexFunc(tries, func(v string) bool { return v != "" && re.MatchString(v) }); i >= 0 {
+		if i := slices.IndexFunc(tries, func(v string) bool { match, _ := f.Match(v); return v != "" && match }); i >= 0 {
 			vals[f.Field] = tries[i]
 		}
 	}
@@ -368,17 +369,19 @@ func (w *writer) relationEvidence(field string, n *model.Node, offered []string)
 
 // expectedKey: the key a field offers for entry id (its search row) of rel's
 // list; false when the row does not tell it or whether the filters let it
-// through.
+// through (a search row does not show every field: a field it lacks is
+// unknown, not missing).
 func expectedKey(rel model.Relation, id string, row map[string]any) (string, bool) {
+	vals := map[string]string{}
 	for _, fl := range rel.Filters {
 		v, ok := row[fl.Field]
-		re, err := regexp.Compile(fl.Pattern)
-		if !ok || fl.Pattern == "" || err != nil {
+		if !ok {
 			return "", false
 		}
-		if !re.MatchString(wireString(v)) {
-			return "", false
-		}
+		vals[fl.Field] = wireString(v)
+	}
+	if match, ok := rel.Admits(vals); !match || !ok {
+		return "", false
 	}
 	return keyIn(rel, id, row)
 }
