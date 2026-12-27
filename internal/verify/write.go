@@ -1091,7 +1091,10 @@ var freshPoll = 3 * time.Second
 // on by (writer.busy: an entry must not depend on itself), or an entry
 // deleted less than its relation's cache ago (Client.deleted: the list may
 // still offer it, but it is gone; a new interface assignment would take a
-// bridge that no longer exists).
+// bridge that no longer exists). A deleted entry the relation's filters
+// keep out was never offered through it and blocks nothing: an assignment
+// names other assignments only for wireless clones (filter _wlan), so a
+// deleted assignment on vtnet3 does not hold the device vtnet3.
 func (w *writer) usable(f *family, n *model.Node, cands []string) []string {
 	if n == nil {
 		return cands
@@ -1103,9 +1106,6 @@ func (w *writer) usable(f *family, n *model.Node, cands []string) []string {
 		// would cut the test off (testvm forwards the API to the LAN)
 		skip = append(skip, connection, w.connectionDevice())
 	}
-	if namesAssignments(n) {
-		skip = append(skip, connection) // withoutConnection
-	}
 	for _, r := range n.Relations {
 		fam := w.byList[listKey(r.Source, r.Items)]
 		if fam == nil || fam.get == nil {
@@ -1113,7 +1113,7 @@ func (w *writer) usable(f *family, n *model.Node, cands []string) []string {
 		}
 		lk := listKey(fam.add.Model, fam.add.ModelPath)
 		for _, d := range w.c.deleted[lk] {
-			if time.Since(d.at) < time.Duration(r.Cache+2)*time.Second {
+			if time.Since(d.at) < time.Duration(r.Cache+2)*time.Second && !filteredOut(r, d.row) {
 				if k, ok := keyIn(r, d.id, d.row); ok {
 					skip = append(skip, k)
 				}
@@ -1128,12 +1128,28 @@ func (w *writer) usable(f *family, n *model.Node, cands []string) []string {
 				root = asMap(root[fam.get.Outer])
 			}
 			row, _ := root[fam.get.Wrapper].(map[string]any)
-			if k, ok := keyIn(r, id, row); ok {
+			if k, ok := keyIn(r, id, row); ok && !filteredOut(r, row) {
 				skip = append(skip, k)
 			}
 		}
 	}
-	return slices.DeleteFunc(slices.Clone(cands), func(c string) bool { return slices.Contains(skip, c) })
+	// without the connection, the spare first (withoutConnection)
+	return withoutConnection(n, slices.DeleteFunc(slices.Clone(cands), func(c string) bool { return slices.Contains(skip, c) }))
+}
+
+// filteredOut: the filters of rel decidedly keep the entry with values row out;
+// false when the row lacks a filtered field or a filter has no Go form.
+func filteredOut(rel model.Relation, row map[string]any) bool {
+	vals := map[string]string{}
+	for _, fl := range rel.Filters {
+		v, ok := row[fl.Field]
+		if !ok {
+			return false
+		}
+		vals[fl.Field] = wireString(v)
+	}
+	match, ok := rel.Admits(vals)
+	return ok && !match
 }
 
 // simplestFirst: rels ordered by how many fields naming other
@@ -1217,15 +1233,26 @@ func namesAssignments(n *model.Node) bool {
 	return n != nil && slices.ContainsFunc(n.Relations, func(r model.Relation) bool { return listKey(r.Source, r.Items) == assignments })
 }
 
+// spare: the interface assignment tools/testvm.sh sets up besides the
+// connection (second_interface: enabled, static IPv4 on vtnet2). It takes
+// the connection's place: the interface offered next may be the loopback
+// or one the test made without an address, where a value valid on a real
+// interface is refused (a CARP address on lo0, a DHCP subnet on a tunnel).
+const spare = "opt1"
+
 // withoutConnection: vals without the connection when n names interface
-// assignments. An entry naming the interface the test reaches the firewall
-// through can cut the test off once applied: a captive portal zone
-// redirects every HTTPS connection to the firewall to its portal.
+// assignments, the spare first. An entry naming the interface the test
+// reaches the firewall through can cut the test off once applied: a captive
+// portal zone redirects every HTTPS connection to the firewall to its portal.
 func withoutConnection(n *model.Node, vals []string) []string {
 	if !namesAssignments(n) {
 		return vals
 	}
-	return slices.DeleteFunc(slices.Clone(vals), func(v string) bool { return v == connection })
+	out := slices.DeleteFunc(slices.Clone(vals), func(v string) bool { return v == connection || v == spare })
+	if slices.Contains(vals, spare) {
+		out = slices.Insert(out, 0, spare)
+	}
+	return out
 }
 
 // keepConnection: the fields of an entry about to be added that name the

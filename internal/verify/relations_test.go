@@ -347,6 +347,16 @@ func TestOwnEntriesFirst(t *testing.T) {
 	if got := tg.ownFirst("other", []string{"a"}); !slices.Equal(got, []string{"a"}) {
 		t.Errorf("got %v", got)
 	}
+	// fields naming interface assignments take one order, the spare first,
+	// whatever was made for each (a bridge's stp and members pick the same)
+	ifs := &model.Node{Relations: []model.Relation{{Source: "OPNsense.Interfaces.NetworkInterface", Items: "interface"}}}
+	tg.own["stp"] = []string{"opt4", "opt5"}
+	if got := tg.probeOrder("stp", ifs, []string{"lan", "opt2", "opt4", "opt5", "opt1"}); !slices.Equal(got, []string{"opt1", "opt2", "opt4", "opt5"}) {
+		t.Errorf("assignments: got %v", got)
+	}
+	if got := tg.probeOrder("tests", &model.Node{}, []string{"a", "b", "c", "x"}); !slices.Equal(got, []string{"x", "c", "a", "b"}) {
+		t.Errorf("others: got %v", got)
+	}
 }
 
 // TestGatewayValues: a gateway made as a prerequisite lies beyond WAN's

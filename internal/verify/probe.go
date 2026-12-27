@@ -636,6 +636,18 @@ func (t target) ownFirst(field string, offered []string) []string {
 	return out
 }
 
+// probeOrder: the order the probes of field take the keys offered for it.
+// Fields naming interface assignments all take one order, the spare first
+// (withoutConnection), not the entries made for each: a bridge's stp takes
+// only members, which its members probe chose from that order. Others take
+// the entries made for them first (ownFirst).
+func (t target) probeOrder(field string, n *model.Node, offered []string) []string {
+	if namesAssignments(n) {
+		return withoutConnection(n, offered)
+	}
+	return t.ownFirst(field, offered)
+}
+
 func settingsTarget(c *Client, get, set *ir.Endpoint) target {
 	return target{
 		opaqueRead: gap.Has(get.Gaps, gap.OverrideNotDerived),
@@ -792,7 +804,7 @@ func probeRun(t target, fields []probeField) (done []Probe, findings, explained,
 	queue := map[string][]Probe{}
 	var order []string
 	for _, f := range fields {
-		ps, up := probes(f.path, f.node, t.ownFirst(f.path, withoutConnection(f.node, optionKeys(lookup(orig, f.path)))))
+		ps, up := probes(f.path, f.node, t.probeOrder(f.path, f.node, optionKeys(lookup(orig, f.path))))
 		if f.node.Rows != nil {
 			ps, up = rowProbes(f.path, f.node, wireString(lookup(orig, f.path)))
 		}

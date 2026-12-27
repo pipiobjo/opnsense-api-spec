@@ -476,6 +476,19 @@ func TestUsable(t *testing.T) {
 	if got := w.usable(nil, cached, cands); !slices.Equal(got, []string{"vtnet2", "bridge0"}) {
 		t.Errorf("deleted within the cache: %v", got)
 	}
+	// a deleted entry the relation's filters keep out was never offered
+	// through it (an assignment on vtnet3 does not hold vtnet3 for a field
+	// naming wireless clones); a row without the filtered field still holds
+	filtered := &model.Node{Relations: []model.Relation{{Source: "test.zones", Items: "zones.zone", Key: "name", Cache: 60,
+		Filters: []model.Filter{{Field: "name", PHP: "/_wlan/", Pattern: "_wlan"}}}}}
+	if got := w.usable(nil, filtered, cands); !slices.Equal(got, cands) {
+		t.Errorf("deleted, kept out by the filters: %v", got)
+	}
+	unfiltered := &model.Node{Relations: []model.Relation{{Source: "test.zones", Items: "zones.zone", Key: "name", Cache: 60,
+		Filters: []model.Filter{{Field: "mode", PHP: "/^x$/", Pattern: "^x\\n?$"}}}}}
+	if got := w.usable(nil, unfiltered, cands); !slices.Equal(got, []string{"vtnet2", "bridge0"}) {
+		t.Errorf("deleted, filtered field unknown: %v", got)
+	}
 	w.c.deleted[listKey(`Test\Zones`, "zones.zone")][0].at = time.Now().Add(-time.Hour)
 	if got := w.usable(nil, cached, cands); !slices.Equal(got, cands) {
 		t.Errorf("deleted long ago: %v", got)
@@ -620,6 +633,14 @@ func TestKeepConnection(t *testing.T) {
 	// the same rule where the test picks values: retries and probes
 	if got := withoutConnection(ifs, []string{"lan", "opt1"}); !slices.Equal(got, []string{"opt1"}) {
 		t.Errorf("withoutConnection: %v", got)
+	}
+	// the spare takes the connection's place, before the loopback and
+	// assignments the test made without an address
+	if got := withoutConnection(ifs, []string{"lo0", "opt2", "lan", "opt1", "wan"}); !slices.Equal(got, []string{"opt1", "lo0", "opt2", "wan"}) {
+		t.Errorf("withoutConnection, spare first: %v", got)
+	}
+	if got := withoutConnection(ifs, []string{"lo0", "opt2"}); !slices.Equal(got, []string{"lo0", "opt2"}) {
+		t.Errorf("withoutConnection, no spare offered: %v", got)
 	}
 	if got := withoutConnection(other, []string{"lan", "opt1"}); !slices.Equal(got, []string{"lan", "opt1"}) {
 		t.Errorf("withoutConnection, no assignments named: %v", got)

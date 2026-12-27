@@ -133,7 +133,12 @@ or in its group fails the run, so every run still shows that each plugin
 installs on the release. The groups' reports are merged into the report
 one run writes (`merge-verified`; a package in two groups is an error),
 and the contract coverage floor applies to each release's merged
-profile.
+profile. The merged report is compared with the published one of the
+same release (`opnsense-api-spec lost`, the pipeline's gate "Nothing
+confirmed was lost"): a field or write the published result confirmed
+and this run does not fails the run. Comparing two local runs is not
+enough: on 2026-12-27 both had lost the same fields, and only the
+pipeline's comparison with the published result showed it.
 
 Measured on 2026-11-26 (24 cores, KVM): 495 s to 509 s for the three
 releases with 12 VMs, against 1818 s for one VM per release in a row;

@@ -244,6 +244,15 @@ for rs in "${RELEASES[@]}"; do
       cp "${irf%.ir.json}.verified.json" "$rdir/verified.json" 2>/dev/null || true
       go tool covdata textfmt -i="$(IFS=,; echo "${covs[*]}")" -o "$rdir/contract.out"
       "$ROOT/tools/ci/coverage.sh" contract "$rdir/contract.out" "$rdir/coverage" || rc=1
+      # the pipeline's gate "Nothing confirmed was lost": what the published
+      # result of the same software confirmed and this one does not
+      pub="$rdir/published.verified.json"
+      if gh release download "opnsense-$rel" -R "${GITHUB_REPOSITORY:-pipiobjo/opnsense-api-spec}" \
+        -p "opnsense-$rel.verified.json" -O "$pub" --clobber 2>/dev/null; then
+        "${SPEC[@]}" lost "$pub" "$rdir/verified.json" || rc=1
+      else
+        echo "lost: no published result of $rel to compare with"
+      fi
       exit "$rc"
     } 2>&1 | stamp | tee "$rdir/merge.log" || bad=1
   fi

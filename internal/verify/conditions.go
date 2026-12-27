@@ -138,7 +138,8 @@ func (w *writer) meetForSet(f *family, uuid string, t target) (cleanups []func()
 		}
 		if vals[c.Holds] == "" {
 			if vals[c.Holds] = wireString(lookup(now, c.Holds)); vals[c.Holds] == "" {
-				if keys := optionKeys(lookup(now, c.Holds)); len(keys) > 0 {
+				// the value the probes of the field take first (withoutConnection)
+				if keys := withoutConnection(node(f.entry, c.Holds), optionKeys(lookup(now, c.Holds))); len(keys) > 0 {
 					vals[c.Holds] = keys[0]
 				}
 			}
