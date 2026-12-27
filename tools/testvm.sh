@@ -216,8 +216,9 @@ up() {
   # 24G: room for plugins; the nano image grows to the disk size on first boot
   qemu-img create -q -f qcow2 -F qcow2 -b "$backing" "$VM/run.qcow2" 24G
   # vtnet0 = LAN (192.168.1.1), vtnet1 = WAN, vtnet2 = opt1 with a static
-  # address (second_interface), vtnet3 = spare NIC for interface tests; all
-  # networks are isolated (restrict=on)
+  # address (second_interface), vtnet3/4 = spare NICs for interface tests
+  # (two: an assignment and a LAGG tested at the same time each need a
+  # free one); all networks are isolated (restrict=on)
   qemu-system-x86_64 -name "opnsense-test-$series$QNAME" "${accel[@]}" -m 2048 -smp "${TESTVM_CPUS:-2}" \
     -drive "file=$VM/run.qcow2,if=virtio,format=qcow2" \
     -netdev "user,id=lan,net=192.168.1.0/24,host=192.168.1.2,dhcpstart=192.168.1.100,restrict=on,hostfwd=tcp:127.0.0.1:$PORT-192.168.1.1:443" \
@@ -226,6 +227,7 @@ up() {
     -device virtio-net-pci,netdev=wan \
     -netdev user,id=opt1,net=10.99.1.0/24,restrict=on -device virtio-net-pci,netdev=opt1 \
     -netdev user,id=opt2,net=10.99.2.0/24,restrict=on -device virtio-net-pci,netdev=opt2 \
+    -netdev user,id=opt3,net=10.99.3.0/24,restrict=on -device virtio-net-pci,netdev=opt3 \
     -display none -monitor none \
     -chardev "socket,id=ser0,path=$SOCK,server=on,wait=off,logfile=$VM/console.log" -serial chardev:ser0 \
     -daemonize -pidfile "$VM/qemu.pid"
