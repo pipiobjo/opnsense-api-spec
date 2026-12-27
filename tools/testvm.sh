@@ -310,8 +310,10 @@ console() {
 # interfaces (a captive portal zone's) offers nothing but the interface the
 # test reaches the firewall through, which the contract test never names
 # (verify: withoutConnection). Written into the configuration over the
-# serial console, as 26.1 and older have no API for assignments; checked
-# by the interface's address; three attempts (the console is typed).
+# serial console, as 26.1 and older have no API for assignments, then the
+# filter reloaded as an apply in the GUI does (the network alias
+# __opt1_network is offered only after it); checked by the interface's
+# address; three attempts (the console is typed).
 second_interface() {
   local php i out
   # short: the serial console cuts a typed line at about 255 characters
@@ -319,7 +321,7 @@ second_interface() {
   php='require"config.inc";require"util.inc";$c=&config_read_array("interfaces","opt1");$c=["if"=>"vtnet2","enable"=>"1","ipaddr"=>"10.99.1.1","subnet"=>"24"];write_config();'
   for i in 1 2 3; do
     console "php -r '$php'" >/dev/null || true
-    out=$(TESTVM_CONSOLE_WAIT="${TESTVM_CONSOLE_WAIT:-$((10 * SLOW))}" console 'configctl interface reconfigure opt1 >/dev/null; sleep 3; ifconfig vtnet2 | grep -c "inet 10.99.1.1 "' || true)
+    out=$(TESTVM_CONSOLE_WAIT="${TESTVM_CONSOLE_WAIT:-$((10 * SLOW))}" console 'configctl interface reconfigure opt1 >/dev/null; configctl filter reload >/dev/null; sleep 3; ifconfig vtnet2 | grep -c "inet 10.99.1.1 "' || true)
     if grep -qx 1 <<<"$out" && api GET /api/diagnostics/interface/getInterfaceNames | jq -e '.vtnet2 == "OPT1"' >/dev/null 2>&1; then
       echo "second interface: opt1 on vtnet2, 10.99.1.1/24"
       return 0
