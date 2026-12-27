@@ -83,6 +83,9 @@
 # zone on the LAN redirected HTTPS to its portal), look there: pfctl -sr and
 # -sn, ifconfig, /var/log/configd/latest.log.
 set -euo pipefail
+# the generator is built from this checkout alone, also when the caller
+# works in a Go workspace (a provider built against a local client)
+export GOWORK=off
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 IMG="$ROOT/.cache/images"
