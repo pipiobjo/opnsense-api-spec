@@ -16,7 +16,7 @@
 #                                  release (through the package proxy); later
 #                                  plugins/contract calls use that release
 #   tools/testvm.sh start 26.7 [--release 26.7.5|latest] [--plugins all|"os-a os-b"]
-#                                  up + apikey [+ update] [+ plugins], leaves
+#                                  up + apikey [+ update] + second interface [+ plugins], leaves
 #                                  the VM running and writes .cache/vm/state.env
 #                                  (url, keyfile, version, plugins, accel,
 #                                  slow: the factor waits were stretched by); used by
@@ -215,8 +215,9 @@ up() {
   [ "$VM" = "$BASE" ] || backing="$BASE/base-$series.qcow2"
   # 24G: room for plugins; the nano image grows to the disk size on first boot
   qemu-img create -q -f qcow2 -F qcow2 -b "$backing" "$VM/run.qcow2" 24G
-  # vtnet0 = LAN (192.168.1.1), vtnet1 = WAN, vtnet2/3 = spare NICs for
-  # interface tests; all networks are isolated (restrict=on)
+  # vtnet0 = LAN (192.168.1.1), vtnet1 = WAN, vtnet2 = opt1 with a static
+  # address (second_interface), vtnet3 = spare NIC for interface tests; all
+  # networks are isolated (restrict=on)
   qemu-system-x86_64 -name "opnsense-test-$series$QNAME" "${accel[@]}" -m 2048 -smp "${TESTVM_CPUS:-2}" \
     -drive "file=$VM/run.qcow2,if=virtio,format=qcow2" \
     -netdev "user,id=lan,net=192.168.1.0/24,host=192.168.1.2,dhcpstart=192.168.1.100,restrict=on,hostfwd=tcp:127.0.0.1:$PORT-192.168.1.1:443" \
@@ -301,6 +302,31 @@ console() {
            printf 'echo __BEGIN__; %s; echo; echo __END__\r' "$cmd"; sleep "$w"
            printf 'exit\r'; sleep 2; printf '0\r'; sleep 1; } | socat -t 2 - "UNIX-CONNECT:$SOCK" )
   sed -n '/^__BEGIN__/,/^__END__/p' <<<"$(tr -d '\r' <<<"$out")" | sed '1d;$d'
+}
+
+# second_interface: opt1 on vtnet2, enabled, with the static address
+# 10.99.1.1/24 on its isolated network. Without it the LAN is the only
+# interface with a static IPv4 address, and a field that offers only such
+# interfaces (a captive portal zone's) offers nothing but the interface the
+# test reaches the firewall through, which the contract test never names
+# (verify: withoutConnection). Written into the configuration over the
+# serial console, as 26.1 and older have no API for assignments; checked
+# by the interface's address; three attempts (the console is typed).
+second_interface() {
+  local php i out
+  # short: the serial console cuts a typed line at about 255 characters
+  # (measured on 26.7.11)
+  php='require"config.inc";require"util.inc";$c=&config_read_array("interfaces","opt1");$c=["if"=>"vtnet2","enable"=>"1","ipaddr"=>"10.99.1.1","subnet"=>"24"];write_config();'
+  for i in 1 2 3; do
+    console "php -r '$php'" >/dev/null || true
+    out=$(TESTVM_CONSOLE_WAIT="${TESTVM_CONSOLE_WAIT:-$((10 * SLOW))}" console 'configctl interface reconfigure opt1 >/dev/null; sleep 3; ifconfig vtnet2 | grep -c "inet 10.99.1.1 "' || true)
+    if grep -qx 1 <<<"$out" && api GET /api/diagnostics/interface/getInterfaceNames | jq -e '.vtnet2 == "OPT1"' >/dev/null 2>&1; then
+      echo "second interface: opt1 on vtnet2, 10.99.1.1/24"
+      return 0
+    fi
+    echo "second interface: attempt $i failed: $(tr '\n' ' ' <<<"$out" | cut -c1-200)" >&2
+  done
+  die "could not configure the second interface opt1"
 }
 
 api() { # api METHOD PATH [JSON]
@@ -563,6 +589,7 @@ start() {
   if [ -n "${TARGET:-}" ] && [ "$TARGET" != "$image" ]; then
     update "$TARGET"
   fi
+  second_interface
   : > "$VM/plugins-installed.txt"; : > "$VM/plugins-failed.txt"
   if [ "$want_plugins" = all ]; then
     ensure_ir "$(vm_version "$series")"
