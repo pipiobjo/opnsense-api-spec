@@ -979,14 +979,32 @@ func (t target) findContext(field, value string, fields []probeField, orig map[s
 			return ctx, msg
 		}
 	}
-	// one more field on top of nothing, or of a context that worked for
-	// another field (a redirect port needs protocol TCP and no "no rdr")
-	bases := append([]map[string]string{{}}, *tried...)
+	// one more field on top of the fields the rounds left changed, at their
+	// original values, or of a context that worked for another field (a
+	// redirect port needs protocol TCP and no "no rdr")
+	base := map[string]string{}
+	if now, err := t.read(); err == nil {
+		want := map[string]string{}
+		for _, f := range fields {
+			if !f.node.WriteOnly() {
+				want[f.path] = wireString(lookup(orig, f.path))
+			}
+		}
+		base = drifted(field, want, now)
+	}
+	// nothing first, then the drifted fields (withLeft)
+	bases := []map[string]string{{}}
+	if len(base) > 0 {
+		bases = append(bases, base)
+	}
+	own := len(bases)
+	bases = append(bases, *tried...)
 	n := 0
-	for _, base := range bases {
+	for i, base := range bases {
 		for _, f := range fields {
 			o := f.node
-			if f.path == field || base[f.path] != "" || !contextField(o) {
+			// a drifted field is only sent back; a worked context's field stays
+			if f.path == field || i >= own && base[f.path] != "" || !contextField(o) {
 				continue
 			}
 			// the original value too: earlier probes may have left the
@@ -1012,6 +1030,45 @@ func (t target) findContext(field, value string, fields []probeField, orig map[s
 		}
 	}
 	return nil, ""
+}
+
+// drifted: the fields of want other than field that now holds at another
+// value, at their wanted (original) values. A context sends them along in the
+// same request: written back on their own, an interface assignment returned
+// to its applied state keeps the earlier pending change (OPNsense compares
+// with the applied configuration and leaves the pending one as it is), so a
+// gateway of another interface a round set refuses every static address.
+// attempt: a context to try a value in, and the sample entry it comes from.
+type attempt struct {
+	w   with
+	ctx map[string]string
+}
+
+// withLeft: each context as it is, then with what writing the originals
+// back did not take back sent along (drifted). Not that alone: an interface
+// assignment brought back to its applied state in one request is not
+// changed for OPNsense, which then keeps an earlier pending description.
+func withLeft(ws []with, left map[string]string) []attempt {
+	var out []attempt
+	for _, w := range ws {
+		out = append(out, attempt{w, w.Values})
+		if len(left) > 0 {
+			ctx := maps.Clone(left)
+			maps.Copy(ctx, w.Values)
+			out = append(out, attempt{w, ctx})
+		}
+	}
+	return out
+}
+
+func drifted(field string, want map[string]string, now map[string]any) map[string]string {
+	out := map[string]string{}
+	for k, o := range want {
+		if k != field && wireString(lookup(now, k)) != o {
+			out[k] = o
+		}
+	}
+	return out
 }
 
 // contextField: a field that can make a context: one the rule over
@@ -1096,12 +1153,21 @@ func (t target) judgeWith(done []Probe, field string, n *model.Node, orig map[st
 	if a := t.write(first); a.err != "" {
 		return a.err
 	}
+	// what that write did not take back goes along with each context, in the
+	// same request (drifted: an interface assignment returned to its applied
+	// state keeps its pending change); sent along on top of an object written
+	// back, all fields at once would wake rules over several of them (a
+	// tunnel's address families)
+	left := map[string]string{}
+	if now, err := t.read(); err == nil {
+		left = drifted(field, first, now)
+	}
 	for i, p := range done {
 		if !refused(p) {
 			continue
 		}
-		for _, w := range append([]with{{Values: map[string]string{}}}, t.with[field]...) {
-			try, ctx := p, w.Values
+		for _, at := range withLeft(append([]with{{Values: map[string]string{}}}, t.with[field]...), left) {
+			w, try, ctx := at.w, p, at.ctx
 			if w.Value != "" {
 				if p.Claim != ClaimPlain {
 					continue

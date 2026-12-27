@@ -146,6 +146,10 @@ type fakeObject struct {
 	// empties
 	ignores, clears []string
 	writes          int
+	// applied: a staged list's applied state (an interface assignment): a
+	// write that returns the object to it is answered saved and changes
+	// nothing, the earlier pending change stays
+	applied map[string]string
 }
 
 func (o *fakeObject) target() target {
@@ -176,6 +180,9 @@ func (o *fakeObject) target() target {
 			}
 			if len(a.own) == 0 && len(a.others) == 0 {
 				a.saved = true
+				if o.applied != nil && maps.Equal(next, o.applied) {
+					return a
+				}
 				o.vals = next
 			}
 			return a
@@ -947,5 +954,158 @@ func TestProbeWithCompanions(t *testing.T) {
 	}
 	if done, _ := run(nil); done[0].Outcome != OutcomeContradicted || done[2].Value != "made up" {
 		t.Errorf("without companions: %+v", done)
+	}
+}
+
+// TestDrifted: a context starts from the fields the rounds left changed, at
+// their original values (sent in the same request: an interface assignment
+// written back to its applied state keeps the earlier pending change); the
+// field searched for and write-only fields are left out.
+func TestDrifted(t *testing.T) {
+	field := func(name string) probeField {
+		return probeField{path: name, node: &model.Node{Name: name, Kind: model.KindField, Type: "TextField", BaseType: "TextField"}}
+	}
+	secret := field("secret")
+	secret.node.GetEmpty = true
+	fields := []probeField{field("ipaddr"), field("gateway"), field("type4"), field("descr"), secret}
+	orig := map[string]any{"ipaddr": "", "gateway": "", "type4": "", "descr": "a", "secret": ""}
+	now := map[string]any{"ipaddr": "192.0.2.10/24", "gateway": "gw1", "type4": "dhcp", "descr": "a", "secret": "x"}
+	want := map[string]string{}
+	for _, f := range fields {
+		if !f.node.WriteOnly() {
+			want[f.path] = wireString(lookup(orig, f.path))
+		}
+	}
+	if got := drifted("ipaddr", want, now); !maps.Equal(got, map[string]string{"gateway": "", "type4": ""}) {
+		t.Errorf("got %v", got)
+	}
+}
+
+// a field the rounds left changed is sent back in the context's own
+// request: on its own, a write back to the applied state of an interface
+// assignment keeps the earlier pending change (a gateway of another
+// interface then refuses every static address)
+func TestProbeRunContextFromDrifted(t *testing.T) {
+	o := honest()
+	o.vals["general.other"] = "kept"
+	o.validate["general.port"] = func(v string, all map[string]string) string {
+		if v != "" && v != "53" && (all["general.mode"] != "b" || all["general.other"] != "kept") {
+			return "a port only with mode b and other as it was"
+		}
+		return intRange(1, 65535)(v, all)
+	}
+	o.applied = maps.Clone(o.vals)
+	root := probeModel()
+	g := root.Children[0]
+	g.Children[1].Gaps = []gap.Gap{{Code: gap.ModelValidation, Detail: "performValidation of X"}} // port
+	g.Children[2].Gaps = []gap.Gap{{Code: gap.OptionsDynamic}, {Code: gap.ModelValidation}}       // mode
+	g.Children = append(g.Children, &model.Node{Name: "other", Kind: model.KindField, Type: "TextField", BaseType: "TextField",
+		Rules: &model.Limits{Pattern: `^[a-z]+$`}})
+	r := run(t, o, root)
+	n := 0
+	for _, p := range r.Probes {
+		if p.Field == "general.port" && p.Value == "1" {
+			n++
+			if p.Outcome != OutcomeAgreed || p.Context["general.mode"] != "b" || p.Context["general.other"] != "kept" {
+				t.Errorf("%+v, notes %q", p, r.Notes)
+			}
+		}
+	}
+	if n == 0 {
+		t.Fatalf("port not probed with 1: notes %q", r.Notes)
+	}
+}
+
+// the same for a context the sample gives (an assignment's address with
+// type4 staticv4): what writing the originals back did not take back is
+// sent along with it
+func TestJudgeWithFromDrifted(t *testing.T) {
+	o := honest()
+	o.vals["general.other"] = "kept"
+	o.validate["general.port"] = func(v string, all map[string]string) string {
+		if v != "" && v != "53" && (all["general.mode"] != "b" || all["general.other"] != "kept") {
+			return "a port only with mode b and other as it was"
+		}
+		return intRange(1, 65535)(v, all)
+	}
+	o.applied = maps.Clone(o.vals)
+	root := probeModel()
+	g := root.Children[0]
+	g.Children = append(g.Children, &model.Node{Name: "other", Kind: model.KindField, Type: "TextField", BaseType: "TextField",
+		Rules: &model.Limits{Pattern: `^[a-z]+$`}})
+	tg := o.target()
+	tg.with = map[string][]with{"general.port": {{Values: map[string]string{"general.mode": "b"}}}}
+	r := probeResult(setEP, tg, root)
+	n := 0
+	for _, p := range r.Probes {
+		if p.Field == "general.port" && p.Value == "1" {
+			n++
+			if p.Outcome != OutcomeAgreed || p.Context["general.mode"] != "b" || p.Context["general.other"] != "kept" {
+				t.Errorf("%+v, notes %q", p, r.Notes)
+			}
+		}
+	}
+	if n == 0 {
+		t.Fatalf("port not probed with 1: notes %q", r.Notes)
+	}
+}
+
+// before a context the sample gives, the originals are written back on their
+// own: sent along with the context, a field the rounds left changed wakes a
+// rule over several fields (a tunnel's address families)
+func TestJudgeWithWritesBackFirst(t *testing.T) {
+	o := honest()
+	o.vals["general.other"] = "kept"
+	o.validate["general.port"] = func(v string, all map[string]string) string {
+		if v != "" && v != "53" && (all["general.mode"] != "b" || all["general.other"] != "kept") {
+			return "a port only with mode b and other as it was"
+		}
+		return intRange(1, 65535)(v, all)
+	}
+	o.validate["general.other"] = func(v string, all map[string]string) string {
+		if all["general.mode"] == "b" {
+			return "other is not changed together with mode b"
+		}
+		return ""
+	}
+	root := probeModel()
+	g := root.Children[0]
+	g.Children = append(g.Children, &model.Node{Name: "other", Kind: model.KindField, Type: "TextField", BaseType: "TextField",
+		Rules: &model.Limits{Pattern: `^[a-z]+$`}})
+	tg := o.target()
+	tg.with = map[string][]with{"general.port": {{Values: map[string]string{"general.mode": "b"}}}}
+	r := probeResult(setEP, tg, root)
+	n := 0
+	for _, p := range r.Probes {
+		if p.Field == "general.port" && p.Value == "1" {
+			n++
+			if p.Outcome != OutcomeAgreed {
+				t.Errorf("%+v, notes %q", p, r.Notes)
+			}
+		}
+	}
+	if n == 0 {
+		t.Fatalf("port not probed with 1: notes %q", r.Notes)
+	}
+}
+
+// TestWithLeft: each context is tried as it is first, then with the drifted
+// rest sent along: brought back to its applied state in one request, an
+// interface assignment is not changed for OPNsense and keeps an earlier
+// pending description
+func TestWithLeft(t *testing.T) {
+	ws := []with{{Values: map[string]string{}}, {Values: map[string]string{"type4": "staticv4"}}}
+	got := withLeft(ws, map[string]string{"gateway": "", "type4": ""})
+	want := []map[string]string{{}, {"gateway": "", "type4": ""}, {"type4": "staticv4"}, {"gateway": "", "type4": "staticv4"}}
+	if len(got) != len(want) {
+		t.Fatalf("got %v", got)
+	}
+	for i := range want {
+		if !maps.Equal(got[i].ctx, want[i]) {
+			t.Errorf("%d: %v, want %v", i, got[i].ctx, want[i])
+		}
+	}
+	if got := withLeft(ws, nil); len(got) != 2 {
+		t.Errorf("nothing left: %v", got)
 	}
 }
