@@ -5,6 +5,7 @@ package verify
 
 import (
 	"encoding/json"
+	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strings"
@@ -112,5 +113,49 @@ func TestFirstRequired(t *testing.T) {
 	offered := map[string]any{"interface": map[string]any{"lan": map[string]any{"value": "LAN", "selected": 0}, "opt2": map[string]any{"value": "OPT2", "selected": 0}}}
 	if name, v := firstRequired(&model.Node{Children: []*model.Node{ifs}}, &ir.Endpoint{}, offered); name != "interface" || v != "opt2" {
 		t.Errorf("interface: %q = %q", name, v)
+	}
+}
+
+// TestMeetForSetTakesTheSpare: a set's condition about an interface the entry
+// does not name yet is tried with the interface the probes take first
+// (withoutConnection): the spare, never the connection and never the next
+// key in sort order (the loopback), where a valid value is refused for
+// reasons the condition does not name.
+func TestMeetForSetTakesTheSpare(t *testing.T) {
+	picked := ir.Condition{Resource: "x/service", Field: "ifaces", Holds: "iface"}
+	for name, tc := range map[string]struct {
+		offered []string
+		want    string
+	}{
+		"the spare is offered":           {[]string{"lan", "lo0", "opt1", "opt2"}, "opt1"},
+		"no spare, never the connection": {[]string{"lan", "opt2"}, "opt2"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &fakeInstance{entries: map[string]map[string]string{}, zones: map[string]string{}, options: map[string]string{},
+				general: map[string]string{"enabled": "0", "ifaces": "opt9"}, ifaceAssign: true}
+			srv := httptest.NewTLSServer(f)
+			defer srv.Close()
+			w, hosts := hostWriter(t, srv, f)
+			hosts.set.Requires = []ir.Condition{picked}
+			opts := map[string]any{}
+			for _, k := range tc.offered {
+				opts[k] = map[string]any{"value": strings.ToUpper(k), "selected": 0}
+			}
+			var sent []map[string]string
+			tg := target{
+				read:  func() (map[string]any, error) { return map[string]any{"iface": opts}, nil },
+				write: func(vals map[string]string) answer { sent = append(sent, vals); return answer{} },
+			}
+			cleanups, findings, notes := w.meetForSet(hosts, "u1", tg)
+			for _, c := range cleanups {
+				c()
+			}
+			if len(sent) != 1 || sent[0]["iface"] != tc.want {
+				t.Errorf("sent %v, want iface=%s first; findings %v, notes %v", sent, tc.want, findings, notes)
+			}
+			if f.general["ifaces"] != "opt9" {
+				t.Errorf("the settings were left as %v", f.general)
+			}
+		})
 	}
 }
