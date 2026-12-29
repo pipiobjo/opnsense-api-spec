@@ -426,6 +426,28 @@ scheduled jobs the settings ask for), `ids/service/updateRules` and
 `proxy/service/fetchacls` (they download what was enabled)
 ([ADR 0024](adr/0024-activation-endpoints.md), [ADR 0029](adr/0029-activation-proven.md)).
 
+`apply_others` (from generator 0.49.0) lists activations of other services
+that collect the resource's data through a plugin hook when they rebuild:
+Unbound and dnsmasq register the host names of Kea's reservations
+(`static_mapping`), the firewall adds the pass rules Kea and the DHCP relay
+ask for. Kea's own `apply` does not rebuild them: without
+`unbound/service/reconfigure` a new reservation's name does not resolve and a
+deleted one's still does. Call each after `apply` and `apply_more`, once per
+apply, when every condition in `when` holds: `field` of the settings resource
+`resource` has the value `equals` (Unbound runs and has `general.regdhcpstatic`
+on); without `when`, always. `because` names the hook. The producer side is
+read from the plugin hooks: the function a plugin registers for a hook, the
+models it instantiates and their sections it reads; a resource gets the
+activation when it writes such a section. The three consumers (Unbound,
+dnsmasq, the filter) are described in the generator, with what their code
+must contain for the description to hold, and only producers whose effect
+was measured on a test VM enter the data (26.7.11p3 and 26.1.11, 2026-12-29:
+Kea's reservations, subnets and settings, the DHCP relay); the hooks of 15
+further plugins with firewall rules are candidates until measured. The
+contract test calls these endpoints as activations of their own resources
+(`activation`); the effect itself is measured by the provider's acceptance
+test on a VM, not per release by the contract test.
+
 An activation is described under `actions`, by its path:
 
 - It did its work when `status`, `result` or `response` is "ok" (any case, line
@@ -817,7 +839,7 @@ rather than guess:
   `input`, `may_compute`, `sends`, and `needs` of ordinary sets (generator 0.36.0); `unconfirmed`
   (generator 0.37.0); `missing` of a document (generator 0.38.0); `joins` and `requires`
   (generator 0.39.0); `cache` of relations (generator 0.47.0); `staged`, `false_passes` of relations and `unless` of
-  their filters (generator 0.48.0); from
+  their filters (generator 0.48.0); `apply_others` (generator 0.49.0); from
   0.13.0 on, `constraints` lists only settings that reach the field's class. With 0.10.0 settings `write` changed from writing back the
   current value to writing a different one; older results of settings
   have `steps` [set, read-back] only.

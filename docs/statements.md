@@ -13,6 +13,7 @@ reason why it has none.
 | `api.wrapper` | key around the object in requests and answers | `shape` | wrap the object in it; absent: the object is the whole body |
 | `api.apply` | endpoint that makes stored changes effective | `activation` | call it after changes, and say when it fails |
 | `api.apply_more` | further activations, after apply | `activation` | call all of them, in this order |
+| `api.apply_others` | activations of other services that collect the resource's data through a plugin hook, each when its conditions hold | `activation` | after apply and apply_more call each whose when holds (read the settings resource it names), once per apply, and say when one fails |
 | `api.not_stored` | the form of a tool; a set changes no configuration | `not-stored` | do not offer it as a setting |
 | `api.staged` | writes to the entries wait for the apply endpoint, except the fields add_stores and set_stores; other resources see a new entry with only add_stores until then | `staged` | apply before writing another resource that names a new entry, or say why the firewall does not offer it yet |
 | `api.model` | model class behind the resource | nothing: names the source; used to lock and to relate, not a behaviour |  |

@@ -169,9 +169,32 @@ type API struct {
 	// Staged: writes to the entries wait for the apply endpoint before
 	// OPNsense uses them (model.Staged)
 	Staged *Staged `json:"staged,omitempty"`
+	// ApplyOthers: activations of other services that collect this
+	// resource's data through a plugin hook (model.FollowUp), called after
+	// Apply and ApplyMore when their conditions hold
+	ApplyOthers []*ApplyOther `json:"apply_others,omitempty"`
 	// Gaps of the stored data as a whole: custom-save when the model saves
 	// through its own code, or the entries are converted on the way
 	Gaps []string `json:"gaps,omitempty"`
+}
+
+// ApplyOther: after a write to the resource, Path activates it in another
+// service (Unbound registers the names of Kea's reservations), when every
+// condition holds: Field of the settings resource Resource has the value
+// Equals (Unbound runs and registers static mappings); none: always.
+// Because names the plugin hook that ties them.
+type ApplyOther struct {
+	Path    string  `json:"path"`
+	When    []*When `json:"when,omitempty"`
+	Because string  `json:"because"`
+}
+
+// When: a condition of an ApplyOther.
+type When struct {
+	Resource string `json:"resource"`
+	Field    string `json:"field"`
+	Equals   string `json:"equals"`
+	class    string // the model class of the settings, until Build resolves Resource
 }
 
 // Staged: writes to the entries of a resource wait for its apply endpoint
@@ -469,6 +492,7 @@ func Build(dist string) (*Catalog, map[string]*Doc, error) {
 		d.carryVerification(seriesOf)
 		cat.Packages[pkg] = &PkgEntry{File: "capabilities/" + pkg + ".json", Fragments: order}
 	}
+	resolveConditions(docs)
 	return cat, docs, nil
 }
 
@@ -662,6 +686,7 @@ func (d *Doc) add(hash string, f *fragment.Fragment) {
 			if s := m.Staged; s != nil && r.kind == "entries" && s.Items == first.ModelPath {
 				a.Staged = &Staged{AddStores: nonNilStrings(s.AddStores), SetStores: nonNilStrings(s.SetStores), Unknown: s.Unreviewed != ""}
 			}
+			a.ApplyOthers = applyOthers(m, r.kind, first.ModelPath)
 			a.Gaps = gapCodes(m.Gaps)
 			for _, op := range ops {
 				// a controller whose save() runs own code stores through it

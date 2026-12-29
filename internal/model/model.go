@@ -206,6 +206,9 @@ type Model struct {
 	// Staged: the model holds back writes until the apply endpoint runs
 	// (staged.go); nil for most models
 	Staged *Staged `json:"staged,omitempty"`
+	// FollowUps: activations of other services that collect the model's
+	// data through a plugin hook (followup.go)
+	FollowUps []FollowUp `json:"follow_ups,omitempty"`
 	// Gaps of the whole model: custom-save when its class overrides
 	// serializeToConfig (bind domains, os-frr general settings, ...)
 	Gaps []gap.Gap `json:"gaps,omitempty"`
@@ -296,6 +299,10 @@ type TypeIndex struct {
 	methodCode  map[string]map[string]string
 	validates   map[string]bool // declares getValidators or isValidInput
 	callsParent map[string]bool // its getValidators (if any) calls parent::getValidators
+	// the plugin hooks (followup.go): functions that serve a hook, and the
+	// code of the consumers' functions with what they call
+	feeds    []hookFeed
+	hookCode map[string]string
 	// the backend (backend.go): configd actions defined, device hooks present
 	actions map[string]bool
 	// actionCache: seconds a configd action keeps its answer (cache_ttl)
@@ -1184,6 +1191,7 @@ func LoadAll(appDir string) ([]*Model, *TypeIndex, error) {
 	for _, m := range out {
 		reviewVolatile(m, types)
 		m.Staged = types.stagedFor(m)
+		m.FollowUps = types.followUpsFor(m)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Class < out[j].Class })
 	return out, types, err

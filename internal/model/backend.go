@@ -80,12 +80,15 @@ func (t *TypeIndex) readBackend(dir string) error {
 		return err
 	}
 	t.hooks = nil
+	t.feeds, t.hookCode = nil, map[string]string{}
 	for _, f := range incs {
 		src, err := os.ReadFile(f)
 		if err != nil {
 			return err
 		}
 		fns := functions(php.StripComments(string(src)))
+		consumerCode(fns, t.hookCode)
+		t.feeds = append(t.feeds, readFeeds(fns)...)
 		for name, body := range fns {
 			if !strings.HasSuffix(name, "_devices") {
 				continue
