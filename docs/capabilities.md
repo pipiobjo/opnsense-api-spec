@@ -658,9 +658,13 @@ be part of several series (the same plugin version on two core
 releases) and is then tested on each; its one result is the worst of
 the series' newest results (write, then read, then probes; as good ones:
 the newest), and `release` names where it came from. A write that fails
-on one series therefore shows, whatever another series did. This includes a
-frozen series (`frozen_series`): its last result is never renewed, but the
-one result applies to its firewalls too. Two real results from
+on one series therefore shows, whatever another series did. Of the tested
+series only results of the newest generator that tested the fragment take
+part: an older generator judged the fragment by rules that have since been
+replaced, and an older release of a tested series is not tested again, so
+its old result would otherwise outweigh every current one. A frozen series
+(`frozen_series`) takes part whatever generator tested it: its last result
+is never renewed, but the one result applies to its firewalls too. Two real results from
 os-frr on 26.7.9:
 
 ```json

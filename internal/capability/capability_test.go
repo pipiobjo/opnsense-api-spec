@@ -676,18 +676,32 @@ func TestVerificationPerSeries(t *testing.T) {
 	d.compose("26.7.2", "26.7.2", fw2, map[string]*fragment.Fragment{"opnsense": core, "os-demo": v1b}, map[string]string{"opnsense": "26.7.2", "os-demo": "1.0"})
 	c1, _ := filepath.Glob(filepath.Join(d.dir, "26.1.1", "compositions", "*.json"))
 	c1id := strings.TrimSuffix(filepath.Base(c1[0]), ".json")
-	report := func(rel, comp, date, write string) {
+	report := func(rel, comp, date, write string, gen ...string) {
+		g := ir.GeneratorVersion
+		if len(gen) > 0 {
+			g = gen[0]
+		}
 		d.write(filepath.Join(rel, "opnsense-"+rel+".verified.json"), &verify.Report{Release: rel, Composition: comp,
-			Instance: rel, Generator: ir.GeneratorVersion, Date: date, Packages: []string{"opnsense", "os-demo"},
+			Instance: rel, Generator: g, Date: date, Packages: []string{"opnsense", "os-demo"},
 			Results: []*verify.Result{
 				{Path: "/api/demo/settings/getNetwork", Check: "shape", Status: "ok"},
 				{Path: "/api/demo/settings/addNetwork", Check: "write-cycle", Status: verify.Status(write)},
 			}})
 	}
-	report("26.1.2", c2.ID(), "2026-12-01T10:00:00Z", "mismatch") // older run, other series
-	report("26.7.1", c3.ID(), "2026-12-02T10:00:00Z", "ok")       // newer run
+	// an older generator's failure on 26.1 (not frozen): its verifier
+	// judged by replaced rules, the newest generator's pass counts
+	report("26.1.2", c2.ID(), "2026-12-01T10:00:00Z", "mismatch", "0.1.0")
+	report("26.7.1", c3.ID(), "2026-12-02T10:00:00Z", "ok")
 	report("26.1.1", c1id, "2026-12-01T09:00:00Z", "ok")
 	_, docs, err := Build(d.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := docs["os-demo"].Resources["demo/settings#networks.network"].Verify[v2.Hash()]; v == nil || v.Write != "ok" || v.Release != "26.7.1" {
+		t.Errorf("an older generator's failure outvotes the newest generator's pass: %s", js(v))
+	}
+	report("26.1.2", c2.ID(), "2026-12-01T10:00:00Z", "mismatch") // older run, other series
+	_, docs, err = Build(d.dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -715,7 +729,7 @@ func TestVerificationPerSeries(t *testing.T) {
 	// failure still shows: the one result applies to 26.1 firewalls too,
 	// which must not see 26.7's pass. A fragment tested only on 26.1 keeps
 	// its own result.
-	report("26.1.2", c2.ID(), "2026-12-04T10:00:00Z", "mismatch")
+	report("26.1.2", c2.ID(), "2026-12-04T10:00:00Z", "mismatch", "0.1.0") // frozen: an older generator counts too
 	d.compose("27.1.1", "27.1.1", fw2, map[string]*fragment.Fragment{"opnsense": core}, map[string]string{"opnsense": "27.1.1"})
 	cat, docs, err := Build(d.dir)
 	if err != nil {

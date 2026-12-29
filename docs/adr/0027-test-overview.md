@@ -20,7 +20,8 @@ as JSON of several megabytes (`verified.json`, the capability data).
   (`internal/capability/overview.go`), the same data clients read. There
   is no second evaluation of the test reports.
 - The result is the one of the release's own series. (The published data
-  has one result per fragment, the worst of all series.) A result that
+  has one result per fragment, the worst of all series: of the tested
+  series the newest generator's, of a frozen series its last one.) A result that
   comes from another release, because the resource is defined identically
   there, names that release.
 - The results, from the statuses only, never from message text:

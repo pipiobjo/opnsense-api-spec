@@ -465,7 +465,7 @@ func Build(dist string) (*Catalog, map[string]*Doc, error) {
 				}
 			}
 		}
-		d.foldVerification()
+		d.foldVerification(cat.FrozenSeries)
 		d.carryVerification(seriesOf)
 		cat.Packages[pkg] = &PkgEntry{File: "capabilities/" + pkg + ".json", Fragments: order}
 	}
@@ -1071,16 +1071,32 @@ func (d *Doc) verdicts(ps []verify.Probe) map[string]*Verdicts {
 // Release names the series the result came from. carryVerification and
 // Overview still need the results per series.
 //
-// A frozen series (ADR 0026) counts like any other: the one result applies
-// to every series, so leaving out a frozen series' failure would show its
-// users another series' pass.
-func (d *Doc) foldVerification() {
+// Of the tested series only results of the newest generator that tested
+// the fragment count: an older generator's verifier judged the fragment by
+// rules since replaced, and an older release of a tested series is not
+// tested again (only the newest release is), so its old result would
+// otherwise outvote a current one for good. A frozen series (ADR 0026)
+// counts whatever generator tested it: the one result applies to every
+// series, and leaving out a frozen series' failure would show its users
+// another series' pass; no newer generator ever tests it.
+func (d *Doc) foldVerification(frozen []string) {
 	for _, res := range d.Resources {
 		for hash, bySeries := range res.bySeries {
+			newest, seen := "", false
+			for s, v := range bySeries {
+				if !slices.Contains(frozen, s) && (!seen || pkgrepo.CompareVersions(v.Generator, newest) > 0) {
+					seen = true
+					newest = v.Generator
+				}
+			}
 			var pick *ResVerify
 			for _, s := range slices.Sorted(maps.Keys(bySeries)) {
-				if pickResult(bySeries[s], pick) {
-					pick = bySeries[s]
+				v := bySeries[s]
+				if !slices.Contains(frozen, s) && pkgrepo.CompareVersions(v.Generator, newest) < 0 {
+					continue
+				}
+				if pickResult(v, pick) {
+					pick = v
 				}
 			}
 			if res.Verify == nil {

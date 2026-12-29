@@ -47,7 +47,10 @@ person to release it.
     applies to every series, and a frozen series' users must not see
     another series' pass where their own test failed. The catch: a stale
     failure on a frozen series keeps such a fragment down until a person
-    tests that release again. Refuted code forms from a frozen series do not keep
+    tests that release again. Among the tested series only the newest
+    generator's results count (an older release of a tested series is not
+    tested again, and an older verifier judged by replaced rules); a frozen
+    series is exempt from that, since no newer generator tests it. Refuted code forms from a frozen series do not keep
     a watchdog alert open, since no test can close it. Accepted entries
     still count as used by a frozen series' last test.
 - The signing key chain still walks from the floor (25.7): the newest core
